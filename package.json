@@ -35,9 +35,9 @@
   "devDependencies": {
     "@hono/node-server": "2.1.11",
     "@mjakl/core": "github:mjakl/core#v0.3.0",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/web-push": "3.6.4",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "0.28.2",
     "fzf": "0.5.2",
     "happy-dom": "21.0.4",
@@ -53,7 +53,7 @@
     "stylelint-config-standard": "^41.0.0",
     "tsx": "4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "browserslist": [
     "chrome >= 125",

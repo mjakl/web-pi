@@ -66,7 +66,8 @@ export function requestFinished(
 export function reconnected(owner: EventTarget): Promise<void> {
   return new Promise((resolve) => {
     const connected = (event: Event) => {
-      const { connection } = (event as CustomEvent).detail as {
+      if (!("detail" in event)) return;
+      const { connection } = event.detail as {
         connection: { attempt: number };
       };
       if (connection.attempt === 0) return;

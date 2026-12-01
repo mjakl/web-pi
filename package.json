@@ -25,35 +25,35 @@
   ],
   "type": "module",
   "dependencies": {
-    "@earendil-works/pi-agent-core": "1.5.2",
-    "@earendil-works/pi-ai": "1.5.2",
-    "@earendil-works/pi-coding-agent": "1.5.2",
-    "@earendil-works/pi-tui": "1.5.2",
+    "@earendil-works/pi-agent-core": "1.7.0",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0",
     "undici": "8.12.4",
     "web-push": "4.0.0"
   },
   "devDependencies": {
-    "@hono/node-server": "2.1.6",
+    "@hono/node-server": "2.1.11",
     "@mjakl/core": "github:mjakl/core#v0.3.0",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/web-push": "3.6.4",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "0.28.2",
     "fzf": "0.5.2",
     "happy-dom": "21.0.4",
     "highlight.js": "11.12.0",
-    "hono": "4.13.17",
+    "hono": "4.13.23",
     "htmx.org": "4.0.2",
-    "marked": "18.1.3",
-    "oxfmt": "^0.78.0",
-    "oxlint": "^1.93.0",
-    "oxlint-plugin-eslint": "^1.93.0",
-    "oxlint-tsgolint": "^7.0.2006",
-    "stylelint": "^18.0.0",
-    "stylelint-config-standard": "^41.0.0",
+    "marked": "18.3.0",
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "oxlint-plugin-eslint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "stylelint": "^18.1.0",
+    "stylelint-config-standard": "^41.1.0",
     "tsx": "4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "browserslist": [
     "chrome >= 125",
@@ -64,5 +64,5 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "pnpm@12.18.0"
+  "packageManager": "pnpm@12.23.0"
 }

@@ -70,12 +70,15 @@ function installTarball(consumer: string): string {
   const packed = run("pnpm", ["pack", "--pack-destination", base], repoRoot);
   const tarball = packed.trim().split("\n").at(-1)?.trim() ?? "";
   expect(tarball).toMatch(/web-pi-.*\.tgz$/);
+  const { packageManager } = JSON.parse(
+    readFileSync(join(repoRoot, "package.json"), "utf8"),
+  ) as { packageManager: string };
   mkdirSync(consumer, { recursive: true });
   writeFileSync(
     join(consumer, "package.json"),
     JSON.stringify({
       name: "web-pi-smoke-consumer",
-      packageManager: "pnpm@12.18.0",
+      packageManager,
       private: true,
       version: "0.0.0",
       dependencies: { "web-pi": `file:${tarball}` },

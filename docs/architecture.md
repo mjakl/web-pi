@@ -522,9 +522,7 @@ takes the images through the queue-recall slot without recompressing them.
 HTML export spawns the bundled Pi CLI under web-pi's own Node binary, because
 the SDK's exporter sits behind the package's export map. It exports a temporary
 snapshot in a private folder, not the source, because the CLI opens a writable
-manager. The exported page's recursive tree walks are rewritten as iterative
-ones, or a long session overflows the browser's stack; when a rewrite no longer
-matches Pi's template, the page is served unpatched.
+manager.
 
 ## Files and folders
 

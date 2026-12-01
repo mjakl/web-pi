@@ -139,19 +139,22 @@ export function createDialogHost(onChange: () => void = () => {}) {
 
 /** What a terminal component gives this process: full frames, not diffs. */
 export type FrameComponent = {
-  render(width: number): string[];
+  render(width: number): readonly string[];
   handleInput?(data: string): void;
   dispose?(): void;
 };
 
 /** The frame of the custom UI that is on screen, if any. */
-export type CustomFrame = { id: string; lines: string[] };
+export type CustomFrame = { id: string; lines: readonly string[] };
 
 /** A frame that failed to render still says so rather than killing the turn. */
-function renderFrame(component: FrameComponent, width: number): string[] {
+function renderFrame(
+  component: FrameComponent,
+  width: number,
+): readonly string[] {
   try {
     const lines = component.render(width);
-    return Array.isArray(lines) ? lines : [];
+    return Array.isArray(lines) ? (lines as readonly string[]) : [];
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [`Extension custom UI render failed: ${message}`];
@@ -168,7 +171,7 @@ export function createCustomUiHost(onChange: () => void = () => {}) {
     {
       component: FrameComponent;
       width: number;
-      lines: string[];
+      lines: readonly string[];
       onClose: (() => void) | undefined;
     }
   >();

@@ -248,7 +248,7 @@ export type RetryState = {
 /** A panel an extension keeps up to date, as lines of terminal output. */
 export type ExtensionWidget = {
   key: string;
-  lines: string[];
+  lines: readonly string[];
   placement: "aboveEditor" | "belowEditor";
 };
 

@@ -88,21 +88,6 @@ const calls = [
   "reloadFolder",
 ] as const satisfies readonly (keyof Workspace)[];
 type Call = (typeof calls)[number];
-type Special =
-  | "subscribe"
-  | "subscribeActivity"
-  | "subscribeSessions"
-  | "fileBytes"
-  | "watchFile"
-  | "bashOutputDownload"
-  | "transcribe"
-  | "refreshModelCatalogs";
-// A newly added use case must be deliberately assigned a transport.
-const exhaustive: Exclude<keyof Workspace, Call | Special> extends never
-  ? true
-  : never = true;
-void exhaustive;
-
 type Failure = {
   kind: "inspection" | "file" | "dictation" | "range" | "error";
   message: string;

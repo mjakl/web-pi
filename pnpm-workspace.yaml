@@ -11,9 +11,6 @@ minimumReleaseAgeExclude:
   - "@earendil-works/pi-mcp"
   - "@earendil-works/pi-telemetry"
   - "@earendil-works/pi-schema"
-  - "@earendil-works/chord"
-  # One-release exception; remove on the next HTMX upgrade.
-  - "htmx.org@4.0.2"
 
 allowBuilds:
   "@google/genai": false

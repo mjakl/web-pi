@@ -121,7 +121,7 @@ export type ExtensionUiSink = {
   /** `undefined` removes the widget. */
   setWidget(
     key: string,
-    lines: string[] | undefined,
+    lines: readonly string[] | undefined,
     placement: ExtensionWidget["placement"],
   ): void;
   setTitle(title: string): void;

@@ -40,9 +40,11 @@ it("uses SDK capability holes and clamps previews without changing settings", as
     const file = join(temp.agentDir, "settings.json");
     await writeFile(file, settings);
     const catalog = createPiModelCatalog({ agentDir: temp.agentDir });
-    const model = (await catalog.list(temp.project)).models.find(
-      (entry) => entry.id === "holes",
-    );
+    const { models } = await catalog.list(temp.project);
+    expect(models.map(({ provider, id }) => ({ provider, id }))).toEqual([
+      { provider: "preview", id: "holes" },
+    ]);
+    const [model] = models;
     if (!model) throw new Error("Missing fixture model");
     expect(model.thinkingLevels).toEqual([
       { level: "medium", label: "balanced" },

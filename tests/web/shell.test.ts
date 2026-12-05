@@ -171,8 +171,10 @@ it.each(["success", "failure", "cancel"] as const)(
     };
     const compactButton = (html: string) =>
       parseHtml(html).querySelector("#context-compact")?.outerHTML ?? "";
-    const turnActivity = (html: string) =>
-      parseHtml(html).querySelector(".chat-activity")?.textContent ?? null;
+    const runningCompaction = (html: string) =>
+      parseHtml(html).querySelector(
+        '#compaction-status.compaction-marker.is-running[role="status"]',
+      )?.textContent ?? null;
     try {
       await readUntil('id="context-compact"');
       const form = new FormData();
@@ -188,15 +190,19 @@ it.each(["success", "failure", "cancel"] as const)(
       expect(running).toContain("disabled");
       expect(running).toContain('aria-busy="true"');
       expect(running).toContain('aria-label="Compacting context…"');
-      expect(turnActivity(runningFrame)).toBe("Compacting conversation…");
+      expect(runningCompaction(runningFrame)).toBe("Compacting…");
+      expect(
+        parseHtml(runningFrame).querySelector(".chat-activity"),
+      ).toBeNull();
       const revisitedHtml = await (await app.request("/sessions/s1")).text();
       const revisited = compactButton(revisitedHtml);
       expect(revisited).toContain("disabled");
       expect(revisited).toContain('aria-busy="true"');
       expect(
-        parseHtml(revisitedHtml).querySelector("#turn .chat-activity")
-          ?.textContent,
-      ).toBe("Compacting conversation…");
+        parseHtml(revisitedHtml).querySelector(
+          '#turn #compaction-status.compaction-marker.is-running[role="status"]',
+        )?.textContent,
+      ).toBe("Compacting…");
       if (outcome === "cancel") {
         const abortRes = await app.request("/sessions/s1/compact/abort", {
           method: "POST",
@@ -212,10 +218,13 @@ it.each(["success", "failure", "cancel"] as const)(
       expect(restored).toContain('aria-label="Compact context"');
       expect(restored).not.toContain("disabled");
       expect(restored).not.toContain('aria-busy="true"');
-      expect(turnActivity(settled)).toBeNull();
+      expect(runningCompaction(settled)).toBeNull();
       const settledPage = parseHtml(
         await (await app.request("/sessions/s1")).text(),
       );
+      expect(
+        settledPage.querySelector("#turn .compaction-marker.is-running"),
+      ).toBeNull();
       expect(settledPage.querySelector("#turn .chat-activity")).toBeNull();
       if (outcome === "cancel") {
         expect(

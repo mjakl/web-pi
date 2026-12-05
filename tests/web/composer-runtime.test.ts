@@ -904,22 +904,27 @@ describe("inline compaction status against the Pi runtime", () => {
         });
         await entered.wait;
 
-        const runningFrame = await readStreamUntil(
-          reader,
-          "Compacting conversation…",
-        );
+        const runningFrame = await readStreamUntil(reader, "Compacting…");
+        const runningDoc = parseHtml(runningFrame);
         expect(
-          parseHtml(runningFrame).querySelector('.chat-activity[role="status"]')
-            ?.textContent,
-        ).toBe("Compacting conversation…");
+          runningDoc.querySelector(
+            '#compaction-status.compaction-marker.is-running[role="status"]',
+          )?.textContent,
+        ).toBe("Compacting…");
+        expect(runningDoc.querySelector(".chat-activity")).toBeNull();
+        expect(
+          runningDoc.querySelector("details.compaction-marker"),
+        ).toBeNull();
 
         const reloaded = parseHtml(
           await (await app.request(`/sessions/${session.id}`)).text(),
         );
         expect(
-          reloaded.querySelector('#turn .chat-activity[role="status"]')
-            ?.textContent,
-        ).toBe("Compacting conversation…");
+          reloaded.querySelector(
+            '#turn #compaction-status.compaction-marker.is-running[role="status"]',
+          )?.textContent,
+        ).toBe("Compacting…");
+        expect(reloaded.querySelector("#turn .chat-activity")).toBeNull();
 
         if (outcome === "cancel") {
           const abortRes = await app.request(
@@ -942,15 +947,25 @@ describe("inline compaction status against the Pi runtime", () => {
               : 'aria-label="Compact context"',
         );
         expect(
+          parseHtml(settledFrame).querySelector(
+            ".compaction-marker.is-running",
+          ),
+        ).toBeNull();
+        expect(
           parseHtml(settledFrame).querySelector(".chat-activity"),
         ).toBeNull();
 
         const after = parseHtml(
           await (await app.request(`/sessions/${session.id}`)).text(),
         );
+        expect(
+          after.querySelector("#turn .compaction-marker.is-running"),
+        ).toBeNull();
         expect(after.querySelector("#turn .chat-activity")).toBeNull();
         if (outcome === "success") {
-          expect(after.querySelector(".compaction-marker")).not.toBeNull();
+          const completed = after.querySelector("details.compaction-marker");
+          expect(completed).not.toBeNull();
+          expect(completed?.classList.contains("is-running")).toBe(false);
           expect(
             session
               .snapshot()
@@ -1000,30 +1015,35 @@ describe("inline compaction status against the Pi runtime", () => {
       await session.prompt("trigger auto compaction");
       await entered.wait;
 
-      const compactingFrame = await readStreamUntil(
-        reader,
-        "Compacting conversation…",
-      );
+      const compactingFrame = await readStreamUntil(reader, "Compacting…");
+      const compactingDoc = parseHtml(compactingFrame);
       expect(
-        parseHtml(compactingFrame).querySelector(
-          '#turn-live .chat-activity[role="status"]',
+        compactingDoc.querySelector(
+          '#turn-live #compaction-status.compaction-marker.is-running[role="status"]',
         )?.textContent,
-      ).toBe("Compacting conversation…");
+      ).toBe("Compacting…");
+      expect(compactingDoc.querySelector(".chat-activity")).toBeNull();
 
       release.open();
       await done;
 
       const settledFrame = await readStreamUntil(reader, "Auto summary");
       expect(
+        parseHtml(settledFrame).querySelector(".compaction-marker.is-running"),
+      ).toBeNull();
+      expect(
         parseHtml(settledFrame).querySelector(".chat-activity"),
       ).toBeNull();
       const after = parseHtml(
         await (await app.request(`/sessions/${session.id}`)).text(),
       );
+      expect(
+        after.querySelector("#turn .compaction-marker.is-running"),
+      ).toBeNull();
       expect(after.querySelector("#turn .chat-activity")).toBeNull();
-      expect(after.querySelector(".compaction-marker")?.textContent).toContain(
-        "Auto summary",
-      );
+      expect(
+        after.querySelector("details.compaction-marker")?.textContent,
+      ).toContain("Auto summary");
     } finally {
       release.open();
       await reader.cancel();

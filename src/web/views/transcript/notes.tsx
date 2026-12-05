@@ -1,6 +1,6 @@
 import { formatCompactCount } from "@core/context-usage";
 import type { BashItem, CompactionItem, NoteItem } from "@core/transcript";
-import { CardChevronIcon, CompactIcon } from "@web/views/icons";
+import { CardChevronIcon, CompactIcon, SpinnerIcon } from "@web/views/icons";
 import {
   CopyButton,
   formatTimestamp,
@@ -22,6 +22,25 @@ function FileList({ title, files }: { title: string; files: string[] }) {
           <li title={file}>{file}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+export function Compacting() {
+  return (
+    <div
+      id="compaction-status"
+      class="compaction-marker is-running"
+      role="status"
+    >
+      <div class="compaction-header">
+        <span class="compaction-rule" aria-hidden="true" />
+        <span class="compaction-header-core">
+          <SpinnerIcon animated={false} />
+          <span class="compaction-status-label">Compacting…</span>
+        </span>
+        <span class="compaction-rule" aria-hidden="true" />
+      </div>
     </div>
   );
 }

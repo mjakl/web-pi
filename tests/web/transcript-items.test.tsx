@@ -311,7 +311,7 @@ describe("transcript items", () => {
     );
   });
 
-  it("renders a transient compaction status for manual and automatic compaction", () => {
+  it("renders a non-interactive running compaction divider for manual and automatic compaction", () => {
     const manual = rendered(
       <TurnFragment
         items={[]}
@@ -319,9 +319,19 @@ describe("transcript items", () => {
         status={{ ...status, running: false, compacting: true, tools: [] }}
       />,
     );
-    const manualActivity = manual.querySelector(".chat-activity");
-    expect(manualActivity?.getAttribute("role")).toBe("status");
-    expect(manualActivity?.textContent).toBe("Compacting conversation…");
+    const manualStatus = manual.querySelector(
+      "#compaction-status.compaction-marker.is-running",
+    );
+    expect(manualStatus?.tagName).toBe("DIV");
+    expect(manualStatus?.getAttribute("role")).toBe("status");
+    expect(manualStatus?.textContent).toBe("Compacting…");
+    expect(manualStatus?.querySelectorAll(".compaction-rule")).toHaveLength(2);
+    expect(manualStatus?.querySelector(".compaction-header")?.tagName).toBe(
+      "DIV",
+    );
+    expect(manual.querySelector("details, summary")).toBeNull();
+    expect(manual.querySelector(".chat-activity")).toBeNull();
+    expect(manual.querySelectorAll('[role="status"]')).toHaveLength(1);
 
     const auto = rendered(
       <TurnFragment
@@ -335,14 +345,18 @@ describe("transcript items", () => {
         status={{
           ...status,
           running: true,
+          bashRunning: true,
           compacting: true,
           tools: [{ id: runningSubagentCall.id, name: "subagent" }],
         }}
       />,
     );
-    expect(auto.querySelector("#turn-live .chat-activity")?.textContent).toBe(
-      "Compacting conversation…",
+    const autoStatus = auto.querySelector(
+      '#turn-live #compaction-status.compaction-marker.is-running[role="status"]',
     );
+    expect(autoStatus?.textContent).toBe("Compacting…");
+    expect(auto.querySelector(".chat-activity")).toBeNull();
+    expect(auto.querySelectorAll('[role="status"]')).toHaveLength(1);
 
     const idle = rendered(
       <TurnFragment
@@ -351,6 +365,7 @@ describe("transcript items", () => {
         status={{ ...status, running: false, compacting: false, tools: [] }}
       />,
     );
+    expect(idle.querySelector(".compaction-marker")).toBeNull();
     expect(idle.querySelector(".chat-activity")).toBeNull();
   });
 

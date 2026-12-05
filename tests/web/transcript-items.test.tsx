@@ -311,6 +311,49 @@ describe("transcript items", () => {
     );
   });
 
+  it("renders a transient compaction status for manual and automatic compaction", () => {
+    const manual = rendered(
+      <TurnFragment
+        items={[]}
+        actions={actions}
+        status={{ ...status, running: false, compacting: true, tools: [] }}
+      />,
+    );
+    const manualActivity = manual.querySelector(".chat-activity");
+    expect(manualActivity?.getAttribute("role")).toBe("status");
+    expect(manualActivity?.textContent).toBe("Compacting conversation…");
+
+    const auto = rendered(
+      <TurnFragment
+        items={[
+          {
+            ...answerItem,
+            blocks: [{ kind: "tool", call: runningSubagentCall }],
+          },
+        ]}
+        actions={actions}
+        status={{
+          ...status,
+          running: true,
+          compacting: true,
+          tools: [{ id: runningSubagentCall.id, name: "subagent" }],
+        }}
+      />,
+    );
+    expect(auto.querySelector("#turn-live .chat-activity")?.textContent).toBe(
+      "Compacting conversation…",
+    );
+
+    const idle = rendered(
+      <TurnFragment
+        items={[]}
+        actions={actions}
+        status={{ ...status, running: false, compacting: false, tools: [] }}
+      />,
+    );
+    expect(idle.querySelector(".chat-activity")).toBeNull();
+  });
+
   it("reports mixed subagent outcomes and preserves failure diagnostics and capture warnings in the deferred body", () => {
     const error = 'boom <img src=x onerror="alert(1)"> & retry';
     const call: ToolCallView = {

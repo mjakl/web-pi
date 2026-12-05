@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import type { HTMLButtonElement, HTMLSelectElement } from "happy-dom";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
+  CONTEXT_WINDOW,
   createHarness,
   gate,
   reply,
@@ -23,7 +24,7 @@ import {
   type Harness,
   type Script,
 } from "#/adapters/pi-harness";
-import { required } from "#/web/helpers";
+import { parseHtml, required } from "#/web/helpers";
 import { htmxBrowser, page } from "#/web/htmx4-browser";
 
 afterEach(() => {
@@ -816,6 +817,216 @@ describe("production shell admission and persistence", () => {
     } finally {
       control.finish.resolve({ exitCode: 0 });
       await request;
+    }
+  });
+});
+
+describe("inline compaction status against the Pi runtime", () => {
+  const compactionSettings = {
+    compaction: { enabled: true, reserveTokens: 1000, keepRecentTokens: 20 },
+  };
+
+  async function compactionApp() {
+    const h = await harness({ settings: compactionSettings });
+    const session = await h.open();
+    for (const text of ["first", "second"]) {
+      h.script(reply(`${text} answer `.repeat(20)));
+      const done = next(session, "turn_done");
+      await session.prompt(text);
+      await done;
+    }
+    const workspace = createWorkspace({
+      ...createFakeWorld(),
+      runtime: h.runtime,
+      sessions: h.catalog,
+    });
+    const app = createWebApp({
+      workspace,
+      defaultCwd: h.cwd,
+      staticRoot: "static",
+      renderIntervalMs: 10,
+    });
+    return { app, h, session };
+  }
+
+  async function readStreamUntil(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    marker: string,
+  ): Promise<string> {
+    const decoder = new TextDecoder();
+    let html = "";
+    while (!html.includes(marker)) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error(`Stream ended before ${marker}`);
+      html += decoder.decode(chunk.value);
+    }
+    return html;
+  }
+
+  it.each(["success", "failure", "cancel"] as const)(
+    "shows transient inline compaction status during manual compaction and clears it on %s",
+    async (outcome) => {
+      const { app, h, session } = await compactionApp();
+      const entered = gate();
+      const release = gate();
+      h.script(async (turn) => {
+        entered.open();
+        if (outcome === "cancel") {
+          await new Promise<void>((resolve) => {
+            turn.options?.signal?.addEventListener(
+              "abort",
+              () => {
+                resolve();
+              },
+              {
+                once: true,
+              },
+            );
+          });
+          turn.error("Request was aborted");
+          return;
+        }
+        await release.wait;
+        if (outcome === "failure") {
+          turn.error("summary failed");
+        } else {
+          turn.text("Compacted summary text");
+          turn.done({ input: 50, output: 10 });
+        }
+      });
+
+      const stream = await app.request(`/sessions/${session.id}/events`);
+      const reader = required(stream.body).getReader();
+      try {
+        await readStreamUntil(reader, 'id="context-compact"');
+        const compactRequest = app.request(`/sessions/${session.id}/compact`, {
+          method: "POST",
+        });
+        await entered.wait;
+
+        const runningFrame = await readStreamUntil(
+          reader,
+          "Compacting conversation…",
+        );
+        expect(
+          parseHtml(runningFrame).querySelector('.chat-activity[role="status"]')
+            ?.textContent,
+        ).toBe("Compacting conversation…");
+
+        const reloaded = parseHtml(
+          await (await app.request(`/sessions/${session.id}`)).text(),
+        );
+        expect(
+          reloaded.querySelector('#turn .chat-activity[role="status"]')
+            ?.textContent,
+        ).toBe("Compacting conversation…");
+
+        if (outcome === "cancel") {
+          const abortRes = await app.request(
+            `/sessions/${session.id}/compact/abort`,
+            { method: "POST" },
+          );
+          expect(abortRes.status).toBe(204);
+        } else {
+          release.open();
+        }
+        const compactRes = await compactRequest;
+        if (outcome === "success") expect(compactRes.status).toBe(204);
+
+        const settledFrame = await readStreamUntil(
+          reader,
+          outcome === "failure"
+            ? "summary failed"
+            : outcome === "success"
+              ? "Compacted summary text"
+              : 'aria-label="Compact context"',
+        );
+        expect(
+          parseHtml(settledFrame).querySelector(".chat-activity"),
+        ).toBeNull();
+
+        const after = parseHtml(
+          await (await app.request(`/sessions/${session.id}`)).text(),
+        );
+        expect(after.querySelector("#turn .chat-activity")).toBeNull();
+        if (outcome === "success") {
+          expect(after.querySelector(".compaction-marker")).not.toBeNull();
+          expect(
+            session
+              .snapshot()
+              .branch.some((entry) => entry.type === "compaction"),
+          ).toBe(true);
+        } else {
+          expect(after.querySelector(".compaction-marker")).toBeNull();
+          expect(
+            session
+              .snapshot()
+              .branch.some((entry) => entry.type === "compaction"),
+          ).toBe(false);
+        }
+        if (outcome === "failure") {
+          expect(
+            after.querySelector(".composer-compaction-error")?.textContent,
+          ).toContain("summary failed");
+        } else {
+          expect(after.querySelector(".composer-compaction-error")).toBeNull();
+        }
+      } finally {
+        release.open();
+        await reader.cancel();
+      }
+    },
+  );
+
+  it("shows and clears inline compaction status during automatic threshold compaction", async () => {
+    const { app, h, session } = await compactionApp();
+    const entered = gate();
+    const release = gate();
+    h.script(
+      reply("big answer", { input: CONTEXT_WINDOW - 500, output: 10 }),
+      async (turn) => {
+        entered.open();
+        await release.wait;
+        turn.text("Auto summary");
+        turn.done({ input: 50, output: 10 });
+      },
+    );
+
+    const stream = await app.request(`/sessions/${session.id}/events`);
+    const reader = required(stream.body).getReader();
+    try {
+      await readStreamUntil(reader, 'id="context-compact"');
+      const done = next(session, "turn_done");
+      await session.prompt("trigger auto compaction");
+      await entered.wait;
+
+      const compactingFrame = await readStreamUntil(
+        reader,
+        "Compacting conversation…",
+      );
+      expect(
+        parseHtml(compactingFrame).querySelector(
+          '#turn-live .chat-activity[role="status"]',
+        )?.textContent,
+      ).toBe("Compacting conversation…");
+
+      release.open();
+      await done;
+
+      const settledFrame = await readStreamUntil(reader, "Auto summary");
+      expect(
+        parseHtml(settledFrame).querySelector(".chat-activity"),
+      ).toBeNull();
+      const after = parseHtml(
+        await (await app.request(`/sessions/${session.id}`)).text(),
+      );
+      expect(after.querySelector("#turn .chat-activity")).toBeNull();
+      expect(after.querySelector(".compaction-marker")?.textContent).toContain(
+        "Auto summary",
+      );
+    } finally {
+      release.open();
+      await reader.cancel();
     }
   });
 });

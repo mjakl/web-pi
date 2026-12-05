@@ -468,4 +468,20 @@ describe("activityLabel", () => {
       }),
     ).toBe("Running a, b (+2)...");
   });
+
+  it("names compaction ahead of idle or turn activity", () => {
+    expect(
+      activityLabel({ bashRunning: false, compacting: true, tools: [] }),
+    ).toBe("Compacting conversation…");
+    expect(
+      activityLabel({
+        bashRunning: true,
+        compacting: true,
+        tools: [{ id: "t1", name: "bash" }],
+      }),
+    ).toBe("Compacting conversation…");
+    expect(
+      activityLabel({ bashRunning: false, compacting: false, tools: [] }),
+    ).toBeNull();
+  });
 });

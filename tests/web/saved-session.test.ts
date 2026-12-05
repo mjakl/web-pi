@@ -620,6 +620,7 @@ it.each(["initial", "reconnect"])(
             status: {
               ...current.status,
               running: true,
+              compacting: true,
               queue: [{ behavior: "steer", text: "Queued while owned" }],
               statuses: { task: "Owned extension status" },
               widgets: [
@@ -717,6 +718,9 @@ it.each(["initial", "reconnect"])(
     expect(document.querySelector("#turn")?.textContent).toContain(
       "Unsettled live tail",
     );
+    expect(document.querySelector("#turn .chat-activity")?.textContent).toBe(
+      "Compacting conversation…",
+    );
     await expect
       .poll(() => document.querySelector("#shelf")?.textContent)
       .toContain("Owned widget");
@@ -752,6 +756,7 @@ it.each(["initial", "reconnect"])(
       expect(
         document.querySelector("#context-compact")?.hasAttribute("disabled"),
       ).toBe(false);
+      expect(document.querySelector("#turn .chat-activity")).toBeNull();
       expect(
         document
           .querySelector("#context-readout")

@@ -241,6 +241,7 @@ export function TurnFragment({
   const cardCoversActivity =
     status?.running === true &&
     !status.bashRunning &&
+    !status.compacting &&
     actions.inspectionOnly !== true &&
     onlyTool?.name === "subagent" &&
     items.some(
@@ -272,7 +273,7 @@ export function TurnFragment({
   };
   const activity =
     label === null ? null : (
-      <div class="chat-activity">
+      <div class="chat-activity" role="status">
         <span class="chat-activity-label">{label}</span>
       </div>
     );

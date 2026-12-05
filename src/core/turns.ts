@@ -364,13 +364,16 @@ export function pageItems(
 }
 
 /**
- * The pulsing line while a turn runs and nothing has streamed yet. Null keeps
- * the status bar's own spinner as the only sign of work.
+ * The pulsing line while a session is compacting or a turn runs and nothing
+ * has streamed yet. Null keeps the status bar's own spinner as the only sign
+ * of work.
  */
 export function activityLabel(status: {
   bashRunning: boolean;
+  compacting?: boolean;
   tools: readonly RunningTool[];
 }): string | null {
+  if (status.compacting) return "Compacting conversation…";
   if (status.bashRunning) return "Running command...";
   const names = status.tools.map((tool) => tool.name);
   if (names.length === 0) return null;

@@ -39,7 +39,8 @@ import {
   SessionManager,
   type SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { createProjectBashOperations } from "./bash-env.ts";
 import { createExtensionUi } from "./extension-ui.ts";
 import { createPiModelCatalog, startupModel } from "./model-catalog.ts";
@@ -64,13 +65,15 @@ type DeferredPrompt = {
 
 /**
  * Pi writes a new session's file once it holds a user or assistant message,
- * so a session that has only run shell commands is written here.
+ * and creates its session directory only on that first write, so a session
+ * that has only run shell commands creates both here.
  */
 function persistShellSession(manager: SessionManager): void {
   const file = manager.getSessionFile();
   if (!file || existsSync(file)) return;
   const header = manager.getHeader();
   if (!header) throw new Error("Session header is missing");
+  mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,
     `${[header, ...manager.getEntries()].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
@@ -1242,7 +1245,7 @@ export function createPiAgentRuntime(options: {
           throw new Error(
             `Cannot reopen session ${target.sessionId}: no saved transcript.`,
           );
-        const manager = SessionManager.open(filePath);
+        const manager = SessionManager.open(filePath, dirname(filePath));
         if (manager.getSessionId() !== target.sessionId)
           throw new Error(
             `Cannot reopen session ${target.sessionId}: transcript ID does not match.`,

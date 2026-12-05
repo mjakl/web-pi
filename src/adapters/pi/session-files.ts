@@ -12,6 +12,7 @@ import {
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -142,6 +143,7 @@ export function branchToNewFile(
   if (!existsSync(file)) {
     const header = source.getHeader();
     if (!header) throw new Error("Branched session has no header");
+    mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, jsonl([header, ...source.getEntries()]), {
       flag: "wx",
     });

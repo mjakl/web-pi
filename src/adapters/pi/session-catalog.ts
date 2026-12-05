@@ -29,7 +29,7 @@ import {
 import { createReadStream, type Stats } from "node:fs";
 import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { exportSessionHtml } from "./session-export.ts";
 import {
@@ -410,12 +410,13 @@ export function createPiSessionCatalog(options: {
   }
 
   async function openManager(id: string): Promise<SessionManager> {
-    return SessionManager.open(await fileOf(id));
+    const filePath = await fileOf(id);
+    return SessionManager.open(filePath, dirname(filePath));
   }
 
   async function openSelection(id: string, entryId?: string) {
     const filePath = await fileOf(id);
-    const manager = SessionManager.open(filePath);
+    const manager = SessionManager.open(filePath, dirname(filePath));
     const selectedId =
       entryId === undefined
         ? undefined

@@ -650,9 +650,10 @@ describe("production shell admission and persistence", () => {
     const { h } = await fixture(control.operations);
     const live = await h.open();
     await live.runBash("output cannot be saved", false);
-    await rm(dirname(required(live.snapshot().summary.filePath)), {
-      recursive: true,
-    });
+    const sessionDir = dirname(required(live.snapshot().summary.filePath));
+    await rm(sessionDir, { recursive: true, force: true });
+    await mkdir(dirname(sessionDir), { recursive: true });
+    await writeFile(sessionDir, "not a directory");
     const done = next(live, "turn_done");
     control.finish.resolve({ exitCode: 0 });
     await done;

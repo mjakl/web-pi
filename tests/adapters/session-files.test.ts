@@ -25,7 +25,7 @@ import {
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:fs", async (importOriginal) => {
@@ -276,9 +276,13 @@ describe("session file edits", () => {
       starred: true,
     });
 
-    const forked = branchToNewFile(SessionManager.open(file), firstAnswer.id);
+    const forked = branchToNewFile(
+      SessionManager.open(file, dirname(file)),
+      firstAnswer.id,
+    );
 
-    const copy = SessionManager.open(forked.file);
+    expect(dirname(forked.file)).toBe(dirname(file));
+    const copy = SessionManager.open(forked.file, dirname(forked.file));
     expect(copy.getSessionId()).toBe(forked.id);
     expect(
       copy
@@ -308,8 +312,12 @@ describe("Pi session catalog", () => {
     const forked = await catalog.fork(id, answerId);
     const cloned = await catalog.clone(id);
     expect(open).toHaveBeenCalledTimes(2);
+    const reopenedCatalog = createPiSessionCatalog({ agentDir: root });
     for (const copy of [forked.id, cloned]) {
-      const entries = (await catalog.read(copy))?.entries ?? [];
+      expect(dirname((await reopenedCatalog.pathOf(copy)) ?? "")).toBe(
+        sessionDir,
+      );
+      const entries = (await reopenedCatalog.read(copy))?.entries ?? [];
       expect(readStars(entries)).toEqual(new Set([answerId]));
     }
   });

@@ -167,6 +167,10 @@ export function setUpSavedSession(): void {
         owner.dataset["savedLeaf"] = recovery.dataset["leaf"] ?? "";
         owner.dataset["savedContentLeaf"] =
           recovery.dataset["contentLeaf"] ?? "";
+        for (const activity of owner.querySelectorAll(
+          "#turn .chat-activity, #turn .compaction-marker.is-running",
+        ))
+          activity.remove();
         await htmx().swap({
           sourceElement: owner,
           target: owner,

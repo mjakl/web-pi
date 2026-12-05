@@ -311,6 +311,64 @@ describe("transcript items", () => {
     );
   });
 
+  it("renders a non-interactive running compaction divider for manual and automatic compaction", () => {
+    const manual = rendered(
+      <TurnFragment
+        items={[]}
+        actions={actions}
+        status={{ ...status, running: false, compacting: true, tools: [] }}
+      />,
+    );
+    const manualStatus = manual.querySelector(
+      "#compaction-status.compaction-marker.is-running",
+    );
+    expect(manualStatus?.tagName).toBe("DIV");
+    expect(manualStatus?.getAttribute("role")).toBe("status");
+    expect(manualStatus?.textContent).toBe("Compacting…");
+    expect(manualStatus?.querySelectorAll(".compaction-rule")).toHaveLength(2);
+    expect(manualStatus?.querySelector(".compaction-header")?.tagName).toBe(
+      "DIV",
+    );
+    expect(manual.querySelector("details, summary")).toBeNull();
+    expect(manual.querySelector(".chat-activity")).toBeNull();
+    expect(manual.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    const auto = rendered(
+      <TurnFragment
+        items={[
+          {
+            ...answerItem,
+            blocks: [{ kind: "tool", call: runningSubagentCall }],
+          },
+        ]}
+        actions={actions}
+        status={{
+          ...status,
+          running: true,
+          bashRunning: true,
+          compacting: true,
+          tools: [{ id: runningSubagentCall.id, name: "subagent" }],
+        }}
+      />,
+    );
+    const autoStatus = auto.querySelector(
+      '#turn-live #compaction-status.compaction-marker.is-running[role="status"]',
+    );
+    expect(autoStatus?.textContent).toBe("Compacting…");
+    expect(auto.querySelector(".chat-activity")).toBeNull();
+    expect(auto.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    const idle = rendered(
+      <TurnFragment
+        items={[]}
+        actions={actions}
+        status={{ ...status, running: false, compacting: false, tools: [] }}
+      />,
+    );
+    expect(idle.querySelector(".compaction-marker")).toBeNull();
+    expect(idle.querySelector(".chat-activity")).toBeNull();
+  });
+
   it("reports mixed subagent outcomes and preserves failure diagnostics and capture warnings in the deferred body", () => {
     const error = 'boom <img src=x onerror="alert(1)"> & retry';
     const call: ToolCallView = {

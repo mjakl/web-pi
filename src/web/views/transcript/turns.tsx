@@ -8,7 +8,7 @@ import {
 } from "@core/turns";
 import { ProcessChevronIcon } from "@web/views/icons";
 import { AssistantMessage, WrittenFiles } from "./assistant.tsx";
-import { Bash, Compaction, Note } from "./notes.tsx";
+import { Bash, Compacting, Compaction, Note } from "./notes.tsx";
 import { type ItemActions, itemKey, Markdown } from "./shared.tsx";
 import { UserMessage } from "./user.tsx";
 
@@ -235,6 +235,7 @@ export function TurnFragment({
   from?: number;
   children?: unknown;
 }) {
+  const compacting = status?.compacting === true;
   const onlyTool = status?.tools.length === 1 ? status.tools[0] : undefined;
   // A pending subagent's header already shows its activity, even collapsed.
   // Keep the footer when other work is running or no matching card is visible.
@@ -254,7 +255,8 @@ export function TurnFragment({
             block.call.result === undefined,
         ),
     );
-  const label = status && !cardCoversActivity ? activityLabel(status) : null;
+  const label =
+    status && !compacting && !cardCoversActivity ? activityLabel(status) : null;
   // Only a turn that is actually working renders flat: grouping a moving
   // target hides what just happened. A turn that stopped groups like any
   // other.
@@ -270,12 +272,13 @@ export function TurnFragment({
     ...(Object.keys(progress).length > 0 ? { progress } : {}),
     ...(status?.running === true ? { streaming: true } : {}),
   };
-  const activity =
-    label === null ? null : (
-      <div class="chat-activity">
-        <span class="chat-activity-label">{label}</span>
-      </div>
-    );
+  const activity = compacting ? (
+    <Compacting />
+  ) : label === null ? null : (
+    <div class="chat-activity" role="status">
+      <span class="chat-activity-label">{label}</span>
+    </div>
+  );
   if (!finished)
     return (
       <>

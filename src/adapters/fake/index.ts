@@ -356,6 +356,7 @@ class FakeLiveSession implements LiveSession {
   private partialArguments: Record<string, string> | undefined;
   private running = false;
   private compacting = false;
+  private compactTimer: ReturnType<typeof setTimeout> | undefined;
   private bashRunning = false;
   private stopTask: Promise<void> | undefined;
   private bash: { command: string; output: string } | undefined;
@@ -713,6 +714,9 @@ class FakeLiveSession implements LiveSession {
   }
 
   abort(): Promise<void> {
+    clearTimeout(this.compactTimer);
+    this.compactTimer = undefined;
+    this.compacting = false;
     this.running = false;
     this.partial = undefined;
     this.partialArguments = undefined;
@@ -772,7 +776,8 @@ class FakeLiveSession implements LiveSession {
     this.compaction = null;
     this.compactionError = null;
     this.emit({ type: "activity" });
-    setTimeout(() => {
+    this.compactTimer = setTimeout(() => {
+      this.compactTimer = undefined;
       this.compacting = false;
       // "fail" as the instruction is how a test asks for the error path.
       if (instructions === "fail") {
@@ -791,6 +796,8 @@ class FakeLiveSession implements LiveSession {
   }
 
   abortCompaction(): void {
+    clearTimeout(this.compactTimer);
+    this.compactTimer = undefined;
     this.compacting = false;
     this.emit({ type: "activity" });
   }
@@ -914,6 +921,9 @@ class FakeLiveSession implements LiveSession {
   stop(): Promise<void> {
     if (this.stopTask) return this.stopTask;
     this.stopTask = Promise.resolve();
+    clearTimeout(this.compactTimer);
+    this.compactTimer = undefined;
+    this.compacting = false;
     this.running = false;
     this.bashRunning = false;
     this.dialogs.dispose();

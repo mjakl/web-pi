@@ -151,8 +151,8 @@ it("refuses to compact while a turn owns the context", async () => {
   expect(settled).not.toMatch(/id="context-compact"[^>]*disabled/);
 });
 
-it.each(["success", "failure"])(
-  "streams compact progress and restores the button after %s",
+it.each(["success", "failure", "cancel"] as const)(
+  "streams inline compaction status and restores the button after %s",
   async (outcome) => {
     const { app, world } = testApp({ delayMs: 200 });
     await world.runtime.open({ sessionId: "s1" });
@@ -171,34 +171,66 @@ it.each(["success", "failure"])(
     };
     const compactButton = (html: string) =>
       parseHtml(html).querySelector("#context-compact")?.outerHTML ?? "";
+    const runningCompaction = (html: string) =>
+      parseHtml(html).querySelector(
+        '#compaction-status.compaction-marker.is-running[role="status"]',
+      )?.textContent ?? null;
     try {
       await readUntil('id="context-compact"');
       const form = new FormData();
       form.set("text", "/compact fail");
       const response = await app.request(
-        outcome === "success" ? "/sessions/s1/compact" : "/sessions/s1/prompt",
+        outcome === "failure" ? "/sessions/s1/prompt" : "/sessions/s1/compact",
         { method: "POST", ...(outcome === "failure" ? { body: form } : {}) },
       );
       expect(response.status).toBe(204);
-      const running = compactButton(await readUntil('data-compacting="true"'));
+      const runningFrame = await readUntil('data-compacting="true"');
+      const running = compactButton(runningFrame);
       expect(running).toContain('hx-swap-oob="true"');
       expect(running).toContain("disabled");
       expect(running).toContain('aria-busy="true"');
       expect(running).toContain('aria-label="Compacting context…"');
-      const revisited = compactButton(
-        await (await app.request("/sessions/s1")).text(),
-      );
+      expect(runningCompaction(runningFrame)).toBe("Compacting…");
+      expect(
+        parseHtml(runningFrame).querySelector(".chat-activity"),
+      ).toBeNull();
+      const revisitedHtml = await (await app.request("/sessions/s1")).text();
+      const revisited = compactButton(revisitedHtml);
       expect(revisited).toContain("disabled");
       expect(revisited).toContain('aria-busy="true"');
+      expect(
+        parseHtml(revisitedHtml).querySelector(
+          '#turn #compaction-status.compaction-marker.is-running[role="status"]',
+        )?.textContent,
+      ).toBe("Compacting…");
+      if (outcome === "cancel") {
+        const abortRes = await app.request("/sessions/s1/compact/abort", {
+          method: "POST",
+        });
+        expect(abortRes.status).toBe(204);
+      }
       const settled = await readUntil(
-        outcome === "success"
-          ? 'aria-label="Compact context"'
-          : "Compaction failed:",
+        outcome === "failure"
+          ? "Compaction failed:"
+          : 'aria-label="Compact context"',
       );
       const restored = compactButton(settled);
       expect(restored).toContain('aria-label="Compact context"');
       expect(restored).not.toContain("disabled");
       expect(restored).not.toContain('aria-busy="true"');
+      expect(runningCompaction(settled)).toBeNull();
+      const settledPage = parseHtml(
+        await (await app.request("/sessions/s1")).text(),
+      );
+      expect(
+        settledPage.querySelector("#turn .compaction-marker.is-running"),
+      ).toBeNull();
+      expect(settledPage.querySelector("#turn .chat-activity")).toBeNull();
+      if (outcome === "cancel") {
+        expect(
+          settledPage.querySelector(".composer-compaction-error"),
+        ).toBeNull();
+      }
     } finally {
       await reader.cancel();
     }

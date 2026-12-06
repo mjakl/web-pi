@@ -187,14 +187,10 @@ export function liveUseCases({
       );
     },
 
-    async compact(
-      id: string,
-      instructions?: string,
-      admitted?: () => void,
-    ): Promise<void> {
+    async compact(id: string, instructions?: string): Promise<void> {
       await requireFolder(id);
       const live = await openRuntime(id);
-      await live.compact(instructions, admitted);
+      await live.compact(instructions);
     },
 
     async abortCompaction(id: string): Promise<void> {

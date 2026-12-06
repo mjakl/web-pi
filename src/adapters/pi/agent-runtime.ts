@@ -732,7 +732,7 @@ class PiLiveSession implements LiveSession {
     return this.inner.systemPrompt;
   }
 
-  async compact(instructions?: string, admitted?: () => void): Promise<void> {
+  async compact(instructions?: string): Promise<void> {
     if (this.stopping) {
       throw new Error("Cannot compact a stopping or stopped session.");
     }
@@ -754,7 +754,6 @@ class PiLiveSession implements LiveSession {
     this.manualCompaction = Promise.resolve()
       .then(() => this.inner.compact(instructions))
       .then(() => {});
-    admitted?.();
     this.emit({ type: "activity" });
     let succeeded = false;
     try {

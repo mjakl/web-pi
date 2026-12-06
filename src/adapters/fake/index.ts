@@ -761,7 +761,7 @@ class FakeLiveSession implements LiveSession {
     return FAKE_SYSTEM_PROMPT;
   }
 
-  compact(instructions?: string, admitted?: () => void): Promise<void> {
+  compact(instructions?: string): Promise<void> {
     if (this.stopTask) {
       return Promise.reject(
         new Error("Cannot compact a stopping or stopped session."),
@@ -775,7 +775,6 @@ class FakeLiveSession implements LiveSession {
     this.compacting = true;
     this.compaction = null;
     this.compactionError = null;
-    admitted?.();
     this.emit({ type: "activity" });
     this.compactTimer = setTimeout(() => {
       this.compactTimer = undefined;

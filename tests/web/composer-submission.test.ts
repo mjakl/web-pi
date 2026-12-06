@@ -302,17 +302,12 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
     expect(area(browser).value).toBe("third draft");
   });
 
-  it("admits another prompt after compaction reserves its queue, not after it finishes", async () => {
+  it("captures the next send during compaction and dispatches it after the result", async () => {
     const { app, workspace, prompt } = fixture();
-    const reserved = Promise.withResolvers<undefined>();
     const finish = Promise.withResolvers<undefined>();
     const compact = vi
       .spyOn(workspace, "compact")
-      .mockImplementation(async (_id, _instructions, admitted) => {
-        await reserved.promise;
-        admitted?.();
-        await finish.promise;
-      });
+      .mockReturnValue(finish.promise);
     const browser = await openComposer(app, false);
     try {
       typeAndSend(browser, "/compact keep the decisions\nand the trade-offs");
@@ -320,20 +315,22 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
       typeAndSend(browser, "next during compact");
       expect(sending(browser)).toContain("1 waiting");
       expect(prompt).not.toHaveBeenCalled();
-      reserved.resolve(undefined);
-      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      await expect.poll(() => compact.mock.calls.length).toBe(1);
       expect(compact).toHaveBeenCalledExactlyOnceWith(
         "s1",
         "keep the decisions\nand the trade-offs",
-        expect.any(Function),
       );
-      expect(prompt.mock.calls[0]?.[0]).toBe("next during compact");
+      expect(area(browser).value).toBe("");
+      expect(posts(browser)).toHaveLength(1);
       typeDraft(browser, "new draft");
     } finally {
-      reserved.resolve(undefined);
       finish.reject(new Error("Compaction failed"));
     }
-    await expect.poll(() => notices(browser)).toContain("Compaction failed");
+    await expect.poll(() => sending(browser)).toBe("");
+    expect(prompt.mock.calls.map(([text]) => text)).toEqual([
+      "next during compact",
+    ]);
+    expect(notices(browser)).toContain("Compaction failed");
     expect(area(browser).value).toBe("new draft");
     expect(restore(browser).disabled).toBe(true);
     typeDraft(browser, "");

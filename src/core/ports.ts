@@ -349,8 +349,7 @@ export type LiveSession = {
   toolDefinitions(): ToolView[];
   /** The prompt the model is running with, extension edits included. */
   systemPrompt(): string;
-  /** Admission reserves the queue; completion still reports the outcome. */
-  compact(instructions?: string, admitted?: () => void): Promise<void>;
+  compact(instructions?: string): Promise<void>;
   abortCompaction(): void;
   reload(): Promise<void>;
   /**

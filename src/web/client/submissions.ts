@@ -211,10 +211,6 @@ function pump(lane: Lane, origin: string): void {
           sessions.set(lane.id, lane);
           job.created(lane.id);
           document.dispatchEvent(new Event("web-pi:sidebar-refresh"));
-        } else if ("admitted" in receipt) {
-          // Pi owns the compaction reservation; later prompts can now use its
-          // real queue (including normal Recall and Stop behavior).
-          release(true);
         } else if ("error" in receipt) {
           recover(key(), job.body, receipt.error, job.current());
           release(!!lane.id);

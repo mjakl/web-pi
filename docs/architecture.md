@@ -348,13 +348,13 @@ session. `client/drafts.ts` saves its text and selected skills to `localStorage`
 stay in the page's memory. Native submit hands a snapshot to the composer's
 in-page delivery lane and clears the draft before dispatch. The lane is bound to
 the originating session, not to whichever page is displayed when a send
-finishes. It advances on a terminal receipt or when Pi confirms a reservation
-that can accept later input (manual compaction). An unconfirmed admission stops
-waiting sends rather than racing or replaying one that might already have run. A
-first-session receipt names the new destination early enough to open its stream
-and show dialogs, and only a winning HTMX handoff promotes that draft. Fork and
-rewind put the restored request in the composer with a marker that wins over the
-stored draft, even when the request's text is empty.
+finishes. It advances on a terminal receipt, including for `/compact`. An
+unconfirmed admission stops waiting sends rather than racing or replaying one
+that might already have run. A first-session receipt names the new destination
+early enough to open its stream and show dialogs, and only a winning HTMX
+handoff promotes that draft. Fork and rewind put the restored request in the
+composer with a marker that wins over the stored draft, even when the request's
+text is empty.
 
 The composer's rules live in `src/core/composer.ts`, which the client bundle
 imports: slash ranking, `@` queries and fzf ranking, insert text, history

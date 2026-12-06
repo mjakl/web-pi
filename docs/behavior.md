@@ -96,19 +96,20 @@ upgrade and restart limits.
   [server configuration](deployment.md#voice-dictation).
 - Sending clears the submitted text, files, and skills immediately. You can
   write and send again while a submission is pending. The composer shows when
-  sends are waiting for an earlier submission to reach Pi. If a submission
-  fails, use **Restore** to put it back in an empty composer without sending it.
-  If delivery could not be confirmed, check the conversation before resending.
+  sends are waiting for an earlier reply. After `/compact`, later sends from
+  that composer wait for the command’s result. If a submission fails, use
+  **Restore** to put it back in an empty composer without sending it. If
+  delivery could not be confirmed, check the conversation before resending.
   Waiting and failed submissions stay in the current page, not across a reload.
 - During a run, sending steers by default; Alt selects a queued follow-up. Queue
   recall puts the queued text before the draft, separated by a blank line, adds
   its skills to the selection and its images to the attachments up to the limit;
   a queue that was already sent leaves the composer as it is. Input history is
-  scoped to the composer. Messages sent during manual compaction appear in the
-  same queue and are sent automatically after successful compaction, steering
-  messages first. Cancelling compaction, pressing Stop, or a failure before
-  dispatch leaves unsent messages in the queue with a notice to recall and
-  resend them. Sending a new message also resumes the queued work.
+  scoped to the composer. Messages that reach Pi during manual compaction appear
+  in the same queue and are sent automatically after successful compaction,
+  steering messages first. Cancelling compaction, pressing Stop, or a failure
+  before dispatch leaves unsent messages in the queue with a notice to recall
+  and resend them. Sending a new message also resumes the queued work.
 - `/copy` copies the latest completed answer on the active branch: its text
   blocks joined as written, skipping an empty aborted message. A streaming
   answer does not count, and an answer with no text has nothing to copy. If the

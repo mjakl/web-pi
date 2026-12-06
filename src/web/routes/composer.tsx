@@ -162,14 +162,7 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
       const result: Accepted = { accepted: true };
       switch (builtin?.name) {
         case "compact":
-          await deps.workspace.compact(
-            id,
-            builtin.argument || undefined,
-            receipt &&
-              (() => {
-                receipt({ admitted: true });
-              }),
-          );
+          await deps.workspace.compact(id, builtin.argument || undefined);
           break;
         case "reload":
           await deps.workspace.reload(id);

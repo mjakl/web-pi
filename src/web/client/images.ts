@@ -56,8 +56,6 @@ export type Attachments = {
   add(files: readonly File[]): void;
   clear(): void;
   count(): number;
-  /** Removes only the Files present in this submission, not later additions. */
-  submitted(): () => void;
 };
 
 /** The draft's attachments: in this page's memory, so navigation keeps them. */
@@ -172,6 +170,7 @@ export function setUpImages(
     }
     if (accepted.length === 0) return;
     draft.pending += accepted.length;
+    draft.revision += 1;
     // Compression belongs to the draft, not to whichever form is mounted.
     void Promise.all(accepted.map(downscale)).then((processed) => {
       if (generation !== draft.generation) return;
@@ -181,6 +180,7 @@ export function setUpImages(
       );
       if (problem) {
         showToast(problem, "warning");
+        notify();
         return;
       }
       attached.push(...processed);
@@ -276,18 +276,6 @@ export function setUpImages(
       notify();
     },
     count: () => attached.length,
-    submitted() {
-      const generation = draft.generation;
-      const sent = new Set(attached);
-      return () => {
-        if (draft.generation !== generation) return;
-        for (let index = attached.length - 1; index >= 0; index -= 1) {
-          const file = attached[index];
-          if (file && sent.has(file)) attached.splice(index, 1);
-        }
-        notify();
-      };
-    },
   };
 }
 

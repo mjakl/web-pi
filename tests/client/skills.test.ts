@@ -94,17 +94,6 @@ function option(id: string): HTMLElement {
   if (!row) throw new Error(`Missing skill ${id}`);
   return row;
 }
-function accepted() {
-  const ctx = {
-    response: {
-      status: 200,
-      headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-    },
-  };
-  htmxEvent(byId("composer"), "htmx:before:request", { ctx });
-  htmxEvent(byId("composer"), "htmx:before:response", { ctx });
-}
-
 describe("skill selection", () => {
   it("lists manual skills first and sorts each group by name", () => {
     mount(
@@ -257,50 +246,6 @@ describe("skill selection", () => {
     );
   });
 
-  it("keeps selections during activity, clears only accepted submissions, and preserves later selection edits", async () => {
-    mockFetch(() => text(menu));
-    page();
-    await setup();
-    await open();
-    click(option(alpha.id));
-    htmxEvent(byId("status"), "htmx:after:settle");
-    expect(selected()).toEqual([alpha]);
-    const ctx = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx });
-    click(option(alpha.id));
-    click(option(alpha.id));
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx });
-    expect(selected()).toEqual([alpha]);
-    accepted();
-    expect(selected()).toEqual([]);
-    expect(byId("skills-label").textContent).toBe("Skills");
-    expect(byId("skills-trigger").getAttribute("aria-label")).toBe("Skills");
-  });
-
-  it("removes only submitted choices when another skill is added before acceptance", async () => {
-    mockFetch(() => text(menu));
-    page();
-    await setup();
-    await open();
-    click(option(alpha.id));
-    const ctx = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx });
-    click(option(beta.id));
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx });
-    expect(selected()).toEqual([beta]);
-    expect(byId("skills-label").textContent).toBe("Skills (1)");
-  });
-
   it("allows a leading skill command with independent selections, but rejects other commands", async () => {
     mockFetch(() => text(menu));
     const { submits } = page();
@@ -310,14 +255,19 @@ describe("skill selection", () => {
     type(area(), "/skill:alpha explain this");
     keydown(area(), "Enter");
     expect(submits).toHaveLength(1);
-    expect(area().value).toBe("/skill:alpha explain this");
-    expect(selected()).toEqual([alpha]);
-    expect(byId("skills-label").textContent).toBe("Skills (1)");
+    expect(area().value).toBe("");
+    expect(selected()).toEqual([]);
+    expect(byId("skills-label").textContent).toBe("Skills");
+    click(option(alpha.id));
+    const isPost = ([, options]: [unknown, RequestInit?]) =>
+      options?.method === "POST";
+    const sends = vi.mocked(fetch).mock.calls.filter(isPost).length;
     for (const command of ["/session", "/name reply", "!ls"]) {
       byId("toasts").replaceChildren();
       type(area(), command);
       expect(keydown(area(), "Enter").defaultPrevented).toBe(true);
-      expect(submits).toHaveLength(1);
+      expect(vi.mocked(fetch).mock.calls.filter(isPost)).toHaveLength(sends);
+      expect(area().value).toBe(command);
       expect(selected()).toEqual([alpha]);
       // The same words the server answers with.
       expect(byId("toasts").textContent).toBe(skillsConflict(command));
@@ -357,82 +307,7 @@ describe("skill selection", () => {
     expect(byId("skills-label").textContent).toBe("Skills (1)");
     keydown(area(), "Enter");
     expect(submits).toHaveLength(1);
-    expect(selected()).toEqual([alpha]);
-    click(query(".composer-action-primary"));
-    expect(submits).toHaveLength(2);
-  });
-
-  it("retains choices on rejected and ambiguous sends", async () => {
-    mockFetch(() => text(menu));
-    page();
-    await setup();
-    await open();
-    click(option(alpha.id));
-    type(area(), "prompt");
-    keydown(area(), "Enter");
-    const rejected = { response: { status: 500, headers: new Headers() } };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: rejected });
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: rejected });
-    expect(selected()).toEqual([alpha]);
-  });
-
-  it("treats history and queue recalls as new ownership even for the same selected identity", async () => {
-    page({
-      skills: [alpha],
-      history: [{ text: "older prompt", skills: [alpha] }],
-    });
-    await setup();
-    const first = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: first });
-    keydown(area(), "ArrowUp");
-    expect(area().value).toBe("older prompt");
-    expect(selected()).toEqual([alpha]);
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: first });
-    expect(selected()).toEqual([alpha]);
-    const second = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: second });
-    area().outerHTML = render(
-      ComposerText({ draft: "recalled prompt", skills: [alpha] }),
-    );
-    htmxEvent(query(".composer-surface"), "htmx:after:settle");
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: second });
-    expect(selected()).toEqual([alpha]);
-    expect(byId("skills-label").textContent).toBe("Skills (1)");
-  });
-
-  it("updates the new owner's Send state when an old form's submission is accepted", async () => {
-    page({ skills: [alpha] });
-    await setup();
-    const previous = byId("composer");
-    const ctx = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(previous, "htmx:before:request", { ctx });
-    htmxEvent(previous, "htmx:before:cleanup");
-    previous.outerHTML = render(Composer({ sessionId: "s1", cwd: "/repo" }));
-    htmxEvent(byId("composer"), "htmx:after:process");
-    expect(selected()).toEqual([alpha]);
-    expect(
-      (query(".composer-action-primary") as HTMLButtonElement).disabled,
-    ).toBe(false);
-    htmxEvent(document.body, "htmx:before:response", { ctx });
     expect(selected()).toEqual([]);
-    expect(
-      (query(".composer-action-primary") as HTMLButtonElement).disabled,
-    ).toBe(true);
   });
 
   it("restores selections across reload, empty server override, and new-session promotion", async () => {
@@ -445,11 +320,8 @@ describe("skill selection", () => {
     expect(
       JSON.parse(localStorage.getItem("web-pi:draft-skills:new:/repo") ?? "[]"),
     ).toEqual([alpha]);
-    document.body.dispatchEvent(
-      new CustomEvent("web-pi:session-created", {
-        detail: { cwd: "/repo", id: "s7" },
-      }),
-    );
+    const { openDraft, promoteDraft } = await import("@web/client/drafts");
+    promoteDraft(openDraft("new:/repo"), "s7");
     expect(localStorage.getItem("web-pi:draft-skills:new:/repo")).toBeNull();
     expect(
       JSON.parse(localStorage.getItem("web-pi:draft-skills:s7") ?? "[]"),
@@ -486,7 +358,7 @@ describe("skill selection", () => {
     );
   });
 
-  it("restores exact authored history without hook additions and protects recovered draft ownership", async () => {
+  it("restores exact authored history without hook additions", async () => {
     mockFetch(() => text(menu));
     page();
     const original = "/skill:alpha  keep 🦉\n  ";
@@ -503,24 +375,6 @@ describe("skill selection", () => {
     keydown(area(), "ArrowUp");
     expect(area().value).toBe(original);
     expect(selected()).toEqual([beta]);
-    const failed = { response: { status: 500, headers: new Headers() } };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: failed });
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: failed });
-    expect(area().value).toBe(original);
-    expect(selected()).toEqual([beta]);
-    const pending = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: pending });
-    type(area(), "newer draft");
-    await open();
-    click(option(alpha.id));
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: pending });
-    expect(area().value).toBe("newer draft");
-    expect(selected()).toEqual([alpha]);
   });
 
   it("announces the queue recall warning through the existing visible status shelf", async () => {

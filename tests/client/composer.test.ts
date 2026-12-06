@@ -70,10 +70,6 @@ function page({
   return { submits };
 }
 
-function behavior(): string {
-  return field("#composer-behavior").value;
-}
-
 /** The button's icon is the one the server draws for the same action. */
 function drawsItsAction(): void {
   const action = primary().dataset["action"];
@@ -122,8 +118,7 @@ describe("sending", () => {
     expect(primary().disabled).toBe(false);
     keydown(area(), "Enter");
     expect(submits).toHaveLength(1);
-    expect(behavior()).toBe("steer");
-    click(query('[aria-label="Remove notes.txt"]'));
+    expect(input.files).toHaveLength(0);
     expect(primary().disabled).toBe(true);
   });
 
@@ -138,17 +133,19 @@ describe("sending", () => {
     expect(submits).toHaveLength(0);
     expect(keydown(area(), "Enter").defaultPrevented).toBe(true);
     expect(submits).toHaveLength(1);
-    expect(behavior()).toBe("steer");
+    expect(area().value).toBe("");
   });
 
   it("queues a follow-up with Alt+Enter", async () => {
+    const fetch = mockFetch(() => text(""));
     const { submits } = page();
     const { setUpComposer } = await load();
     setUpComposer();
     type(area(), "later");
     keydown(area(), "Enter", { altKey: true });
     expect(submits).toHaveLength(1);
-    expect(behavior()).toBe("followUp");
+    const body = fetch.mock.calls[0]?.[1]?.body;
+    expect(body instanceof FormData && body.get("behavior")).toBe("followUp");
   });
 
   it("needs a modifier on a phone", async () => {
@@ -179,36 +176,14 @@ describe("sending", () => {
     expect(submits).toHaveLength(1);
   });
 
-  it("keeps the stored draft until acceptance", async () => {
+  it("clears the stored draft when submitted", async () => {
     localStorage.setItem("web-pi:draft:s1", "kept");
     page();
     const { setUpComposer } = await load();
     setUpComposer();
     expect(area().value).toBe("kept");
     keydown(area(), "Enter");
-    expect(localStorage.getItem("web-pi:draft:s1")).toBe("kept");
-  });
-
-  it("empties the composer only after an accepted submission", async () => {
-    page();
-    const { setUpComposer } = await load();
-    setUpComposer();
-    type(area(), "retry me");
-    keydown(area(), "Enter");
-    const rejected = { response: { status: 500, headers: new Headers() } };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: rejected });
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: rejected });
-    expect(area().value).toBe("retry me");
-    const accepted = {
-      response: {
-        status: 200,
-        headers: new Headers({ "X-Web-Pi-Submission": "accepted" }),
-      },
-    };
-    htmxEvent(byId("composer"), "htmx:before:request", { ctx: accepted });
-    htmxEvent(byId("composer"), "htmx:before:response", { ctx: accepted });
-    expect(area().value).toBe("");
-    expect(primary().disabled).toBe(true);
+    expect(localStorage.getItem("web-pi:draft:s1")).toBeNull();
   });
 
   it("aborts the turn on Escape in the textarea", async () => {
@@ -248,8 +223,8 @@ describe("the primary button", () => {
     drawsItsAction();
     type(area(), "go");
     expect(primary().disabled).toBe(false);
-    click(primary());
-    expect(behavior()).toBe("steer");
+    primary().click();
+    expect(area().value).toBe("");
   });
 
   it("steers while a turn runs, queues while Alt is held, stops when empty", async () => {
@@ -273,6 +248,26 @@ describe("the primary button", () => {
     keydown(document.body, "Alt", { altKey: true });
     window.dispatchEvent(new Event("blur"));
     expect(primary().dataset["action"]).toBe("steer");
+  });
+
+  it("does not stop a run on a repeated tap immediately after Steer", async () => {
+    const fetch = mockFetch(() => text(""));
+    page({ running: true });
+    const { setUpComposer } = await load();
+    setUpComposer();
+    type(area(), "change course");
+    primary().click();
+    expect(area().value).toBe("");
+    expect(primary().getAttribute("aria-label")).toBe("Stop agent");
+    click(primary(), { detail: 1 }); // A touch sequence may not increment detail.
+    expect(fetch).not.toHaveBeenCalledWith("/sessions/s1/abort", {
+      method: "POST",
+    });
+    vi.advanceTimersByTime(600);
+    click(primary(), { detail: 1 });
+    expect(fetch).toHaveBeenCalledWith("/sessions/s1/abort", {
+      method: "POST",
+    });
   });
 
   it("aborts instead of submitting while it shows stop", async () => {
@@ -311,7 +306,8 @@ describe("the primary button", () => {
 
 describe("local built-ins", () => {
   it("runs /session from the Send button without posting", async () => {
-    const { submits } = page();
+    const fetch = mockFetch(() => text(""));
+    page();
     const { setUpComposer } = await load();
     setUpComposer();
     let opened = 0;
@@ -319,9 +315,9 @@ describe("local built-ins", () => {
       opened += 1;
     });
     type(area(), "/session");
-    expect(click(primary()).defaultPrevented).toBe(true);
+    primary().click();
     expect(opened).toBe(1);
-    expect(submits).toHaveLength(0);
+    expect(fetch).not.toHaveBeenCalled();
     expect(area().value).toBe("");
   });
 
@@ -330,17 +326,16 @@ describe("local built-ins", () => {
       .spyOn(navigator.clipboard, "writeText")
       .mockResolvedValue(undefined);
     const fetch = mockFetch(() => text("  **the last one**\n "));
-    const { submits } = page({ answers: ["first", "wrong DOM answer"] });
+    page({ answers: ["first", "wrong DOM answer"] });
     const { setUpComposer } = await load();
     setUpComposer();
     type(area(), "/copy");
     keydown(area(), "Enter");
     await flush();
-    expect(fetch).toHaveBeenCalledWith("/sessions/s1/last-assistant-text", {
-      signal: expect.any(AbortSignal) as AbortSignal,
-    });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "/sessions/s1/last-assistant-text",
+    );
     expect(write).toHaveBeenCalledWith("  **the last one**\n ");
-    expect(submits).toHaveLength(0);
     expect(byId("toasts").textContent).toContain("Answer copied.");
     expect(area().value).toBe("");
   });
@@ -356,6 +351,8 @@ describe("local built-ins", () => {
     await flush();
     expect(write).not.toHaveBeenCalled();
     expect(byId("toasts").textContent).toContain("No answer to copy yet.");
+    expect(area().value).toBe("");
+    query("#composer-recovery button").click();
     expect(area().value).toBe("/copy");
   });
 
@@ -372,14 +369,15 @@ describe("local built-ins", () => {
         vi.spyOn(navigator, "clipboard", "get").mockReturnValue(
           undefined as never,
         );
-      const { submits } = page();
+      page();
       const { setUpComposer } = await load();
       setUpComposer();
       type(area(), "/copy");
-      click(primary());
+      primary().click();
+      expect(area().value).toBe("");
       await flush();
+      query("#composer-recovery button").click();
       expect(area().value).toBe("/copy");
-      expect(submits).toHaveLength(0);
       expect(byId("toasts").textContent).toContain(
         failure === "lookup rejected"
           ? "Could not load the answer to copy."
@@ -389,6 +387,46 @@ describe("local built-ins", () => {
         expect(write).not.toHaveBeenCalled();
     },
   );
+
+  it("sends another draft before a clipboard failure and recovers only the copy", async () => {
+    const pending = Promise.withResolvers<undefined>();
+    const fetch = mockFetch((url) =>
+      url.endsWith("/last-assistant-text")
+        ? text("answer")
+        : new Response('{"accepted":true}\n', {
+            headers: { "Content-Type": "application/x-ndjson" },
+          }),
+    );
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockReturnValue(pending.promise);
+    page();
+    const { setUpComposer } = await load();
+    setUpComposer();
+    type(area(), "/copy");
+    primary().click();
+    expect(area().value).toBe("");
+    await flush();
+    expect(write).toHaveBeenCalledOnce();
+    type(area(), "send while the clipboard is busy");
+    primary().click();
+    const body = fetch.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    )?.[1]?.body;
+    expect(body instanceof FormData && body.get("text")).toBe(
+      "send while the clipboard is busy",
+    );
+    expect(area().value).toBe("");
+    type(area(), "keep my newer draft");
+    pending.reject(new Error("denied"));
+    await flush();
+    const restore = query("#composer-recovery button");
+    expect(restore.hasAttribute("disabled")).toBe(true);
+    expect(area().value).toBe("keep my newer draft");
+    type(area(), "");
+    restore.click();
+    expect(area().value).toBe("/copy");
+  });
 
   it("does not clear a newly typed /copy when an earlier clipboard write finishes", async () => {
     mockFetch(() => text("raw answer"));
@@ -411,7 +449,7 @@ describe("local built-ins", () => {
     finish?.();
     await flush();
     expect(area().value).toBe("/copy");
-    expect(byId("toasts").textContent).not.toContain("Answer copied.");
+    expect(byId("toasts").textContent).toContain("Answer copied.");
   });
 });
 
@@ -476,7 +514,7 @@ describe("the slash menu", () => {
     expect(byId("slash-menu").hidden).toBe(false);
     keydown(area(), "Enter");
     expect(submits).toHaveLength(1);
-    expect(area().value).toBe("/compact");
+    expect(area().value).toBe("");
   });
 
   it("closes on Escape and when the text stops being a command", async () => {

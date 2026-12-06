@@ -793,6 +793,12 @@ describe("production shell admission and persistence", () => {
       await expect
         .poll(() => browser.document.querySelector("#toasts")?.textContent)
         .toContain("busy");
+      expect(draft.value).toBe("");
+      required(
+        browser.document.querySelector<HTMLButtonElement>(
+          "#composer-recovery button",
+        ),
+      ).click();
       expect(draft.value).toBe("!!second command");
       expect(control.operations.exec).toHaveBeenCalledTimes(1);
       const done = next(live, "turn_done");

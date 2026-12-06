@@ -139,6 +139,34 @@ export function parseBuiltin(
     : undefined;
 }
 
+/** Classify the captured input before clearing a draft or creating a session. */
+export function submissionCommand(
+  text: string,
+  hasAttachments: boolean,
+  hasSkills: boolean,
+  sessionId: string | undefined,
+  cwd: string,
+) {
+  if (!text.trim() && !hasAttachments && !hasSkills)
+    return { empty: true } as const;
+  if (!sessionId && !cwd) return { error: "Choose a working folder first." };
+  const conflict = hasSkills ? skillsConflict(text) : undefined;
+  if (conflict) return { error: conflict };
+  if (text.startsWith("!!") && hasAttachments)
+    return { error: "Remove attachments to run a local-only shell command." };
+  const shell = !hasAttachments ? bashCommand(text) : null;
+  if (!hasAttachments && text.startsWith("!") && !shell)
+    return { error: "Type a shell command after ! or !!." };
+  const builtin = !hasAttachments ? parseBuiltin(text) : undefined;
+  if (builtin?.name === "name" && !builtin.argument)
+    return { error: "Usage: /name <session name>" };
+  if (!sessionId && (builtin?.name === "compact" || builtin?.name === "clone"))
+    return {
+      error: `/${builtin.name} needs an existing conversation. Send a request first.`,
+    };
+  return { shell, builtin };
+}
+
 /**
  * Selected skills go with a request or a leading `/skill:` command, never
  * with another slash command or a shell command; this says why not.

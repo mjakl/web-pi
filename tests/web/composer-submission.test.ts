@@ -1,5 +1,6 @@
 import { createFakeWorld, FAKE_MODEL } from "@adapters/fake/index";
 import { createWorkspace } from "@core/workspace";
+import type { LiveSession } from "@core/ports";
 import { createWebApp } from "@web/app";
 import type {
   HTMLButtonElement,
@@ -8,7 +9,7 @@ import type {
 } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 import { required } from "#/web/helpers";
-import { htmxBrowser } from "#/web/htmx4-browser";
+import { htmxBrowser, type Transport } from "#/web/htmx4-browser";
 
 type Browser = Awaited<ReturnType<typeof htmxBrowser>>;
 
@@ -34,7 +35,7 @@ function fixture() {
         : undefined,
     );
   world.files.realpath = (path) => Promise.resolve(path);
-  const prompt = vi.fn().mockResolvedValue(undefined);
+  const prompt = vi.fn<LiveSession["prompt"]>().mockResolvedValue(undefined);
   const bash = vi.fn().mockResolvedValue(undefined);
   const open = world.runtime.open.bind(world.runtime);
   const openSpy = vi
@@ -57,17 +58,13 @@ function fixture() {
 async function openComposer(
   app: ReturnType<typeof fixture>["app"],
   fresh: boolean,
-  loseResponse = false,
+  transport: Transport = (request) => app.request(request),
+  options?: Parameters<typeof htmxBrowser>[2],
 ) {
   const html = await (
     await app.request(fresh ? "/new" : "/sessions/s1")
   ).text();
-  return htmxBrowser(html, async (request) => {
-    const response = await app.request(request);
-    if (loseResponse && request.method === "POST")
-      throw new Error("Connection lost after dispatch");
-    return response;
-  });
+  return htmxBrowser(html, transport, options);
 }
 
 const area = (browser: Browser) =>
@@ -108,31 +105,35 @@ async function expectImage(input: HTMLInputElement) {
   );
 }
 
-function typeAndSend(browser: Browser, text: string) {
+function typeDraft(browser: Browser, text: string) {
   area(browser).value = text;
   area(browser).dispatchEvent(
     new browser.window.Event("input", { bubbles: true }),
   );
+}
+
+function typeAndSend(browser: Browser, text: string) {
+  typeDraft(browser, text);
   sendButton(browser).click();
 }
 
+const sending = (browser: Browser) =>
+  browser.document.querySelector("#composer-sending")?.textContent;
+const restore = (browser: Browser) =>
+  required(
+    browser.document.querySelector<HTMLButtonElement>(
+      "#composer-recovery button",
+    ),
+  );
+
 async function finished(browser: Browser, send: () => void) {
-  const done = new Promise<void>((resolve) => {
-    required(browser.document.querySelector("#composer")).addEventListener(
-      "htmx:finally:request",
-      () => {
-        resolve();
-      },
-      { once: true },
-    );
-  });
   send();
-  await done;
+  await expect.poll(() => sending(browser)).toBe("");
 }
 
 describe("composer acceptance through shipped HTMX and real routes", () => {
-  it.each(["missing folder", "rejected prompt", "missing name"])(
-    "preserves a %s rejection without retrying",
+  it.each(["missing folder", "rejected prompt"])(
+    "allows manual recovery after a %s rejection without retrying",
     async (kind) => {
       const { app, world, prompt } = fixture();
       if (kind === "rejected prompt")
@@ -143,13 +144,17 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
       const browser = await openComposer(app, fresh);
       if (kind === "missing folder")
         world.projects.available = () => Promise.resolve(false);
-      const image = kind === "missing name" ? undefined : await attach(browser);
-      const text = kind === "missing name" ? "/name" : "keep this request";
+      const image = await attach(browser);
+      const text = "keep this request";
       await finished(browser, () => {
         typeAndSend(browser, text);
+        expect(area(browser).value).toBe("");
+        expect(image.files).toHaveLength(0);
       });
+      expect(notices(browser)).toMatch(/folder|Prompt rejected/);
+      expect(area(browser).value).toBe("");
+      restore(browser).click();
       expect(area(browser).value).toBe(text);
-      expect(notices(browser)).toMatch(/folder|Prompt rejected|Usage/);
       // The debounced draft save is the page's last delayed work.
       await expect
         .poll(() =>
@@ -158,19 +163,43 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
           ),
         )
         .toBe(text);
-      if (image) await expectImage(image);
+      await expectImage(image);
       expect(posts(browser)).toHaveLength(1);
     },
   );
 
-  it("preserves an ambiguous submission and warns against blindly sending it again", async () => {
+  it("recovers an ambiguous submission and stops a waiting send without replaying either", async () => {
     const { app, prompt } = fixture();
-    const browser = await openComposer(app, false, true);
-    const image = await attach(browser);
-    await finished(browser, () => {
-      typeAndSend(browser, "possibly accepted");
+    const release = Promise.withResolvers<undefined>();
+    const browser = await openComposer(app, false, async (request) => {
+      const response = await app.request(request);
+      if (request.method === "POST") {
+        await response.text();
+        await release.promise;
+        throw new Error("Connection lost after dispatch");
+      }
+      return response;
     });
+    const image = await attach(browser);
+    try {
+      typeAndSend(browser, "possibly accepted");
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      typeAndSend(browser, "still waiting");
+      expect(sending(browser)).toContain("1 waiting");
+    } finally {
+      release.resolve(undefined);
+    }
+    await expect.poll(() => sending(browser)).toBe("");
     expect(prompt).toHaveBeenCalledTimes(1);
+    expect(area(browser).value).toBe("");
+    expect(
+      browser.document.querySelector("#composer-recovery")?.textContent,
+    ).toContain("Unconfirmed");
+    expect(
+      browser.document.querySelector("#composer-recovery")?.textContent,
+    ).toContain("still waiting");
+    expect(notices(browser)).toContain("Waiting submissions were not sent.");
+    restore(browser).click();
     expect(area(browser).value).toBe("possibly accepted");
     await expectImage(image);
     expect(notices(browser)).toContain(
@@ -183,28 +212,282 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
     expect(posts(browser)).toHaveLength(1);
   });
 
-  it("drops repeat submissions while the first dispatch is pending", async () => {
+  it("captures a second submit in order while a prompt preflight waits", async () => {
     const { app, prompt } = fixture();
     const pending = Promise.withResolvers<undefined>();
-    prompt.mockImplementation(() => pending.promise);
+    prompt.mockReturnValueOnce(pending.promise);
     const browser = await openComposer(app, false);
-    const done = finished(browser, () => {
-      typeAndSend(browser, "once");
-    });
-    await expect.poll(() => prompt.mock.calls.length).toBe(1);
-    sendButton(browser).click();
-    area(browser).dispatchEvent(
-      new browser.window.KeyboardEvent("keydown", {
-        key: "Enter",
-        bubbles: true,
-      }),
-    );
-    pending.resolve(undefined);
-    // A queued repeat would be issued as the first request ends, before this.
-    await done;
-    expect(prompt).toHaveBeenCalledTimes(1);
-    expect(posts(browser)).toHaveLength(1);
+    try {
+      typeAndSend(browser, "first");
+      expect(area(browser).value).toBe("");
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      sendButton(browser).click(); // Empty is not a second send.
+      typeDraft(browser, "second");
+      area(browser).dispatchEvent(
+        new browser.window.KeyboardEvent("keydown", {
+          key: "Enter",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(area(browser).value).toBe("");
+      expect(sending(browser)).toContain("1 waiting");
+      expect(posts(browser)).toHaveLength(1);
+      typeDraft(browser, "third, not submitted");
+    } finally {
+      pending.resolve(undefined);
+    }
+    await expect.poll(() => sending(browser)).toBe("");
+    expect(
+      prompt.mock.calls.map(([text, input]) => [text, input?.behavior]),
+    ).toEqual([
+      ["first", "steer"],
+      ["second", "followUp"],
+    ]);
+    expect(area(browser).value).toBe("third, not submitted");
   });
+
+  it("can send into the same first session before its first prompt completes", async () => {
+    const { app, prompt } = fixture();
+    const create = Promise.withResolvers<undefined>();
+    const preflight = Promise.withResolvers<undefined>();
+    prompt.mockReturnValueOnce(preflight.promise);
+    const browser = await openComposer(app, true, async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/sessions"
+      )
+        await create.promise;
+      return app.request(request);
+    });
+    const input = area(browser);
+    try {
+      typeAndSend(browser, "first");
+      expect(input.value).toBe("");
+      typeAndSend(browser, "second");
+      expect(input.value).toBe("");
+      expect(sending(browser)).toContain("1 waiting");
+      typeDraft(browser, "third draft");
+      input.setSelectionRange(3, 5);
+      create.resolve(undefined);
+      // A command waiting on an extension dialog needs the live view now,
+      // not after its first prompt returns.
+      await expect
+        .poll(() =>
+          browser.document
+            .querySelector("#composer")
+            ?.getAttribute("data-session-id"),
+        )
+        .toBe("new-1");
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      expect(area(browser)).toBe(input);
+      expect(area(browser).value).toBe("third draft");
+      expect(area(browser).selectionStart).toBe(3);
+      expect(area(browser).selectionEnd).toBe(5);
+      // HTMX can insert the replacement before it mounts the composer.
+      await expect.poll(() => sending(browser)).toContain("1 waiting");
+    } finally {
+      create.resolve(undefined);
+      preflight.resolve(undefined);
+    }
+    await expect.poll(() => sending(browser)).toBe("");
+    expect(
+      posts(browser).map((request) => new URL(request.url).pathname),
+    ).toEqual(["/sessions", "/sessions/new-1/prompt"]);
+    expect(prompt.mock.calls.map(([text]) => text)).toEqual([
+      "first",
+      "second",
+    ]);
+    expect(area(browser).value).toBe("third draft");
+  });
+
+  it("admits another prompt after compaction reserves its queue, not after it finishes", async () => {
+    const { app, workspace, prompt } = fixture();
+    const reserved = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<undefined>();
+    const compact = vi
+      .spyOn(workspace, "compact")
+      .mockImplementation(async (_id, _instructions, admitted) => {
+        await reserved.promise;
+        admitted?.();
+        await finish.promise;
+      });
+    const browser = await openComposer(app, false);
+    try {
+      typeAndSend(browser, "/compact keep the decisions\nand the trade-offs");
+      expect(area(browser).value).toBe("");
+      typeAndSend(browser, "next during compact");
+      expect(sending(browser)).toContain("1 waiting");
+      expect(prompt).not.toHaveBeenCalled();
+      reserved.resolve(undefined);
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      expect(compact).toHaveBeenCalledExactlyOnceWith(
+        "s1",
+        "keep the decisions\nand the trade-offs",
+        expect.any(Function),
+      );
+      expect(prompt.mock.calls[0]?.[0]).toBe("next during compact");
+      typeDraft(browser, "new draft");
+    } finally {
+      reserved.resolve(undefined);
+      finish.reject(new Error("Compaction failed"));
+    }
+    await expect.poll(() => notices(browser)).toContain("Compaction failed");
+    expect(area(browser).value).toBe("new draft");
+    expect(restore(browser).disabled).toBe(true);
+    typeDraft(browser, "");
+    restore(browser).click();
+    expect(area(browser).value).toBe(
+      "/compact keep the decisions\nand the trade-offs",
+    );
+    expect(posts(browser)).toHaveLength(2);
+  });
+
+  it("delivers first-session sends to their captured destination after navigation", async () => {
+    const { app, prompt } = fixture();
+    const create = Promise.withResolvers<undefined>();
+    const browser = await openComposer(app, true, async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/sessions"
+      )
+        await create.promise;
+      return app.request(request);
+    });
+    try {
+      typeAndSend(browser, "first");
+      typeAndSend(browser, "second");
+      browser.window.eval(`document.querySelector('#row-s1 a').click()`);
+      await expect
+        .poll(() =>
+          browser.document
+            .querySelector("#composer")
+            ?.getAttribute("data-session-id"),
+        )
+        .toBe("s1");
+      browser.window.eval(
+        `document.querySelector('a[data-session-link]').click()`,
+      );
+      await expect.poll(() => browser.window.location.pathname).toBe("/new");
+      typeDraft(browser, "independent new conversation");
+    } finally {
+      create.resolve(undefined);
+    }
+    await expect.poll(() => prompt.mock.calls.length).toBe(2);
+    expect(browser.window.location.pathname).toBe("/new");
+    expect(area(browser).value).toBe("independent new conversation");
+    expect(
+      posts(browser).map((request) => new URL(request.url).pathname),
+    ).toEqual(["/sessions", "/sessions/new-1/prompt"]);
+  });
+
+  it("restores a rejected image and skill snapshot without sending it or stealing a newer draft", async () => {
+    const { app, prompt } = fixture();
+    const first = Promise.withResolvers<never>();
+    prompt.mockReturnValueOnce(first.promise);
+    const skill = { id: "/repo/.pi/skills/read/SKILL.md", name: "read" };
+    const browser = await openComposer(app, false, undefined, {
+      afterMarkup(window) {
+        window.localStorage.setItem(
+          "web-pi:draft-skills:s1",
+          JSON.stringify([skill]),
+        );
+      },
+    });
+    const file = await attach(browser);
+    const skills = required(
+      browser.document.querySelector<HTMLInputElement>("#composer-skills"),
+    );
+    try {
+      typeAndSend(browser, "  review this screenshot  ");
+      expect(area(browser).value).toBe("");
+      expect(file.files).toHaveLength(0);
+      expect(skills.value).toBe("[]");
+      typeAndSend(browser, "second without attachments");
+      typeDraft(browser, "new draft");
+    } finally {
+      // Make sure the pending promise is already owned by the fake runtime.
+      await expect.poll(() => prompt.mock.calls.length).toBe(1);
+      first.reject(new Error("Selected skill is unavailable"));
+    }
+    await expect.poll(() => sending(browser)).toBe("");
+    expect(notices(browser)).toContain("Selected skill is unavailable");
+    expect(restore(browser).disabled).toBe(true);
+    expect(area(browser).value).toBe("new draft");
+    expect(prompt.mock.calls[0]).toEqual([
+      "  review this screenshot  ",
+      expect.objectContaining({ skills: [skill] }),
+    ]);
+    expect(prompt.mock.calls[1]).toEqual([
+      "second without attachments",
+      { images: [], behavior: "steer" },
+    ]);
+    typeDraft(browser, "");
+    restore(browser).click();
+    expect(area(browser).value).toBe("  review this screenshot  ");
+    expect(skills.value).toBe(JSON.stringify([skill]));
+    await expectImage(file);
+    expect(posts(browser)).toHaveLength(2);
+  });
+
+  it("keeps a later send recoverable when new-session creation fails", async () => {
+    const { app, openSpy } = fixture();
+    const create = Promise.withResolvers<never>();
+    openSpy.mockReturnValueOnce(create.promise);
+    const browser = await openComposer(app, true);
+    try {
+      typeAndSend(browser, "first draft");
+      typeAndSend(browser, "second draft");
+      await expect.poll(() => openSpy.mock.calls.length).toBe(1);
+    } finally {
+      create.reject(new Error("Cannot start in this folder"));
+    }
+    await expect.poll(() => sending(browser)).toBe("");
+    expect(posts(browser)).toHaveLength(1);
+    const recovery =
+      browser.document.querySelector("#composer-recovery")?.textContent;
+    expect(recovery).toContain("first draft");
+    expect(recovery).toContain("second draft");
+    expect(area(browser).value).toBe("");
+  });
+
+  it("carries earlier recovery entries into a successful first-session handoff", async () => {
+    const { app, openSpy } = fixture();
+    openSpy.mockRejectedValueOnce(new Error("Cannot start in this folder"));
+    const browser = await openComposer(app, true);
+    await finished(browser, () => {
+      typeAndSend(browser, "failed first attempt");
+    });
+    expect(
+      browser.document.querySelector("#composer-recovery")?.textContent,
+    ).toContain("failed first attempt");
+    typeAndSend(browser, "successful first attempt");
+    await expect
+      .poll(() => browser.window.location.pathname)
+      .toBe("/sessions/new-1");
+    await expect
+      .poll(
+        () => browser.document.querySelector("#composer-recovery")?.textContent,
+      )
+      .toContain("failed first attempt");
+    restore(browser).click();
+    expect(area(browser).value).toBe("failed first attempt");
+    expect(posts(browser)).toHaveLength(2);
+  });
+
+  it.each(["!", "!!", "/name"])(
+    "does not dispatch invalid %s",
+    async (text) => {
+      const { app, prompt } = fixture();
+      const browser = await openComposer(app, false);
+      typeAndSend(browser, text);
+      expect(area(browser).value).toBe(text);
+      expect(notices(browser)).toMatch(/Usage|Type a shell command/);
+      expect(prompt).not.toHaveBeenCalled();
+      expect(posts(browser)).toHaveLength(0);
+    },
+  );
 
   it.each(["/name title", "/reload"])(
     "accepts %s without prompting and preserves its notice on a new session",
@@ -246,11 +529,6 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
       area(browser).addEventListener("input", () => {
         if (area(browser).value === "") clears += 1;
       });
-      let promotedDraft: string | null | undefined;
-      browser.document.body.addEventListener("web-pi:session-created", () => {
-        promotedDraft =
-          browser.window.localStorage.getItem("web-pi:draft:new-1");
-      });
       await finished(browser, () => {
         typeAndSend(browser, "accepted");
       });
@@ -259,10 +537,12 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
       expect(image.files).toHaveLength(0);
       expect(clears).toBe(1);
       if (fresh) {
-        expect(promotedDraft).toBeNull();
         await expect
           .poll(() => browser.window.location.pathname)
           .toBe("/sessions/new-1");
+        expect(
+          browser.window.localStorage.getItem("web-pi:draft:new-1"),
+        ).toBeNull();
       }
     },
   );
@@ -357,6 +637,7 @@ describe("new and existing dispatch", () => {
       ["!echo safe", false, "bash"],
       ["!!echo private", false, "local bash"],
       ["/name title", false, "name"],
+      ["/clone", true, "prompt"],
       ["/skill:example", false, "prompt"],
     ] as const)(
       `dispatches %s (new: ${String(fresh)})`,

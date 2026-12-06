@@ -2,6 +2,8 @@ import { createFakeWorld } from "@adapters/fake/index";
 import { createWorkspace } from "@core/workspace";
 import { createWebApp } from "@web/app";
 import { HTMX_SRC, HTMX_SSE_SRC } from "@web/HtmlLayout";
+import { Composer } from "@web/views/Composer";
+import { html } from "@web/routes/shared";
 import type { HTMLButtonElement, HTMLInputElement } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextEvent, required } from "#/web/helpers";
@@ -18,7 +20,7 @@ const eventually = async (assertion: () => void) => {
     })
     .toBe(true);
 };
-const composer = `<form id="composer" data-session-id="s1" hx-post="/send" hx-target="#toasts" hx-swap="beforeend" hx-encoding="multipart/form-data"><textarea id="composer-text" name="text">draft</textarea><button type="submit" name="mode" value="followUp">Send</button><div id="slash-menu"></div><div id="at-menu"></div><input id="image-input" type="file" multiple><div id="image-previews"></div></form><div id="toasts"></div>`;
+const composer = `${await html(Composer({ sessionId: "s1", cwd: "/repo", draft: "draft" }))}<div id="toasts"></div>`;
 // The queue panel's button, as views/Status.tsx renders it.
 const recall = `<button type="button" id="recall" hx-post="/sessions/s1/queue/recall" data-request-fields="text skills" hx-target="#composer-text" hx-swap="outerHTML">Recall</button>`;
 const storedSession = {
@@ -92,7 +94,9 @@ describe("shipped HTMX 4 with the real browser client", () => {
     "does not swap or clear drafts on HTTP %i, but delivers header toasts",
     async (status) => {
       const { document } = await htmxBrowser(
-        page(composer),
+        page(
+          `${composer}<button id="reject" hx-post="/reject" hx-target="#toasts" hx-swap="beforeend">Reject</button>`,
+        ),
         () =>
           new Response("<b>must not swap</b>", {
             status,
@@ -106,7 +110,7 @@ describe("shipped HTMX 4 with the real browser client", () => {
             },
           }),
       );
-      required(document.querySelector("button")).click();
+      required(document.querySelector<HTMLButtonElement>("#reject")).click();
       await eventually(() => {
         expect(
           required(document.getElementById("toasts")).textContent,
@@ -172,13 +176,7 @@ describe("shipped HTMX 4 with the real browser client", () => {
       method: "POST",
       body: new URLSearchParams({ text: "start" }),
     });
-    const markup = composer
-      .replace('id="image-input"', 'id="image-input" name="images[]"')
-      .replace('hx-post="/send"', 'hx-post="/sessions/s1/prompt"')
-      .replace(
-        "</form>",
-        `<input name="behavior" value="followUp">${recall}<div id="recalled-images"></div></form>`,
-      );
+    const markup = composer.replace("</form>", `${recall}</form>`);
     const { document, window, requests } = await htmxBrowser(
       page(`${markup}<div id="status"></div>`),
       (request) => app.request(request),
@@ -197,8 +195,13 @@ describe("shipped HTMX 4 with the real browser client", () => {
           1,
         );
       });
-      required(document.querySelector("button")).click();
+      required(
+        document.querySelector<HTMLButtonElement>(".composer-action-primary"),
+      ).click();
       await eventually(() => {
+        expect(document.querySelector("#composer-sending")?.textContent).toBe(
+          "",
+        );
         expect(required(document.querySelector("textarea")).value).toBe("");
         expect(document.querySelectorAll("#image-previews img")).toHaveLength(
           0,
@@ -229,8 +232,13 @@ describe("shipped HTMX 4 with the real browser client", () => {
       ).toEqual(bytes);
       // Recall emits settle events for both the textarea and OOB holder.
       // Sending again proves they restored one attachment, not one per event.
-      required(document.querySelector("button")).click();
+      required(
+        document.querySelector<HTMLButtonElement>(".composer-action-primary"),
+      ).click();
       await eventually(() => {
+        expect(document.querySelector("#composer-sending")?.textContent).toBe(
+          "",
+        );
         expect(required(document.querySelector("textarea")).value).toBe("");
         expect(document.querySelectorAll("#image-previews img")).toHaveLength(
           0,
@@ -241,7 +249,9 @@ describe("shipped HTMX 4 with the real browser client", () => {
       );
       expect(sent).toHaveLength(2);
       for (const request of sent) {
-        const images = (await request.formData()).getAll("images[]") as File[];
+        const images = (await request.formData()).getAll(
+          "attachments[]",
+        ) as File[];
         expect(images).toHaveLength(1);
         expect(required(images[0]).type).toBe("image/png");
         expect(new Uint8Array(await required(images[0]).arrayBuffer())).toEqual(

@@ -4,15 +4,20 @@ import {
   cycleHistory,
   exactBuiltin,
   inputHistory,
-  parseBuiltin,
-  skillsConflict,
+  submissionCommand,
 } from "@core/composer";
 import { skillSelections } from "@core/skill-prompt";
 import { setUpAtCompletion } from "./at-complete.ts";
 import { dialogOpen } from "./dialogs.ts";
 import { setUpDictation } from "./dictation.ts";
-import { draftKey, setUpDrafts } from "./drafts.ts";
-import type { HtmxRequestCtx } from "htmx.org";
+import {
+  draftChanged,
+  draftKey,
+  openDraft,
+  promoteDraft,
+  saveDraft,
+  setUpDrafts,
+} from "./drafts.ts";
 import {
   menuEndpoints,
   replaceRange,
@@ -21,8 +26,16 @@ import {
 } from "./editor.ts";
 import { setUpRegion } from "./lifecycle.ts";
 import { setUpImages } from "./images.ts";
-import { requestContext } from "./htmx.ts";
-import { navigationIntent } from "./navigation.ts";
+import { navigationIntent, openSubmittedSession } from "./navigation.ts";
+import {
+  capturedSkills,
+  guardSubmissionHistory,
+  promoteRecoveries,
+  submissionLane,
+  submitCopy,
+  submitToSession,
+  watchSubmissions,
+} from "./submissions.ts";
 import { setUpSlashMenu } from "./slash-menu.ts";
 import { setUpSkills } from "./skills.ts";
 import {
@@ -36,6 +49,7 @@ import { COMPOSER_ACTION_SHAPES, type ComposerAction } from "@web/views/icons";
 // attachment previews, the local file index, and the draft in localStorage.
 
 const COMPOSITION_GRACE_MS = 100;
+const REPEAT_TAP_MS = 500;
 
 /** The four states of pi-web's primary button; views/icons.tsx draws them. */
 const ACTIONS: Record<ComposerAction, { label: string; title: string }> = {
@@ -81,34 +95,12 @@ function isSendShortcut(event: KeyboardEvent): boolean {
 }
 
 let composerSetUp = false;
-const submissions = new WeakMap<HtmxRequestCtx, (accepted: boolean) => void>();
-
-function finishSubmission(ctx: HtmxRequestCtx, accepted: boolean): void {
-  const finish = submissions.get(ctx);
-  submissions.delete(ctx);
-  finish?.(accepted);
-}
 
 export function setUpComposer(): void {
   if (composerSetUp) return;
   composerSetUp = true;
   setUpSessionInputFocus();
-  // Confirmation belongs to the submitting draft even after its form leaves.
-  // This runs before navigation suppresses a detached response's UI effects.
-  document.addEventListener("htmx:before:response", (event) => {
-    const ctx = requestContext(event);
-    if (
-      ctx.response &&
-      ctx.response.status >= 200 &&
-      ctx.response.status < 300 &&
-      ctx.response.headers.get("X-Web-Pi-Submission") === "accepted"
-    )
-      finishSubmission(ctx, true);
-  });
-  // A rejection, cancellation, or transport failure may have no acceptance event.
-  document.addEventListener("htmx:finally:request", (event) => {
-    finishSubmission(requestContext(event), false);
-  });
+  guardSubmissionHistory();
   // The file panel's `@` buttons put a path into the composer.
   document.body.addEventListener("click", (event) => {
     const chip = (event.target as HTMLElement).closest<HTMLElement>(
@@ -129,12 +121,18 @@ export function setUpComposer(): void {
   setUpRegion("#composer", mountComposer);
 }
 
-function mountComposer(form: HTMLElement, signal: AbortSignal): void {
+function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
+  if (!(owner instanceof HTMLFormElement)) return;
+  const form = owner;
   const textarea = () =>
     form.querySelector<HTMLTextAreaElement>("#composer-text");
   const sessionId = form.dataset["sessionId"] ?? null;
   const cwd = form.dataset["cwd"] ?? null;
-  const endpoints = menuEndpoints(form as HTMLFormElement);
+  const key = draftKey(sessionId, cwd);
+  const draft = openDraft(key);
+  const lane = submissionLane(sessionId ?? undefined);
+  let paintSubmissions = () => {};
+  const endpoints = menuEndpoints(form);
   const slash = setUpSlashMenu(endpoints, form, signal);
   const at = setUpAtCompletion(endpoints, form, signal);
   const images = setUpImages(
@@ -144,7 +142,7 @@ function mountComposer(form: HTMLElement, signal: AbortSignal): void {
     },
     form,
     signal,
-    draftKey(sessionId, cwd),
+    key,
     textarea()?.hasAttribute("data-restored-draft") === true,
   );
 
@@ -181,12 +179,16 @@ function mountComposer(form: HTMLElement, signal: AbortSignal): void {
     }
     button.dataset["behavior"] = action === "followup" ? "followUp" : "steer";
     button.disabled = !running && !filled;
+    paintSubmissions();
   };
   const cancelDictation = setUpDictation(form, signal);
   const drafts = setUpDrafts(sessionId, cwd, textarea, signal);
   const skills = setUpSkills(form, syncAction, signal);
   syncAction();
 
+  let keyboardBehavior: "steer" | "followUp" | undefined;
+  let handoff: { from: number; to: number; id: string } | undefined;
+  let lastPrimarySend = -Infinity;
   let cycle: number | null = null;
   let compositionEndedAt = -Infinity;
   let composing = false;
@@ -228,112 +230,175 @@ function mountComposer(form: HTMLElement, signal: AbortSignal): void {
     syncAction();
   }
 
-  function clearComposer(): void {
-    const area = textarea();
-    if (area) setComposerValue(area, "");
-    images.clear();
-    drafts.clear();
-    skills.restore([]);
-    slash.close();
-    at.close();
-    cycle = null;
-    shellHint("");
-  }
+  paintSubmissions = watchSubmissions(
+    form,
+    lane,
+    key,
+    () =>
+      (textarea()?.value ?? "") === "" &&
+      !draft.images.length &&
+      !draft.skills.length &&
+      !draft.pending,
+    (body) => {
+      cancelDictation();
+      const text = body.get("text");
+      drafts.replace(typeof text === "string" ? text : "");
+      skills.restore(capturedSkills(body));
+      const files = body
+        .getAll("attachments[]")
+        .filter((file): file is File => file instanceof File);
+      draft.images.push(...files);
+      draftChanged(draft, "images");
+      saveDraft(draft);
+      textarea()?.focus({ preventScroll: true });
+    },
+    signal,
+  );
 
-  let copying = false;
-
-  async function copyAnswer(): Promise<void> {
-    if (copying) return;
-    if (!sessionId) {
-      showToast("No answer to copy yet.", "warning");
-      return;
-    }
-    const version = drafts.version();
-    const intent = navigationIntent();
-    const current = () =>
-      navigationIntent() === intent &&
-      !signal.aborted &&
-      form.isConnected &&
-      drafts.version() === version &&
-      textarea()?.value.trim() === "/copy" &&
-      images.count() === 0 &&
-      skills.count() === 0;
-    copying = true;
-    let failure = "Could not load the answer to copy.";
-    try {
-      const response = await fetch(
-        `/sessions/${sessionId}/last-assistant-text`,
-        { signal },
+  form.addEventListener(
+    "submit",
+    (event) => {
+      event.preventDefault();
+      const area = textarea();
+      if (!area || composing) return;
+      const text = area.value.trim();
+      const action = submissionCommand(
+        text,
+        images.count() > 0,
+        skills.count() > 0,
+        lane.id,
+        cwd ?? "",
       );
-      if (!response.ok) throw new Error("Answer lookup failed");
-      const text = await response.text();
-      if (!current()) return;
-      if (!text) {
-        showToast("No answer to copy yet.", "warning");
-        return;
-      }
-      failure = "Could not reach the clipboard.";
-      await navigator.clipboard.writeText(text);
-      if (!current()) return;
-      showToast("Answer copied.", "info");
-      // Clear only this command, never attachments added while copying.
-      drafts.clear(version);
-    } catch {
-      if (current()) showToast(failure);
-    } finally {
-      copying = false;
-    }
-  }
-
-  /** These commands never submit a model prompt. */
-  function runLocalBuiltin(value: string): boolean {
-    if (images.count() > 0 || skills.count() > 0) return false;
-    if (value === "/session") {
-      const trigger = document.querySelector<HTMLElement>("#stats-trigger");
-      if (!sessionId || !trigger) {
+      if ("empty" in action) return;
+      if (lane.deleting) {
         showToast(
-          "Send a request first to view session statistics.",
+          "This conversation is being deleted. The draft was not sent.",
           "warning",
         );
-        return true;
+        return;
       }
-      trigger.click();
-      clearComposer();
-      return true;
-    }
-    if (value === "/copy") {
-      void copyAnswer();
-      return true;
-    }
-    return false;
-  }
+      if (action.error !== undefined) {
+        showToast(action.error, "warning");
+        return;
+      }
+      if (draft.pending) {
+        showToast(
+          "Wait for the attachments to finish processing before sending.",
+          "warning",
+        );
+        return;
+      }
+      const local =
+        action.builtin?.name === "copy" || action.builtin?.name === "session"
+          ? action.builtin.name
+          : undefined;
+      if (local && text !== `/${local}`) {
+        showToast(`Usage: /${local}`, "warning");
+        return;
+      }
+      const stats =
+        local === "session"
+          ? document.querySelector<HTMLElement>("#stats-trigger")
+          : null;
+      if (local && (!sessionId || (local === "session" && !stats))) {
+        showToast(
+          local === "copy"
+            ? "No answer to copy yet."
+            : "Send a request first to view session statistics.",
+          "warning",
+        );
+        return;
+      }
 
-  const setBehavior = (behavior: "steer" | "followUp"): void => {
-    const field = form.querySelector<HTMLInputElement>("#composer-behavior");
-    if (field) field.value = behavior;
-  };
+      cancelDictation();
+      const body = new FormData(form);
+      const button =
+        event.submitter instanceof HTMLElement ? event.submitter : null;
+      if (button?.matches(".composer-action-primary"))
+        lastPrimarySend = Date.now();
+      body.set(
+        "behavior",
+        keyboardBehavior ?? button?.dataset["behavior"] ?? "steer",
+      );
+      body.delete("attachments[]");
+      for (const file of draft.images) body.append("attachments[]", file);
+      drafts.clear();
+      images.clear();
+      skills.restore([]);
+      saveDraft(draft);
+      slash.close();
+      at.close();
+      cycle = null;
+      syncAction();
+      area.focus({ preventScroll: true });
+      if (stats) {
+        stats.click();
+        return;
+      }
 
-  function incompatibleSelection(): boolean {
-    const conflict =
-      skills.count() > 0 ? skillsConflict(textarea()?.value ?? "") : undefined;
-    if (conflict) showToast(conflict, "warning");
-    return conflict !== undefined;
-  }
+      const intent = navigationIntent();
+      const current = () => {
+        const now = navigationIntent();
+        return (
+          (now === intent && !signal.aborted && form.isConnected) ||
+          (handoff?.to === now &&
+            (handoff.from === intent || handoff.to === intent) &&
+            (form.isConnected ||
+              document.querySelector<HTMLElement>("#composer")?.dataset[
+                "sessionId"
+              ] === handoff.id))
+        );
+      };
+      const revision = draft.revision;
+      if (local === "copy" && sessionId) submitCopy(sessionId, body, current);
+      else
+        submitToSession(lane, key, {
+          body,
+          current,
+          unchanged: () => current() && draft.revision === revision,
+          focused: () => document.activeElement === area,
+          created(id) {
+            if (!current()) return;
+            openSubmittedSession(`/sessions/${id}`, {
+              focus: false,
+              promote() {
+                const input = textarea();
+                input?.removeAttribute("data-restored-draft");
+                input?.removeAttribute("data-restored-skills");
+                promoteDraft(draft, id);
+                promoteRecoveries(key, id);
+              },
+            });
+            handoff = { from: intent, to: navigationIntent(), id };
+          },
+        });
+    },
+    { signal },
+  );
 
   const submit = (behavior: "steer" | "followUp"): void => {
-    const area = textarea();
-    if (!area || incompatibleSelection()) return;
-    if (runLocalBuiltin(area.value.trim())) return;
-    setBehavior(behavior);
-    slash.close();
-    at.close();
-    (form as HTMLFormElement).requestSubmit();
+    keyboardBehavior = behavior;
+    try {
+      form.requestSubmit();
+    } finally {
+      keyboardBehavior = undefined;
+    }
   };
 
-  // The primary button goes through the same path as the keyboard: the
-  // delivery mode is a hidden field, and a built-in that never leaves the
-  // browser must not be posted as a prompt. With nothing to send while a turn
-  // runs, the same button stops the agent instead.
+  form.addEventListener(
+    "pointerdown",
+    (event) => {
+      // Keep an open software keyboard open when tapping Send.
+      if (
+        (event.target as Element).closest(".composer-action-primary") &&
+        document.activeElement === textarea()
+      )
+        event.preventDefault();
+    },
+    { signal },
+  );
+
+  // Everything except Stop is a native submit, like the keyboard shortcut.
   form.addEventListener(
     "click",
     (event) => {
@@ -342,23 +407,10 @@ function mountComposer(form: HTMLElement, signal: AbortSignal): void {
       );
       if (button?.dataset["action"] === "stop") {
         event.preventDefault();
-        abortTurn();
-        return;
+        // A rapid repeat of Send/Steer must not activate the newly shown Stop.
+        if (event.detail === 0 || Date.now() - lastPrimarySend >= REPEAT_TAP_MS)
+          abortTurn();
       }
-      const behavior = button?.dataset["behavior"];
-      if (behavior !== "steer" && behavior !== "followUp") return;
-      const area = textarea();
-      if (
-        incompatibleSelection() ||
-        (area && runLocalBuiltin(area.value.trim()))
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      setBehavior(behavior);
-      slash.close();
-      at.close();
     },
     { signal },
   );
@@ -445,63 +497,6 @@ function mountComposer(form: HTMLElement, signal: AbortSignal): void {
         event.preventDefault();
         abortTurn();
       }
-    },
-    { signal },
-  );
-
-  form.addEventListener(
-    "htmx:before:request",
-    (event) => {
-      if (event.target !== form) return;
-      const ctx = requestContext(event);
-      const text = textarea()?.value ?? "";
-      const body = ctx.request?.body;
-      if (
-        sessionId &&
-        parseBuiltin(text.trim())?.name === "compact" &&
-        body instanceof FormData &&
-        body.get("text") === text &&
-        images.count() === 0 &&
-        skills.count() === 0
-      ) {
-        // HTMX has captured the text, but the reply waits for compaction to finish.
-        drafts.clear();
-        const clearedVersion = drafts.version();
-        submissions.set(ctx, (accepted) => {
-          if (!accepted && images.count() === 0 && skills.count() === 0)
-            drafts.replace(text, clearedVersion);
-        });
-        return;
-      }
-      const textVersion = drafts.version();
-      const clearSubmittedSkills = skills.submitted();
-      const clearSubmittedImages = images.submitted();
-      submissions.set(ctx, (accepted) => {
-        if (!accepted) return;
-        drafts.clear(textVersion);
-        clearSubmittedSkills();
-        clearSubmittedImages();
-        if (!signal.aborted) {
-          slash.close();
-          at.close();
-          cycle = null;
-          syncAction();
-        }
-      });
-    },
-    { signal },
-  );
-
-  form.addEventListener(
-    "htmx:error",
-    (event) => {
-      if (event.target !== form) return;
-      showToast(
-        requestContext(event).response?.headers.get("X-Web-Pi-Submission") ===
-          "accepted"
-          ? "Submission accepted, but the view could not refresh."
-          : "Could not confirm submission. Check the conversation before sending again.",
-      );
     },
     { signal },
   );

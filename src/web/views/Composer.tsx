@@ -610,13 +610,11 @@ export function Composer({
     <form
       id="composer"
       class="chat-input"
-      hx-post={
+      action={
         sessionId === undefined ? "/sessions" : `/sessions/${sessionId}/prompt`
       }
-      hx-encoding="multipart/form-data"
-      hx-sync="this:drop"
-      hx-target="#toasts"
-      hx-swap="beforeend"
+      method="post"
+      enctype="multipart/form-data"
       data-session-id={sessionId}
       data-cwd={cwd}
       data-complete={start?.usable === true ? "folder" : undefined}
@@ -632,20 +630,24 @@ export function Composer({
         {sessionId === undefined && cwd !== undefined ? (
           <input type="hidden" name="cwd" value={cwd} />
         ) : null}
-        {/* htmx reads the last clicked button, not requestSubmit's submitter,
-            so the delivery mode travels in a field of its own. */}
-        <input
-          id="composer-behavior"
-          type="hidden"
-          name="behavior"
-          value="steer"
-        />
         {/* pi-web's banners and queue panel live here, above the surface and
             inside the 820px column; the session stream re-renders them. */}
         <div id="status">
           {status}
           {start ? <ModelScopeWarning warnings={start.modelWarnings} /> : null}
         </div>
+        <div
+          class="composer-submission-status"
+          id="composer-sending"
+          role="status"
+        />
+        <div
+          class="composer-queue composer-recovery"
+          id="composer-recovery"
+          role="region"
+          aria-label="Submissions to recover"
+          hidden
+        />
         <div class="composer-input-host">
           <div
             id="slash-menu"

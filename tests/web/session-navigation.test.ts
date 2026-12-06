@@ -346,17 +346,8 @@ it("does not let an old submit navigate while the reader's newer choice is loadi
     if (path === "/sessions/s1/prompt") {
       posted = true;
       await releasePost.promise;
-      return new Response(null, {
-        status: 200,
-        headers: {
-          "X-Web-Pi-Submission": "accepted",
-          "HX-Location": JSON.stringify({
-            path: "/sessions/s3",
-            source: "#session-region",
-            target: "#session-region",
-            swap: "outerHTML",
-          }),
-        },
+      return new Response('{"accepted":true,"location":"/sessions/s3"}\n', {
+        headers: { "Content-Type": "application/x-ndjson" },
       });
     }
     if (path === "/sessions/s2") {
@@ -365,7 +356,7 @@ it("does not let an old submit navigate while the reader's newer choice is loadi
     }
     return transport(request);
   });
-  draft(b, "submitted A");
+  draft(b, "/clone");
   b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
   await expect.poll(() => posted).toBe(true);
   click(b, "s2");
@@ -373,8 +364,8 @@ it("does not let an old submit navigate while the reader's newer choice is loadi
   try {
     releasePost.resolve(undefined);
     await expect
-      .poll(() => b.window.localStorage.getItem("web-pi:draft:s1"))
-      .toBeNull();
+      .poll(() => b.document.querySelector("#composer-sending")?.textContent)
+      .toBe("");
     expect(
       b.document.querySelector("main")?.getAttribute("data-session-id"),
     ).toBe("s1");

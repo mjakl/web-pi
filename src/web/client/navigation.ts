@@ -1,7 +1,7 @@
 import { COOKIE_MAX_AGE, CWD_COOKIE, SESSION_COOKIE } from "@core/cookies";
 import { settingsUrl } from "@web/settings-url";
 import type { Htmx, HtmxRequestCtx } from "htmx.org";
-import { requestContext } from "./htmx.ts";
+import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpRegion } from "./lifecycle.ts";
 import { closeMobileSidebar } from "./shell.ts";
 import {
@@ -44,6 +44,29 @@ export const NAVIGATION_INTENT_EVENT = "web-pi:navigation-intent";
 /** Plain-fetch effects use the same admission generation as HTMX requests. */
 export function navigationIntent(): number {
   return intent;
+}
+
+type SubmittedNavigation = { promote?: () => void; focus: boolean };
+const submittedNavigations = new WeakMap<Event, SubmittedNavigation>();
+
+/** A submission can open a session only while it still owns the view. */
+export function openSubmittedSession(
+  path: string,
+  options: SubmittedNavigation,
+): void {
+  const event = new Event("web-pi:submission-navigation");
+  submittedNavigations.set(event, options);
+  void htmx()
+    .ajax("GET", path, {
+      event,
+      source: "#session-region",
+      target: "#session-region",
+      swap: "outerHTML",
+      push: path,
+    })
+    .catch(() => {
+      showToast("Could not open the conversation. Look for it in the sidebar.");
+    });
 }
 
 export function setUpNavigation(): void {
@@ -135,38 +158,34 @@ export function setUpNavigation(): void {
     }
   });
   document.addEventListener("htmx:before:request", (event) => {
+    if (event.defaultPrevented) return;
     const ctx = requestContext(event);
     if (ctx.request.signal.aborted) {
       event.preventDefault();
       return;
     }
     const url = new URL(ctx.request.action, location.href);
-    const body = ctx.request.body;
-    const text = body instanceof FormData ? body.get("text") : null;
-    const cloneCommand =
-      /^\/sessions\/[^/]+\/prompt$/.test(url.pathname) &&
-      body instanceof FormData &&
-      typeof text === "string" &&
-      /^\/clone(?:\s|$)/.test(text.trim()) &&
-      ![...body.getAll("attachments[]"), ...body.getAll("images[]")].some(
-        (file) => file instanceof File && file.name !== "",
-      );
-    const createsSession =
-      url.pathname === "/sessions" ||
-      /^\/sessions\/[^/]+\/(fork|clone)$/.test(url.pathname) ||
-      cloneCommand;
+    const createsSession = /^\/sessions\/[^/]+\/(fork|clone)$/.test(
+      url.pathname,
+    );
     if (
       sessionTarget(ctx) ||
       createsSession ||
       url.pathname === "/workspaces/validate" ||
       url.pathname === `/sessions/${displayedSessionId()}/delete` ||
-      /^\/sessions\/[^/]+\/(fork|rewind|navigate|clone)$/.test(url.pathname)
+      /^\/sessions\/[^/]+\/(rewind|navigate)$/.test(url.pathname)
     ) {
       // HX-Location continues the same opening operation, including any
       // interaction that canceled focus while session creation was loading.
       if (url.href !== focusRedirect) {
         cancelSessionInputFocus();
-        if (sessionTarget(ctx) || createsSession) requestSessionInputFocus();
+        const submission =
+          ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent);
+        if (
+          (sessionTarget(ctx) || createsSession) &&
+          submission?.focus !== false
+        )
+          requestSessionInputFocus();
       }
       focusRedirect = undefined;
       if (sessionTarget(ctx)) closeMobileSidebar();
@@ -220,6 +239,22 @@ export function setUpNavigation(): void {
     "htmx:before:swap",
   ])
     document.addEventListener(name, rejectObsolete);
+  document.addEventListener("htmx:before:swap", (event) => {
+    const source = requestContext(event).sourceEvent;
+    const promote = source && submittedNavigations.get(source)?.promote;
+    if (event.defaultPrevented || !promote) return;
+    const tasks = swapTasks(event) as {
+      type: string;
+      fragment: DocumentFragment;
+    }[];
+    const task = tasks.find((task) => task.type === "main");
+    const next = task?.fragment.querySelector("#composer-text");
+    if (!next) return;
+    promote();
+    // Keep the actual input and caret through the first-session handoff. The
+    // surrounding form is replaced so its menus and stream get the new ID.
+    next.setAttribute("hx-preserve", "");
+  });
   document.addEventListener("htmx:before:response", (event) => {
     const ctx = requestContext(event);
     if (event.defaultPrevented || ctx !== latest) return;

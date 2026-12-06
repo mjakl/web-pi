@@ -1,4 +1,5 @@
 import { hasPendingAttachments, flushDrafts } from "./drafts.ts";
+import { hasUnsettledSubmissions } from "./submissions.ts";
 import { hasUnsavedPreferences } from "./preferences.ts";
 import { requestContext } from "./htmx.ts";
 
@@ -23,7 +24,12 @@ export function setUpUnsavedChanges(): void {
   // It does not interfere with background fetches or HTMX saves.
   window.addEventListener("beforeunload", (event) => {
     flushDrafts();
-    if (!hasPendingAttachments() && !hasUnsavedSettings()) return;
+    if (
+      !hasPendingAttachments() &&
+      !hasUnsavedSettings() &&
+      !hasUnsettledSubmissions()
+    )
+      return;
     event.preventDefault();
   });
   document.addEventListener("htmx:before:request", (event) => {

@@ -121,7 +121,7 @@ describe("session input autofocus", () => {
   });
 
   it.each([false, true])(
-    "creation's HX-Location preserves cancellation: %s",
+    "fork's HX-Location preserves cancellation: %s",
     async (interact) => {
       await page();
       frame();
@@ -129,7 +129,7 @@ describe("session input autofocus", () => {
         target: byId("elsewhere"),
         sourceElement: byId("composer"),
         request: {
-          action: "/sessions",
+          action: "/sessions/s1/fork",
           signal: new AbortController().signal,
           headers: {},
         },

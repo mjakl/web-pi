@@ -15,14 +15,10 @@ function parse(value: string | undefined): SkillSelection[] {
 
 export type SkillDrafts = {
   count(): number;
-  submitted(): () => void;
   restore(skills: SkillSelection[]): void;
 };
 
-/**
- * The draft's selected skills, cleared independently of its text: each
- * selected identity has its own submission ownership.
- */
+/** Owns the form controls for the draft’s selected skills. */
 export function setUpSkills(
   form: HTMLElement,
   changed: () => void,
@@ -44,9 +40,7 @@ export function setUpSkills(
     ];
   if (restored !== undefined) {
     draft.skills = parse(restored);
-    draft.membership = new Map(
-      draft.skills.map((skill) => [skill.id, ++draft.revision]),
-    );
+    draft.revision += 1;
     saveDraft(draft);
   }
 
@@ -120,18 +114,8 @@ export function setUpSkills(
       results?.append(none);
     }
   }
-  function replace(skills: SkillSelection[], newOwnership = false): void {
-    const next = uniqueSkills(skills);
-    const membership = new Map<string, number>();
-    for (const skill of next)
-      membership.set(
-        skill.id,
-        newOwnership
-          ? ++draft.revision
-          : (draft.membership.get(skill.id) ?? ++draft.revision),
-      );
-    draft.skills = next;
-    draft.membership = membership;
+  function replace(skills: SkillSelection[]): void {
+    draft.skills = uniqueSkills(skills);
     saveDraftLater(draft);
     draftChanged(draft, "skills");
   }
@@ -262,7 +246,7 @@ export function setUpSkills(
     const area = form.querySelector<HTMLTextAreaElement>("#composer-text");
     if (area?.hasAttribute("data-restored-skills") && !seen.has(area)) {
       seen.add(area);
-      replace(parse(area.dataset["restoredSkills"]), true);
+      replace(parse(area.dataset["restoredSkills"]));
     }
   };
   document.body.addEventListener("htmx:after:settle", drain, { signal });
@@ -272,19 +256,6 @@ export function setUpSkills(
   paint();
   return {
     count: () => draft.skills.length,
-    submitted() {
-      const sent = new Map(draft.membership);
-      return () => {
-        const remaining = draft.skills.filter(
-          (skill) => sent.get(skill.id) !== draft.membership.get(skill.id),
-        );
-        if (remaining.length === draft.skills.length) return;
-        replace(remaining);
-        saveDraft(draft);
-      };
-    },
-    restore(skills) {
-      replace(skills, true);
-    },
+    restore: replace,
   };
 }

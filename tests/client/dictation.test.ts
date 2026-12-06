@@ -200,7 +200,6 @@ describe("composer dictation", () => {
 
   const cancellations = [
     "submit",
-    "request",
     "pagehide",
     "hidden",
     "owner cleanup",
@@ -211,10 +210,8 @@ describe("composer dictation", () => {
   async function cancel(reason: (typeof cancellations)[number]): Promise<void> {
     switch (reason) {
       case "submit":
+        type(area(), "Ready to send");
         (byId("composer") as HTMLFormElement).requestSubmit();
-        break;
-      case "request":
-        htmxEvent(byId("composer"), "htmx:before:request", { ctx: {} });
         break;
       case "pagehide":
         dispatchEvent(new Event("pagehide"));
@@ -271,7 +268,9 @@ describe("composer dictation", () => {
       expect(old.state).toBe("inactive");
       vi.advanceTimersByTime(DICTATION_MAX_RECORDING_MS);
       await flush();
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(
+        fetchMock.mock.calls.filter(([url]) => url === "/dictation/transcribe"),
+      ).toHaveLength(0);
       expect(area().value).not.toContain("dictated words");
     },
   );
@@ -399,12 +398,15 @@ describe("composer dictation", () => {
 
   it("does not upload when submission happens before the recorder's final chunk", async () => {
     await page();
+    type(area(), "Ready to send");
     await record();
     click(button());
     (byId("composer") as HTMLFormElement).requestSubmit();
     await flush();
     expect(trackStop).toHaveBeenCalledOnce();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => url === "/dictation/transcribe"),
+    ).toHaveLength(0);
     expect(area().value).toBe("");
   });
 

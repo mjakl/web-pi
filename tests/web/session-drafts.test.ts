@@ -82,7 +82,9 @@ it.each(["accepted", "rejected"])(
       }
       return transport(request);
     });
-    draft(b, "submitted A", "image A");
+    // Attachments make this a prompt, not the text-only compaction command.
+    const submitted = "/compact with notes attached";
+    draft(b, submitted, "image A");
     await expect
       .poll(
         () =>
@@ -91,8 +93,9 @@ it.each(["accepted", "rejected"])(
       )
       .toBe(1);
     b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
-    await expect.poll(() => !!pending).toBe(true);
     try {
+      await expect.poll(() => !!pending).toBe(true);
+      expect(text(b)).toBe(submitted);
       click(b, "s2");
       await displayed(b, "s2");
       draft(b, "keep B", "image B");
@@ -101,14 +104,82 @@ it.each(["accepted", "rejected"])(
     }
     await expect
       .poll(() => b.window.localStorage.getItem("web-pi:draft:s1"))
-      .toBe(outcome === "accepted" ? null : "submitted A");
+      .toBe(outcome === "accepted" ? null : submitted);
     expect(text(b)).toBe("keep B");
     click(b, "s1");
     await displayed(b, "s1");
-    expect(text(b)).toBe(outcome === "accepted" ? "" : "submitted A");
+    expect(text(b)).toBe(outcome === "accepted" ? "" : submitted);
     expect(
       b.document.querySelector<HTMLInputElement>("#image-input")?.files?.length,
     ).toBe(outcome === "accepted" ? 0 : 1);
+  },
+);
+
+it.each([
+  { accepted: true, newer: "next request" },
+  { accepted: false, newer: "" },
+  { accepted: false, newer: "next request" },
+])(
+  "clears /compact while pending and protects draft recovery ($accepted, '$newer')",
+  async ({ accepted, newer }) => {
+    const received = Promise.withResolvers<FormData>();
+    const release = Promise.withResolvers<undefined>();
+    const b = await fixture((transport) => async (request) => {
+      if (new URL(request.url).pathname !== "/sessions/s1/prompt")
+        return transport(request);
+      received.resolve(await request.formData());
+      await release.promise;
+      return accepted
+        ? new Response(null, {
+            status: 204,
+            headers: { "X-Web-Pi-Submission": "accepted" },
+          })
+        : new Response(null, {
+            headers: {
+              "HX-Trigger": JSON.stringify({
+                "web-pi:toast": {
+                  message: "Could not compact",
+                  level: "error",
+                },
+              }),
+            },
+          });
+    });
+    const command = "/compact keep the decisions\nand the trade-offs";
+    draft(b, command);
+    const form = b.document.querySelector<HTMLFormElement>("#composer");
+    const finished = new Promise<void>((resolve) => {
+      form?.addEventListener(
+        "htmx:finally:request",
+        () => {
+          resolve();
+        },
+        {
+          once: true,
+        },
+      );
+    });
+    form?.requestSubmit();
+    try {
+      const posted = (await received.promise).get("text");
+      expect(
+        typeof posted === "string" && posted.replaceAll("\r\n", "\n"),
+      ).toBe(command);
+      expect(text(b)).toBe("");
+      expect(b.window.localStorage.getItem("web-pi:draft:s1")).toBeNull();
+      if (newer) draft(b, newer);
+    } finally {
+      release.resolve(undefined);
+    }
+    await finished;
+    const expected = accepted || newer ? newer : command;
+    expect(text(b)).toBe(expected);
+    b.window.dispatchEvent(new b.window.Event("pagehide"));
+    expect(b.window.localStorage.getItem("web-pi:draft:s1")).toBe(expected);
+    if (!accepted)
+      expect(b.document.querySelector("#toasts")?.textContent).toContain(
+        "Could not compact",
+      );
   },
 );
 

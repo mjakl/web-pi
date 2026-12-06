@@ -166,6 +166,7 @@ export function openDraft(key?: string): Draft {
 export type Drafts = {
   save(value: string): void;
   clear(version?: number): boolean;
+  replace(value: string, version: number): boolean;
   version(): number;
 };
 
@@ -199,6 +200,14 @@ export function setUpDrafts(
     },
     signal,
   );
+  const replace = (value: string, version = draft.version): boolean => {
+    if (version !== draft.version) return false;
+    draft.text = value;
+    draft.version += 1;
+    saveDraft(draft);
+    draftChanged(draft, "text");
+    return true;
+  };
   return {
     save(value) {
       if (signal?.aborted) return;
@@ -208,14 +217,8 @@ export function setUpDrafts(
       }
       saveDraftLater(draft);
     },
-    clear(version) {
-      if (version !== undefined && version !== draft.version) return false;
-      draft.text = "";
-      draft.version += 1;
-      saveDraft(draft);
-      draftChanged(draft, "text");
-      return true;
-    },
+    clear: (version) => replace("", version),
+    replace,
     version: () => draft.version,
   };
 }

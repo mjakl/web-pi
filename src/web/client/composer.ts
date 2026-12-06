@@ -4,6 +4,7 @@ import {
   cycleHistory,
   exactBuiltin,
   inputHistory,
+  parseBuiltin,
   skillsConflict,
 } from "@core/composer";
 import { skillSelections } from "@core/skill-prompt";
@@ -80,7 +81,13 @@ function isSendShortcut(event: KeyboardEvent): boolean {
 }
 
 let composerSetUp = false;
-const submissions = new WeakMap<HtmxRequestCtx, () => void>();
+const submissions = new WeakMap<HtmxRequestCtx, (accepted: boolean) => void>();
+
+function finishSubmission(ctx: HtmxRequestCtx, accepted: boolean): void {
+  const finish = submissions.get(ctx);
+  submissions.delete(ctx);
+  finish?.(accepted);
+}
 
 export function setUpComposer(): void {
   if (composerSetUp) return;
@@ -90,15 +97,17 @@ export function setUpComposer(): void {
   // This runs before navigation suppresses a detached response's UI effects.
   document.addEventListener("htmx:before:response", (event) => {
     const ctx = requestContext(event);
-    const clear = submissions.get(ctx);
-    submissions.delete(ctx);
     if (
       ctx.response &&
       ctx.response.status >= 200 &&
       ctx.response.status < 300 &&
       ctx.response.headers.get("X-Web-Pi-Submission") === "accepted"
     )
-      clear?.();
+      finishSubmission(ctx, true);
+  });
+  // A rejection, cancellation, or transport failure may have no acceptance event.
+  document.addEventListener("htmx:finally:request", (event) => {
+    finishSubmission(requestContext(event), false);
   });
   // The file panel's `@` buttons put a path into the composer.
   document.body.addEventListener("click", (event) => {
@@ -444,10 +453,31 @@ function mountComposer(form: HTMLElement, signal: AbortSignal): void {
     "htmx:before:request",
     (event) => {
       if (event.target !== form) return;
+      const ctx = requestContext(event);
+      const text = textarea()?.value ?? "";
+      const body = ctx.request?.body;
+      if (
+        sessionId &&
+        parseBuiltin(text.trim())?.name === "compact" &&
+        body instanceof FormData &&
+        body.get("text") === text &&
+        images.count() === 0 &&
+        skills.count() === 0
+      ) {
+        // HTMX has captured the text, but the reply waits for compaction to finish.
+        drafts.clear();
+        const clearedVersion = drafts.version();
+        submissions.set(ctx, (accepted) => {
+          if (!accepted && images.count() === 0 && skills.count() === 0)
+            drafts.replace(text, clearedVersion);
+        });
+        return;
+      }
       const textVersion = drafts.version();
       const clearSubmittedSkills = skills.submitted();
       const clearSubmittedImages = images.submitted();
-      submissions.set(requestContext(event), () => {
+      submissions.set(ctx, (accepted) => {
+        if (!accepted) return;
         drafts.clear(textVersion);
         clearSubmittedSkills();
         clearSubmittedImages();

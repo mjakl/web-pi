@@ -91,8 +91,11 @@ export async function displayed(b: Browser, id: string) {
     .poll(() => b.window.location.pathname)
     .toBe(id ? `/sessions/${id}` : "/new");
   await expect
-    .poll(() =>
-      b.document.querySelector("#composer")?.hasAttribute("data-htmx-powered"),
+    .poll(
+      () =>
+        b.document
+          .querySelector("#session-region")
+          ?.classList.contains("htmx-added") === false,
     )
     .toBe(true);
 }

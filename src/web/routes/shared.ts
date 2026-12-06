@@ -237,12 +237,10 @@ export async function readSubmission(
       files.push({ name: file.name, data });
     }
   }
+  // Multipart uses CRLF; textareas expose LF. Keep the editor's line breaks.
+  const text = rawField(form, "text").replaceAll("\r\n", "\n");
   return {
-    // Multipart uses CRLF; textareas expose LF. Keep the original editor text.
-    text:
-      skills.length > 0
-        ? rawField(form, "text").replaceAll("\r\n", "\n")
-        : field(form, "text"),
+    text: skills.length > 0 ? text : text.trim(),
     images,
     files,
     skills,

@@ -4,9 +4,7 @@ import { skillSelections } from "@core/skill-prompt";
 // The unsent draft of a composer: one per session, or per folder until the
 // server names the session. Its text and selected skills survive a reload in
 // localStorage; attached images stay in this page's memory. Every composer
-// mounted for the same draft shares it, and each part keeps its own rule for
-// what a submission clears: the text's version, the skills' membership and
-// the images' generation.
+// mounted for the same draft shares it. Submitted payloads are separate.
 
 const TEXT_PREFIX = "web-pi:draft:";
 const SKILLS_PREFIX = "web-pi:draft-skills:";
@@ -21,17 +19,14 @@ export type DraftPart = "text" | "skills" | "images";
 export type Draft = {
   key: string;
   text: string;
-  /** Bumped by every text change, so a submission clears only what it sent. */
-  version: number;
-  skills: SkillSelection[];
-  /** When each selected skill joined, numbered from `revision`. */
-  membership: Map<string, number>;
+  /** Changes to any part invalidate a delayed action's claim on the editor. */
   revision: number;
+  skills: SkillSelection[];
   /** Attached images; changed in place, never replaced. */
   images: File[];
   /** Images still being downscaled. */
   pending: number;
-  /** Bumped by a clear, so a late downscale or acceptance changes nothing. */
+  /** Bumped when replacing a draft, so a late downscale changes nothing. */
   generation: number;
   timer?: ReturnType<typeof setTimeout> | undefined;
   listeners: Record<DraftPart, Set<() => void>>;
@@ -92,6 +87,7 @@ export function saveDraftLater(draft: Draft): void {
 
 /** Tells every composer showing the draft that one part of it changed. */
 export function draftChanged(draft: Draft, part: DraftPart): void {
+  draft.revision += 1;
   for (const listener of draft.listeners[part]) listener();
 }
 
@@ -120,18 +116,17 @@ function watch(): void {
   if (watching) return;
   watching = true;
   addEventListener("pagehide", flushDrafts);
-  // The server named the session a folder's draft was written for.
-  document.body.addEventListener("web-pi:session-created", (event) => {
-    const detail = (event as CustomEvent<{ cwd?: string; id?: string }>).detail;
-    const draft = drafts.get(draftKey(null, detail?.cwd ?? null));
-    if (!detail?.id || !draft) return;
-    write(TEXT_PREFIX, draft.key, "");
-    write(SKILLS_PREFIX, draft.key, "");
-    drafts.delete(draft.key);
-    draft.key = detail.id;
-    drafts.set(draft.key, draft);
-    saveDraft(draft);
-  });
+}
+
+/** Promote the actual draft, only when its new session wins navigation. */
+export function promoteDraft(draft: Draft, id: string): void {
+  if (drafts.get(draft.key) !== draft) return;
+  write(TEXT_PREFIX, draft.key, "");
+  write(SKILLS_PREFIX, draft.key, "");
+  drafts.delete(draft.key);
+  draft.key = id;
+  drafts.set(id, draft);
+  saveDraft(draft);
 }
 
 /**
@@ -150,10 +145,8 @@ export function openDraft(key?: string): Draft {
   const draft: Draft = {
     key: key ?? "",
     text: key === undefined ? "" : (read(TEXT_PREFIX, key) ?? ""),
-    version: 0,
+    revision: 0,
     skills,
-    membership: new Map(skills.map((skill, index) => [skill.id, index + 1])),
-    revision: skills.length,
     images: [],
     pending: 0,
     generation: 0,
@@ -165,8 +158,8 @@ export function openDraft(key?: string): Draft {
 
 export type Drafts = {
   save(value: string): void;
-  clear(version?: number): boolean;
-  version(): number;
+  clear(): void;
+  replace(value: string): void;
 };
 
 /** The draft's text: what the textarea holds, across mounts and reloads. */
@@ -184,7 +177,7 @@ export function setUpDrafts(
       field.value.trim() !== ""
     ) {
       draft.text = field.value;
-      draft.version += 1;
+      draft.revision += 1;
       saveDraft(draft);
     } else field.value = draft.text;
   }
@@ -199,23 +192,23 @@ export function setUpDrafts(
     },
     signal,
   );
+  const replace = (value: string): void => {
+    draft.text = value;
+    saveDraft(draft);
+    draftChanged(draft, "text");
+  };
   return {
     save(value) {
       if (signal?.aborted) return;
       if (value !== draft.text) {
         draft.text = value;
-        draft.version += 1;
+        draft.revision += 1;
       }
       saveDraftLater(draft);
     },
-    clear(version) {
-      if (version !== undefined && version !== draft.version) return false;
-      draft.text = "";
-      draft.version += 1;
-      saveDraft(draft);
-      draftChanged(draft, "text");
-      return true;
+    clear: () => {
+      replace("");
     },
-    version: () => draft.version,
+    replace,
   };
 }

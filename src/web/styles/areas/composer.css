@@ -188,10 +188,26 @@
   color: var(--text);
   background: var(--bg);
 }
-.composer-shell-mode {
+.composer-shell-mode,
+.composer-submission-status {
   padding: var(--space-2) var(--space-4);
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+.composer-submission-status:empty {
+  display: none;
+}
+.composer-recovery {
+  max-height: min(9rem, 24vh);
+  overflow: auto;
+}
+.composer-recovery .composer-queued-text {
+  flex: 1;
+}
+.composer-recovery button:disabled {
+  color: var(--text-dim);
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .anchor-composer-controls {
   anchor-name: --composer-controls;

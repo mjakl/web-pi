@@ -3,11 +3,13 @@
 
 import type {
   HTMLElement,
+  HTMLButtonElement,
   HTMLFormElement,
   HTMLInputElement,
   HTMLTextAreaElement,
 } from "happy-dom";
 import { expect, it } from "vitest";
+import { RECEIPT_TYPE } from "@web/composer-submission";
 import {
   click,
   displayed,
@@ -73,16 +75,18 @@ it.each(["accepted", "rejected"])(
       if (new URL(request.url).pathname === "/sessions/s1/prompt") {
         pending = request;
         await release.promise;
-        return outcome === "accepted"
-          ? new Response(null, {
-              status: 204,
-              headers: { "X-Web-Pi-Submission": "accepted" },
-            })
-          : new Response("rejected", { status: 400 });
+        return new Response(
+          outcome === "accepted"
+            ? '{"accepted":true}\n'
+            : '{"error":"rejected"}\n',
+          { headers: { "Content-Type": RECEIPT_TYPE } },
+        );
       }
       return transport(request);
     });
-    draft(b, "submitted A", "image A");
+    // Attachments make this a prompt, not the text-only compaction command.
+    const submitted = "/compact with notes attached";
+    draft(b, submitted, "image A");
     await expect
       .poll(
         () =>
@@ -91,26 +95,174 @@ it.each(["accepted", "rejected"])(
       )
       .toBe(1);
     b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
-    await expect.poll(() => !!pending).toBe(true);
     try {
+      await expect.poll(() => !!pending).toBe(true);
+      expect(text(b)).toBe("");
+      await b.window.eval(
+        "htmx.ajax('POST','/sessions/s1/delete',{source:'#row-s1',target:'#row-s1',swap:'none'})",
+      );
+      expect(b.document.querySelector("#toasts")?.textContent).toContain(
+        "Wait for the pending submissions",
+      );
+      expect(
+        b.requests.some((request) => request.url.endsWith("/delete")),
+      ).toBe(false);
       click(b, "s2");
       await displayed(b, "s2");
       draft(b, "keep B", "image B");
     } finally {
       release.resolve(undefined);
     }
-    await expect
-      .poll(() => b.window.localStorage.getItem("web-pi:draft:s1"))
-      .toBe(outcome === "accepted" ? null : "submitted A");
     expect(text(b)).toBe("keep B");
     click(b, "s1");
     await displayed(b, "s1");
-    expect(text(b)).toBe(outcome === "accepted" ? "" : "submitted A");
+    expect(text(b)).toBe("");
+    if (outcome === "rejected") {
+      await expect
+        .poll(() => b.document.querySelector("#composer-recovery")?.textContent)
+        .toContain(submitted);
+      await b.window.eval(
+        "htmx.ajax('POST','/sessions/s1/delete',{source:'#row-s1',target:'#row-s1',swap:'none'})",
+      );
+      expect(b.document.querySelector("#toasts")?.textContent).toContain(
+        "before deleting it",
+      );
+      expect(
+        b.requests.some((request) => request.url.endsWith("/delete")),
+      ).toBe(false);
+      b.document
+        .querySelector<HTMLButtonElement>("#composer-recovery button")
+        ?.click();
+      expect(text(b)).toBe(submitted);
+    }
     expect(
       b.document.querySelector<HTMLInputElement>("#image-input")?.files?.length,
     ).toBe(outcome === "accepted" ? 0 : 1);
   },
 );
+
+it.each(["send", "branch change"])(
+  "does not race a %s against the other operation on the same session",
+  async (first) => {
+    const arrived = Promise.withResolvers<string>();
+    const release = Promise.withResolvers<undefined>();
+    const b = await fixture(
+      (transport) => async (request) => {
+        const path = new URL(request.url).pathname;
+        if (
+          path === "/sessions/s1/prompt" ||
+          path === "/sessions/s1/navigate"
+        ) {
+          arrived.resolve(path);
+          await release.promise;
+        }
+        return transport(request);
+      },
+      ["s1"],
+    );
+    const send = () => {
+      draft(b, "for the current branch");
+      b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
+    };
+    const branch = () =>
+      b.window.eval(`htmx.ajax('POST', '/sessions/s1/navigate', {
+    source: '#session-region', target: '#session-region', swap: 'outerHTML',
+    values: { entryId: 's1-question' }
+  })`) as Promise<void>;
+    let after: Promise<void> | undefined;
+    try {
+      if (first === "send") {
+        send();
+        expect(await arrived.promise).toBe("/sessions/s1/prompt");
+        await branch();
+        expect(b.document.querySelector("#toasts")?.textContent).toContain(
+          "Wait for the pending sends",
+        );
+        expect(
+          b.requests.some((request) => request.url.endsWith("/navigate")),
+        ).toBe(false);
+      } else {
+        after = branch();
+        expect(await arrived.promise).toBe("/sessions/s1/navigate");
+        send();
+        expect(
+          b.document.querySelector("#composer-recovery")?.textContent,
+        ).toContain("for the current branch");
+        expect(
+          b.requests.some((request) => request.url.endsWith("/prompt")),
+        ).toBe(false);
+      }
+    } finally {
+      release.resolve(undefined);
+    }
+    await after;
+    if (first === "branch change")
+      expect(
+        b.document.querySelector("#composer-recovery")?.textContent,
+      ).toContain("for the current branch");
+  },
+);
+
+it("leaves a draft unsent while its conversation is being deleted", async () => {
+  const arrived = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    if (new URL(request.url).pathname === "/sessions/s1/delete") {
+      arrived.resolve(undefined);
+      await release.promise;
+    }
+    return transport(request);
+  });
+  const deleting = b.window.eval(
+    "htmx.ajax('POST','/sessions/s1/delete',{source:'#row-s1',target:'#row-s1',swap:'none'})",
+  ) as Promise<void>;
+  try {
+    await arrived.promise;
+    draft(b, "not to be sent to a deleted session");
+    b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
+    expect(text(b)).toBe("not to be sent to a deleted session");
+    expect(b.document.querySelector("#toasts")?.textContent).toContain(
+      "The draft was not sent",
+    );
+    expect(b.requests.some((request) => request.url.endsWith("/prompt"))).toBe(
+      false,
+    );
+  } finally {
+    release.resolve(undefined);
+  }
+  await deleting;
+  await displayed(b, "");
+});
+
+it("does not navigate on a late clone result after another draft is started", async () => {
+  const release = Promise.withResolvers<undefined>();
+  let posted = false;
+  const b = await fixture(
+    (transport) => async (request) => {
+      if (new URL(request.url).pathname === "/sessions/s1/prompt") {
+        posted = true;
+        await release.promise;
+      }
+      return transport(request);
+    },
+    ["s1"],
+  );
+  draft(b, "/clone");
+  b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
+  try {
+    await expect.poll(() => posted).toBe(true);
+    expect(text(b)).toBe("");
+    draft(b, "new draft in the original");
+  } finally {
+    release.resolve(undefined);
+  }
+  await expect
+    .poll(() => b.document.querySelector("#toasts")?.textContent)
+    .toContain("Session cloned");
+  expect(b.world.store.has("copy-1")).toBe(true);
+  expect(b.window.location.pathname).toBe("/sessions/s1");
+  expect(text(b)).toBe("new draft in the original");
+});
 
 it("keeps the shell and other drafts when cloning or deleting the displayed session", async () => {
   const b = await fixture(undefined, ["s1"]);

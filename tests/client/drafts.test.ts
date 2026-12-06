@@ -52,19 +52,8 @@ describe("drafts", () => {
     expect(localStorage.getItem("web-pi:draft:new:/repo/new")).toBe(
       "first prompt",
     );
-    document.body.dispatchEvent(
-      new CustomEvent("web-pi:session-created", {
-        detail: { cwd: "/repo/other", id: "x" },
-      }),
-    );
-    expect(localStorage.getItem("web-pi:draft:new:/repo/new")).toBe(
-      "first prompt",
-    );
-    document.body.dispatchEvent(
-      new CustomEvent("web-pi:session-created", {
-        detail: { cwd: "/repo/new", id: "s7" },
-      }),
-    );
+    const { openDraft, promoteDraft } = await import("@web/client/drafts");
+    promoteDraft(openDraft("new:/repo/new"), "s7");
     expect(localStorage.getItem("web-pi:draft:new:/repo/new")).toBeNull();
     expect(localStorage.getItem("web-pi:draft:s7")).toBe("first prompt");
     drafts.save("second");
@@ -78,11 +67,8 @@ describe("drafts", () => {
     vi.advanceTimersByTime(300);
     drafts.save("pending write");
     drafts.clear();
-    document.body.dispatchEvent(
-      new CustomEvent("web-pi:session-created", {
-        detail: { cwd: "/repo/new", id: "s7" },
-      }),
-    );
+    const { openDraft, promoteDraft } = await import("@web/client/drafts");
+    promoteDraft(openDraft("new:/repo/new"), "s7");
     vi.advanceTimersByTime(300);
     expect(localStorage.getItem("web-pi:draft:new:/repo/new")).toBeNull();
     expect(localStorage.getItem("web-pi:draft:s7")).toBeNull();

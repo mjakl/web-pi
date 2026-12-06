@@ -3,11 +3,14 @@
 // composer area owns this module.
 
 import {
-  bashCommand,
   MAX_ATTACHMENT_REQUEST_BYTES,
-  parseBuiltin,
-  skillsConflict,
+  submissionCommand,
 } from "@core/composer";
+import {
+  COMPOSER_RECEIPTS,
+  RECEIPT_TYPE,
+  type SubmissionReceipt,
+} from "@web/composer-submission";
 import { isThinkingLevel } from "@core/models";
 import { FileAccessError } from "@core/path-access";
 import {
@@ -44,7 +47,7 @@ import {
 } from "@web/views/Transcript";
 import { type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
+import { stream, streamSSE } from "hono/streaming";
 import {
   type RouteContext,
   type WebApp,
@@ -61,6 +64,7 @@ import {
 } from "./shared.ts";
 
 type Fragment = Parameters<typeof html>[0];
+type Accepted = Extract<SubmissionReceipt, { accepted: true }>;
 
 export function composerRoutes(app: WebApp, ctx: RouteContext): void {
   const { deps, renderIntervalMs, guard } = ctx;
@@ -104,7 +108,14 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     submit(c, c.req.param("id")),
   );
 
+  const usesReceipts = (c: Context) => c.req.header(COMPOSER_RECEIPTS) === "1";
+  const line = (receipt: SubmissionReceipt) => `${JSON.stringify(receipt)}\n`;
+
   function reject(c: Context, message: string): Response {
+    if (usesReceipts(c)) {
+      c.header("Content-Type", RECEIPT_TYPE);
+      return c.body(line({ error: message }));
+    }
     toastHeader(c, message);
     return c.body(null, 200);
   }
@@ -123,106 +134,91 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     const submission = await readSubmission(form);
     if ("error" in submission) return reject(c, submission.error);
     const { text, images, files, skills, behavior } = submission;
-    const hasAttachments = images.length + files.length > 0;
     const cwd = field(form, "cwd");
-    if (existingId === undefined && !cwd) {
-      return reject(c, "Choose a working folder first.");
-    }
-    if (!text.trim() && !hasAttachments && skills.length === 0)
-      return reject(c, "Type a request first.");
-    const conflict = skills.length > 0 ? skillsConflict(text) : undefined;
-    if (conflict) return reject(c, conflict);
-    // An explicit local-only command must never become a model prompt, even
-    // when attachments would otherwise cancel shell mode.
-    if (text.startsWith("!!") && hasAttachments) {
-      return reject(c, "Remove attachments to run a local-only shell command.");
-    }
-    const shell = !hasAttachments ? bashCommand(text) : null;
-    if (!hasAttachments && text.startsWith("!") && !shell) {
-      return reject(c, "Type a shell command after ! or !!.");
-    }
-    const builtin = !hasAttachments ? parseBuiltin(text) : undefined;
-    const name = builtin?.name;
-    const argument = builtin?.argument ?? "";
-    if (name === "name" && !argument)
-      return reject(c, "Usage: /name <session name>");
-    if (name === "session" || name === "copy") {
-      return reject(c, `Use /${name} in an open session's composer.`);
-    }
-    if (existingId === undefined && (name === "compact" || name === "clone")) {
-      return reject(
-        c,
-        `/${name} needs an existing conversation. Send a request first.`,
-      );
-    }
+    const action = submissionCommand(
+      text,
+      images.length + files.length > 0,
+      skills.length > 0,
+      existingId,
+      cwd,
+    );
+    if ("empty" in action) return reject(c, "Type a request first.");
+    if (action.error !== undefined) return reject(c, action.error);
+    const { shell, builtin } = action;
+    if (builtin?.name === "session" || builtin?.name === "copy")
+      return reject(c, `Use /${builtin.name} in an open session's composer.`);
     const [provider, ...rest] = field(form, "model").split("/");
     const modelId = rest.join("/");
     const thinking = field(form, "thinking");
-    return guard(c, async () => {
+    async function dispatch(receipt?: (value: SubmissionReceipt) => void) {
       const id =
         existingId ??
         (await deps.workspace.createSession(cwd, {
           ...(provider && modelId ? { model: { provider, id: modelId } } : {}),
           ...(isThinkingLevel(thinking) ? { thinkingLevel: thinking } : {}),
         }));
-      let response: Response;
-      if (shell) {
-        await deps.workspace.runBash(id, shell.command, shell.excluded);
-        response = c.body(null, 204);
-      } else if (name) {
-        response = await runBuiltin(c, id, name, argument);
-      } else {
-        await deps.workspace.send(id, text, {
-          images,
-          ...(files.length ? { files } : {}),
-          behavior,
-          ...(skills.length ? { skills } : {}),
-        });
-        response = c.body(null, 204);
+      // Open the live view (and its dialogs) before a first prompt that may wait for UI.
+      if (existingId === undefined) receipt?.({ created: id });
+      const result: Accepted = { accepted: true };
+      switch (builtin?.name) {
+        case "compact":
+          await deps.workspace.compact(id, builtin.argument || undefined);
+          break;
+        case "reload":
+          await deps.workspace.reload(id);
+          result.notice = "Extensions, skills, and prompts reloaded.";
+          break;
+        case "name":
+          await deps.workspace.rename(id, builtin.argument);
+          result.notice = `Renamed to "${builtin.argument}".`;
+          break;
+        case "clone":
+          result.location = `/sessions/${await deps.workspace.clone(id)}`;
+          break;
+        default:
+          if (shell)
+            await deps.workspace.runBash(id, shell.command, shell.excluded);
+          else
+            await deps.workspace.send(id, text, {
+              images,
+              ...(files.length ? { files } : {}),
+              behavior,
+              ...(skills.length ? { skills } : {}),
+            });
       }
-      // A 2xx toast can still reject input. Only completed dispatch grants
-      // acceptance, before HTMX follows a redirect or promotes the draft key.
+      return { id, result };
+    }
+
+    if (usesReceipts(c)) {
+      c.header("Content-Type", RECEIPT_TYPE);
+      c.header("Cache-Control", "no-cache, no-transform");
+      c.header("X-Accel-Buffering", "no");
+      return stream(c, async (output) => {
+        try {
+          const { result } = await dispatch((value) => {
+            void output.write(line(value));
+          });
+          await output.write(line(result));
+        } catch (error) {
+          await output.write(line({ error: errorText(error) }));
+        }
+      });
+    }
+    // Older pages and HTMX callers still receive a terminal acknowledgement.
+    return guard(c, async () => {
+      const { id, result } = await dispatch();
       c.header("X-Web-Pi-Submission", "accepted");
+      if (result.notice) toastHeader(c, result.notice, "info");
       if (existingId !== undefined) {
-        response.headers.set("X-Web-Pi-Submission", "accepted");
-        return response;
+        if (result.location) sessionLocation(c, result.location);
+        return c.body(null, result.location || result.notice ? 200 : 204);
       }
       if (c.req.header("HX-Request") !== "true")
         return c.redirect(`/sessions/${id}`, 303);
-      // Beside a built-in's toast, which this context already carries.
       hxTrigger(c, { "web-pi:session-created": { cwd, id } });
       sessionLocation(c, `/sessions/${id}`);
       return c.body(null, 200);
     });
-  }
-
-  async function runBuiltin(
-    c: Context,
-    id: string,
-    name: string,
-    argument: string,
-  ): Promise<Response> {
-    switch (name) {
-      case "compact":
-        await deps.workspace.compact(
-          id,
-          argument === "" ? undefined : argument,
-        );
-        return c.body(null, 204);
-      case "reload":
-        await deps.workspace.reload(id);
-        toastHeader(c, "Extensions, skills, and prompts reloaded.", "info");
-        return c.body(null, 200);
-      case "name":
-        await deps.workspace.rename(id, argument);
-        toastHeader(c, `Renamed to "${argument}".`, "info");
-        return c.body(null, 200);
-      default: {
-        const cloned = await deps.workspace.clone(id);
-        sessionLocation(c, `/sessions/${cloned}`);
-        return c.body(null, 200);
-      }
-    }
   }
 
   app.get("/sessions/:id/commands", async (c) => {

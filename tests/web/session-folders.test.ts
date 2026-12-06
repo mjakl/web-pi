@@ -211,8 +211,11 @@ it("uses the existing directory menu and custom-folder picker before creating a 
     b.document.querySelector("#project-select")?.getAttribute("title"),
   ).toBe(unknown);
   await expect
-    .poll(() =>
-      b.document.querySelector("#composer")?.hasAttribute("data-htmx-powered"),
+    .poll(
+      () =>
+        b.document
+          .querySelector("#session-region")
+          ?.classList.contains("htmx-added") === false,
     )
     .toBe(true);
   draft(b, "create in the chosen folder");

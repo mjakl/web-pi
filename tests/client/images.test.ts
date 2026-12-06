@@ -52,35 +52,6 @@ function fakeCanvas(jpegBytes: number | null): void {
   );
 }
 
-describe("accepted attachment drafts", () => {
-  it("clears sent Files without removing additions made while the response was pending", async () => {
-    const { images } = await load();
-    images.add([image("sent.png")]);
-    await flush();
-    const accept = images.submitted();
-    images.add([image("later.png")]);
-    await flush();
-    accept();
-    accept();
-    expect([...(input().files ?? [])].map((file) => file.name)).toEqual([
-      "later.png",
-    ]);
-  });
-
-  it("does not remove a File deliberately re-added after clearing the draft", async () => {
-    const { images } = await load();
-    const file = image("same.png");
-    images.add([file]);
-    await flush();
-    const accept = images.submitted();
-    images.clear();
-    images.add([file]);
-    await flush();
-    accept();
-    expect([...(input().files ?? [])]).toEqual([file]);
-  });
-});
-
 describe("adding attachments", () => {
   it("keeps mixed attachments, previews images, and removes a file by its accessible name", async () => {
     const { images, changed } = await load();

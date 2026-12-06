@@ -95,8 +95,11 @@ it("keeps the global list and stream across directories while explorer and new-s
   expect(b.document.querySelector("#sidebar-events")).toBe(stream);
   expect(b.world.runtime.live()).toHaveLength(3);
   await expect
-    .poll(() =>
-      b.document.querySelector("#composer")?.hasAttribute("data-htmx-powered"),
+    .poll(
+      () =>
+        b.document
+          .querySelector("#session-region")
+          ?.classList.contains("htmx-added") === false,
     )
     .toBe(true);
   b.window.eval(

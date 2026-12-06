@@ -8,10 +8,12 @@ import { FileAccessError } from "@core/path-access";
 import { DictationError } from "@core/dictation";
 import { connectWorkspace, workspaceServer } from "@/workspace-rpc";
 import { listenBackend } from "@/backend-socket";
+import { createWebApp } from "@web/app";
+import { COMPOSER_RECEIPTS } from "@web/composer-submission";
 import { mkdtemp, rm, writeFile, chmod, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -104,6 +106,52 @@ it("round-trips settings, undefined, Sets, typed refusals and upload bytes over 
   expect(uploaded).toEqual(new Uint8Array([0, 255, 128, 1]));
   await local.stop("rpc-session");
 });
+
+it.each(["success", "error"])(
+  "returns the backend's compact %s to the composer over RPC",
+  async (outcome) => {
+    const { local, remote, root } = await fixture();
+    const app = createWebApp({
+      workspace: remote.workspace,
+      defaultCwd: root,
+      staticRoot: "static",
+    });
+    const finish = Promise.withResolvers<undefined>();
+    const started = Promise.withResolvers<string[]>();
+    local.compact = (id, instructions) => {
+      started.resolve([id, instructions ?? ""]);
+      return finish.promise;
+    };
+    const send = vi.spyOn(local, "send").mockResolvedValue(undefined);
+    const post = (text: string) =>
+      app.request("/sessions/rpc-session/prompt", {
+        method: "POST",
+        headers: { [COMPOSER_RECEIPTS]: "1" },
+        body: new URLSearchParams({ text }),
+      });
+    const receipt = (await post("/compact keep decisions")).json();
+    try {
+      expect(await Promise.race([started.promise, receipt])).toEqual([
+        "rpc-session",
+        "keep decisions",
+      ]);
+      if (outcome === "error") finish.reject(new Error("Compaction failed"));
+    } finally {
+      finish.resolve(undefined);
+    }
+    expect(await receipt).toEqual(
+      outcome === "error" ? { error: "Compaction failed" } : { accepted: true },
+    );
+    expect(await (await post("next message")).json()).toEqual({
+      accepted: true,
+    });
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "rpc-session",
+      "next message",
+      expect.anything(),
+    );
+  },
+);
 
 it("streams ranges lazily and cancels transcription without cancelling ordinary mutations", async () => {
   const { remote, local } = await fixture();

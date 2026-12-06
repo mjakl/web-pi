@@ -383,7 +383,7 @@ it("keeps the shelf under the composer on the page itself", async () => {
   );
 });
 
-it("leaves the delivery mode to the hidden field, not to the submitter", async () => {
+it("renders a single default Send action without a baked-in delivery field", async () => {
   const { app } = testApp();
   const page = await (await app.request("/sessions/s1")).text();
   // htmx appends a submitter's own name and value after the form's fields,
@@ -391,7 +391,7 @@ it("leaves the delivery mode to the hidden field, not to the submitter", async (
   // button carries the mode as data, and the browser copies it across.
   expect(page).toContain('data-behavior="steer"');
   expect(page).not.toMatch(/name="behavior"\s+value="followUp"/);
-  expect(page.match(/name="behavior"/g)).toHaveLength(1);
+  expect(page).not.toContain('name="behavior"');
 });
 
 it("recalls queued images for the composer to put back", async () => {

@@ -261,7 +261,11 @@ describe("authoritative /copy through real routes and the shipped client", () =>
         await flushPromises();
         expect(write).toHaveBeenCalledTimes(lookupPending ? 0 : 1);
         expect(origin.isConnected).toBe(true);
-        expect(origin.value).toBe("/copy");
+        expect(origin.value).toBe("");
+        if (phase !== "clipboard")
+          expect(
+            browser.document.querySelector("#composer-recovery")?.textContent,
+          ).toContain("/copy");
         expect(notices(browser)).toBe(originalNotices);
         navigationGate.resolve(undefined);
         await expect
@@ -278,7 +282,7 @@ describe("authoritative /copy through real routes and the shipped client", () =>
     },
   );
 
-  it("coalesces repeated /copy and cancels the result when the draft changes", async () => {
+  it("honors two deliberate copies without clearing a later draft", async () => {
     const { browser, write, release } = await open(false, true);
     copy(browser);
     copy(browser);
@@ -289,12 +293,12 @@ describe("authoritative /copy through real routes and the shipped client", () =>
             request.url.endsWith("/last-assistant-text"),
           ).length,
       )
-      .toBe(1);
+      .toBe(2);
     type(browser, "later draft");
     release();
-    // The held lookup completes now; the page handles it with promises only.
-    await flushPromises();
-    expect(write).not.toHaveBeenCalled();
+    await expect
+      .poll(() => write.mock.calls)
+      .toEqual([[RAW_ANSWER], [RAW_ANSWER]]);
     expect(area(browser).value).toBe("later draft");
   });
 });

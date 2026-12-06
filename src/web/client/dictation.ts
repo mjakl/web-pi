@@ -270,14 +270,6 @@ export function setUpDictation(
   const cancel = () => {
     if (active) finish();
   };
-  form.addEventListener("submit", cancel, { signal, capture: true });
-  form.addEventListener(
-    "htmx:before:request",
-    (event) => {
-      if (event.target === form) cancel();
-    },
-    { signal },
-  );
   signal.addEventListener("abort", cancel, { once: true });
   addEventListener("pagehide", cancel, { signal });
   document.addEventListener(NAVIGATION_INTENT_EVENT, cancel, { signal });

@@ -131,7 +131,13 @@ for (const menu of ["slash", "at", "builtin"] as const) {
           sends && menu === "builtin" ? 1 : 0,
         );
         expect(area().value).toBe(
-          complete ? (menu === "at" ? "look @file.ts " : "/compact ") : initial,
+          complete
+            ? menu === "at"
+              ? "look @file.ts "
+              : "/compact "
+            : sends
+              ? ""
+              : initial,
         );
         expect(menuElement.hidden).toBe(sends || complete);
         expect(document.activeElement).toBe(area());
@@ -180,7 +186,7 @@ for (const menu of ["slash", "at", "builtin"] as const) {
       expect(submits).toHaveBeenCalledTimes(menu === "builtin" ? 1 : 0);
       expect(area().value).toBe(
         menu === "builtin"
-          ? initial
+          ? ""
           : menu === "at"
             ? "look @file.ts "
             : "/compact ",

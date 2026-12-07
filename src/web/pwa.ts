@@ -5,7 +5,7 @@ import type { StaticAssets } from "@web/assets";
 // The worker is generated rather than shipped as a file because its precache
 // list has to name this build's hashed asset URLs.
 
-export const THEME_COLOUR = "#1a1a1a";
+export const THEME_COLOUR = "#262522";
 
 export const ICONS = {
   small: "/static/icons/icon-192.png",
@@ -203,14 +203,14 @@ export function offlinePage(assets: Pick<StaticAssets, "js">): string {
     <title>web-pi is offline</title>
     <script type="module" src="${assets.js}"></script>
     <style>
-      :root { color-scheme: dark; background: ${THEME_COLOUR}; color: #e8e8e8;
+      :root { color-scheme: dark; background: ${THEME_COLOUR}; color: #eae7e0;
         font-family: system-ui, sans-serif; }
       body { min-height: 100dvh; margin: 0; display: grid; place-items: center;
         padding: 32px; text-align: center; }
       h1 { font-size: 20px; margin: 0 0 8px; }
-      p { margin: 0; color: #9ca3af; font-size: 14px; }
+      p { margin: 0; color: #beb9ae; font-size: 14px; }
       button { margin-top: 20px; padding: 8px 16px; border-radius: 6px;
-        border: 1px solid #3a3a3a; background: #242424; color: inherit;
+        border: 1px solid #3f3d37; background: #2e2d29; color: inherit;
         font: inherit; cursor: pointer; }
     </style>
   </head>

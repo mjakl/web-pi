@@ -28,7 +28,8 @@ function open(path: string, theme: string, width: number, height = 844) {
   browser("open", "about:blank");
   browser("set", "viewport", String(width), String(height));
   browser("open", new URL(path, url).href);
-  browser("wait", "#composer-text");
+  // Saved subagent sessions render the shell without an editable composer.
+  browser("wait", ".shell-main");
   browser("wait", "--fn", "!document.querySelector('.sidebar-mobile-pending')");
   evaluate(
     `document.documentElement.classList.toggle('dark', ${String(theme === "dark")})`,

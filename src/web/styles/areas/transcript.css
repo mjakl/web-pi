@@ -25,8 +25,8 @@
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 15px;
+  line-height: 1.62;
   color: var(--text);
   /* Not word-break: break-word, which behaves like overflow-wrap: anywhere:
      it lets content shrink to its narrowest, so a path shattered mid-token
@@ -35,11 +35,8 @@
      splits it only when it cannot fit there alone. */
   overflow-wrap: break-word;
 }
-/* The chat column is a fixed 820px, which is ~105 characters at 14px. Cap the
-   measure on prose only -- code blocks, tables and images still need the room.
-   76ch rather than a textbook 68ch: these transcripts are full of long paths in
-   inline code, and a narrower line forces them to break mid-token. Measured on
-   a real session, 68ch split 10 of 76 spans, 76ch splits 4, uncapped splits 1. */
+/* Cap prose rather than the whole message: paths need room to wrap, and
+   code blocks, tables and images can use the full column. */
 .markdown-body > p,
 .markdown-body > ul,
 .markdown-body > ol,
@@ -53,7 +50,7 @@
   max-width: 76ch;
 }
 .markdown-body p {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-6);
 }
 .markdown-body p:last-child {
   margin-bottom: 0;
@@ -64,47 +61,60 @@
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  font-weight: 600;
-  margin: 18px 0 var(--space-3);
-  color: var(--text);
+  font-weight: 650;
+  color: var(--markdown-heading);
   line-height: 1.35;
-  letter-spacing: 0;
 }
-.markdown-body > :first-child {
-  margin-top: 0;
+.markdown-body h1,
+.markdown-body h2 {
+  margin: var(--space-12) 0 var(--space-5);
+  line-height: 1.3;
+  letter-spacing: -0.015em;
 }
 .markdown-body h1 {
-  font-size: 1.16em;
+  font-size: 1.32em;
 }
 .markdown-body h2 {
-  font-size: 1.08em;
+  font-size: 1.22em;
+  border-bottom: 1px solid var(--markdown-heading-border);
+  padding-bottom: 5px;
 }
 .markdown-body h3 {
-  font-size: 1em;
+  font-size: 1.07em;
+  margin: var(--space-10) 0 var(--space-4);
 }
 .markdown-body h4,
 .markdown-body h5,
 .markdown-body h6 {
-  font-size: 0.94em;
+  font-size: 0.96em;
+  margin: var(--space-8) 0 var(--space-3);
 }
 .markdown-body ul,
 .markdown-body ol {
   padding-left: 22px;
-  margin: 5px 0 var(--space-4);
+  margin: var(--space-4) 0 14px;
   list-style-position: outside;
 }
 .markdown-body ol {
   padding-left: 2.5em;
 }
 .markdown-body li {
-  margin: 3px 0;
-  padding-left: var(--space-1);
+  margin: var(--space-4) 0;
+  padding-left: 3px;
 }
 .markdown-body ul > li {
   list-style-type: disc;
 }
 .markdown-body ol > li {
   list-style-type: decimal;
+}
+.markdown-body li > ul,
+.markdown-body li > ol {
+  margin: var(--space-3) 0 var(--space-4);
+}
+.markdown-body li > ul > li {
+  margin: var(--space-3) 0;
+  list-style-type: circle;
 }
 .markdown-body li > p {
   margin: 0;
@@ -113,12 +123,15 @@
   margin-top: var(--space-4);
 }
 .markdown-body li::marker {
-  color: color-mix(in srgb, var(--accent) 72%, var(--text-muted));
+  color: var(--markdown-marker);
   font-weight: 600;
 }
+.markdown-body li li::marker {
+  color: var(--markdown-nested-marker);
+}
 .markdown-body strong {
-  color: color-mix(in srgb, var(--text) 88%, var(--accent));
-  font-weight: 700;
+  color: var(--markdown-strong);
+  font-weight: 650;
 }
 .markdown-body a {
   color: var(--accent);
@@ -134,14 +147,13 @@
   margin: var(--space-4) 0;
   border-radius: var(--radius-md);
 }
-.markdown-body .markdown-inline-code {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  padding: 1px 5px;
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent);
+.markdown-inline-code {
+  color: var(--markdown-code-text);
+  background: var(--markdown-code-tint);
+  border-radius: 4px;
+  padding: 0.1em 0.36em;
+  font-size: 0.84em;
+  font-weight: 450;
 }
 /* marked emits task items as a bare disabled checkbox at the start of the
    `li` (or of its first paragraph in a loose list), with no class. */
@@ -193,13 +205,15 @@
   transform: rotate(45deg) translateY(-1px);
 }
 .markdown-body blockquote {
-  border-left: 3px solid
-    color-mix(in srgb, var(--border) 75%, var(--text-muted));
+  border-left: 3px solid var(--markdown-quote-border);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  margin: var(--space-3) 0;
-  padding: var(--space-3) 11px;
+  margin: var(--space-6) 0;
+  padding: var(--space-4) 14px;
   background: var(--bg-subtle);
   color: var(--text-muted);
+}
+.markdown-body > :first-child {
+  margin-top: 0;
 }
 .markdown-table-wrap {
   width: 100%;
@@ -296,18 +310,6 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.markdown-user-message,
-.markdown-assistant-message {
-  font-size: var(--text-md);
-}
-
-@media (min-width: 641px) {
-  .markdown-user-message,
-  .markdown-assistant-message {
-    font-size: 15px;
-  }
-}
-
 .markdown-user-message p {
   white-space: pre-wrap;
 }
@@ -1954,21 +1956,12 @@ button.tool-output-link {
   user-select: none;
 }
 
-/* The pre strut determines the baseline; the code uses the app's mono font.
-   Keep the code-block metrics stronger than file-preview pre styling. */
-.markdown-code-block .markdown-code-body {
-  margin: 0;
+.markdown-code-body {
   padding: 11px 13px;
   font-size: var(--text-md);
   line-height: 1.62;
-  border: 0;
-  border-radius: 0;
   overflow-x: auto;
-  font-family: var(--code-theme-font);
-  background: color-mix(in srgb, var(--bg) 92%, var(--bg-panel));
-}
-.markdown-code-body code {
-  font-family: var(--font-mono);
+  background: var(--code-theme-bg);
 }
 .markdown-oversized-summary {
   display: block;

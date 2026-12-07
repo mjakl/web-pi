@@ -406,12 +406,14 @@ describe("stored-session file requests", () => {
 });
 
 describe("viewer", () => {
-  it("numbers the lines of a source file and colours it", async () => {
+  it("numbers the lines of a source file without adding markup to the code", async () => {
     const url = `/files/view?session=s1&mode=source&path=${encodeURIComponent(join(repo, "src", "main.ts"))}`;
     const html = await (await app.request(url)).text();
     expect(html).toContain('data-mode="source"');
     expect(html).toContain('class="file-source-line" data-line-number="1"');
-    expect(html).toContain("hljs-keyword");
+    expect(html).toContain(
+      'class="file-source-line-content">const a = 2;</span>',
+    );
     // The gutter is separate from selectable source text.
     expect(html).toContain(
       'aria-hidden="true" class="file-line-number">1</span>',
@@ -420,7 +422,7 @@ describe("viewer", () => {
     expect(html).toContain("Enable word wrap");
   });
 
-  it("renders all source above 256 KiB and keeps the line-based highlighting cutoff", async () => {
+  it("renders all source above 256 KiB", async () => {
     const path = join(repo, "large.ts");
     const line = `// ${"x".repeat(253)}\n`;
     const res = await app.request(
@@ -431,7 +433,6 @@ describe("viewer", () => {
     expect(html).toContain('data-line-number="1026"');
     expect(html).toContain("const lastLine = true;");
     expect(html.split(line.trimEnd()).length - 1).toBe(1025);
-    expect(html).not.toContain("hljs-keyword");
   });
 
   it.each([
@@ -455,8 +456,6 @@ describe("viewer", () => {
         );
         expect(res.status).toBe(200);
         const html = await res.text();
-        expect(html.includes("is-lightweight")).toBe(true);
-        expect(html.includes("hljs-")).toBe(false);
         const source = [
           ...html.matchAll(/class="file-source-line-content">([^<]*)<\/span>/g),
         ]
@@ -507,11 +506,13 @@ describe("viewer", () => {
     expect(html).toContain('sandbox=""');
   });
 
-  it("opens a Vue component as coloured source, with no preview", async () => {
+  it("opens a Vue component as escaped source, with no preview", async () => {
     const url = `/files/view?session=s1&path=${encodeURIComponent(join(repo, "App.vue"))}`;
     const html = await (await app.request(url)).text();
     expect(html).toContain('data-mode="source"');
-    expect(html).toContain("hljs-tag");
+    expect(html).toContain(
+      'class="file-source-line-content">&lt;script&gt;export default {};&lt;/script&gt;</span>',
+    );
     expect(html).toContain("vue · 3 lines");
     expect(html).not.toContain("mode=preview");
     expect(html).not.toContain("<iframe");

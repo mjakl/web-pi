@@ -228,9 +228,6 @@ importers:
       happy-dom:
         specifier: 21.0.4
         version: 21.0.4
-      highlight.js:
-        specifier: 11.12.0
-        version: 11.12.0
       hono:
         specifier: 4.13.23
         version: 4.13.23
@@ -1519,10 +1516,6 @@ packages:
 
   highlight.js@10.7.3:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
-
-  highlight.js@11.12.0:
-    resolution: {integrity: sha512-nbfWpyRMcMrPMmDwJB+dhX/eiaPKtc2RB+0QZskqJ3WjRA/FDS0e9hZrx8EC/lbEv8gXy98FcDbNa/dspAaJMg==}
-    engines: {node: '>=12.0.0'}
 
   hono@4.13.23:
     resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
@@ -3279,8 +3272,6 @@ snapshots:
       - utf-8-validate
 
   highlight.js@10.7.3: {}
-
-  highlight.js@11.12.0: {}
 
   hono@4.13.23: {}
 

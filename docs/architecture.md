@@ -553,12 +553,9 @@ directory is fetched when opened, the change list and tree re-render when a turn
 settles (`settled from:body`), and the viewer is one fragment per mode.
 `client/files.ts` owns what the server cannot know: the panel width, the open
 paths, each tab's mode, wrap and scroll position, the `EventSource` of the
-active tab, and the selection a line-range mention comes from. A file is
-coloured on the server (`src/web/syntax.ts`), because a whole file has to be
-split into numbered rows; the browser colours transcript code blocks with the
-same module. highlight.js colours settled blocks and the running turn's finished
-messages but never `#turn-live`, whose text changes every frame, and
-`hx-morph-skip` keeps a coloured block through later morphs.
+active tab, and the selection a line-range mention comes from. The server
+renders source as escaped text in numbered rows. Transcript fences use a single
+unnumbered `<pre><code>` block with a language header and Copy button.
 
 The new-session folder is the `web-pi-cwd` cookie, and validating a folder is
 what grants access to it, so `/new` validates the cookie again on every load

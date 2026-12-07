@@ -15,7 +15,7 @@ import {
 
 // The transcript's scroll position: following the tail while a turn streams,
 // holding still when an older page is prepended, the jump button, and the
-// copy buttons and highlighter that run on settled content.
+// copy buttons.
 
 async function load(content = ""): Promise<HTMLElement> {
   mount(
@@ -417,17 +417,17 @@ describe("copy buttons", () => {
     expect(query("[data-copy]").dataset["copied"]).toBe("1");
   });
 
-  it("copies a code block without its line numbers", async () => {
+  it("copies the code verbatim, including its trailing newline", async () => {
     const write = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockResolvedValue(undefined);
     await load(
       '<div class="markdown-code-block"><button type="button" data-copy-code>Copy</button>' +
-        '<pre><code class="language-ts">const a = 1;\nconst b = 2;\n</code></pre></div>',
+        "<pre><code>const a = 1;\nconst b = 2;\n</code></pre></div>",
     );
     click(query("[data-copy-code]"));
     await flush();
-    expect(write).toHaveBeenCalledWith("const a = 1;\nconst b = 2;");
+    expect(write).toHaveBeenCalledWith("const a = 1;\nconst b = 2;\n");
   });
 
   it.each([false, true])(
@@ -465,7 +465,7 @@ describe("copy buttons", () => {
       const copy = query("[data-copy-code]");
       expect(copy.textContent).toBe("Copy");
       expect(copy.hasAttribute("disabled")).toBe(false);
-      expect(query("code").dataset["highlighted"]).toBe(live ? undefined : "1");
+      expect(query("code").childElementCount).toBe(0);
       click(copy);
       await flush();
       expect(write).toHaveBeenCalledWith(source);
@@ -482,35 +482,6 @@ describe("copy buttons", () => {
     click(query("[data-copy]"));
     await flush();
     expect(query("[data-copy]").dataset["copied"]).toBeUndefined();
-  });
-});
-
-describe("highlighting", () => {
-  it("colours settled fences with numbered lines and leaves what is in flight alone", async () => {
-    await load(
-      '<pre><code class="language-ts">const a = 1;\nlet b = "x";\n</code></pre>' +
-        '<pre><code class="language-nonsense">plain &lt;b&gt;\n</code></pre>',
-    );
-    byId("turn").innerHTML =
-      '<div><pre><code id="finished" class="language-ts">done</code></pre></div>' +
-      '<div id="turn-live"><pre><code class="language-ts">streaming</code></pre></div>';
-    htmxEvent(byId("turn"), "htmx:after:settle");
-    const [typed, unknown] =
-      document.querySelectorAll<HTMLElement>("#messages code");
-    expect(typed?.dataset["highlighted"]).toBe("1");
-    expect(typed?.querySelectorAll(".linenumber")).toHaveLength(2);
-    expect(typed?.querySelector(".hljs-keyword")).not.toBeNull();
-    expect(typed?.style.getPropertyValue("--linenumber-width")).toBe("1.25em");
-    expect(unknown?.innerHTML).toContain("plain &lt;b&gt;");
-    expect(unknown?.querySelectorAll(".linenumber")).toHaveLength(1);
-    // A finished message of the running turn no longer changes either.
-    expect(byId("finished").dataset["highlighted"]).toBe("1");
-    expect(query("#turn-live code").dataset["highlighted"]).toBeUndefined();
-  });
-
-  it("asks a morph to leave a coloured block alone", async () => {
-    await load('<pre><code class="language-ts">const a = 1;</code></pre>');
-    expect(query("#messages code").hasAttribute("hx-morph-skip")).toBe(true);
   });
 });
 

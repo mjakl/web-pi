@@ -52,8 +52,8 @@ shared in-memory settings, not your real Pi agent directory. Appearance is a
 server setting, so scripted captures use the same General controls.
 
 Refresh the accessibility snapshot after navigation and lazy row loading, then
-use the current references. Wait for fonts, requested file content, syntax
-highlighting, and panel animations before capturing. For example:
+use the current references. Wait for fonts, requested file content, and panel
+animations before capturing. For example:
 
 ```bash
 agent-browser eval 'Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => document.fonts.ready).then(() => true)'
@@ -85,7 +85,7 @@ Capture these states:
   session and siblings appear in the sidebar; its inspection-only notice
   replaces the composer.
 - **conversation-light.png**, 1440 × 1000, light: Plan the next release. Switch
-  appearance to light and show the release table and highlighted shell commands.
+  appearance to light and show the release table and shell commands.
 - **mobile.png**, 390 × 844, dark: Release checklist with sidebar and file panel
   closed and an empty composer with no selected skills. If the sidebar opens as
   an overlay, dismiss it with the backdrop before capturing. This is viewport

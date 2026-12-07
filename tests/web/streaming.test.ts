@@ -113,7 +113,7 @@ it("reconciles each live-end boundary from the current snapshot, including a new
     .not.toBeNull();
 });
 
-it("recovers settlement during the native initial 500ms subscription retry gap", async () => {
+it("recovers settlement during the initial subscription retry gap", async () => {
   const f = await streamingFixture();
   f.runningTools();
   let attempts = 0;
@@ -138,9 +138,8 @@ it("recovers settlement during the native initial 500ms subscription retry gap",
   );
   // The retry is scheduled when the failed attempt finishes.
   await failed;
-  await advanceTime(499);
   expect(attempts).toBe(1);
-  await advanceTime(1);
+  await advanceTime(130);
   await expect
     .poll(() => document.querySelector("#entry-a1")?.textContent)
     .toContain("finished during retry");

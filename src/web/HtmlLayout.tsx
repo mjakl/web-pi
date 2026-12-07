@@ -12,7 +12,7 @@ export const HTMX_CONFIG = {
   extensions: "sse",
   // Keep streams connected in hidden tabs. Compaction and package actions
   // also retain v2's unlimited request time rather than v4's 60 seconds.
-  sse: { pauseOnBackground: false },
+  sse: { pauseOnBackground: false, reconnectDelay: 100 },
   defaultTimeout: 0,
   // Disclosure choices belong to the reader, including while a tool changes.
   morphIgnore: ["data-htmx-powered", "open"],

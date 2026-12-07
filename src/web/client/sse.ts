@@ -3,7 +3,7 @@ import { showToast } from "./toasts.ts";
 
 const START = "web-pi:sse-start";
 const OWNERS = "[hx-sse\\:connect]";
-const RETRY_DELAYS = [500, 1000, 2000, 4000, 8000];
+const RETRY_DELAYS = [100, 1000, 2000, 4000, 8000];
 
 /** hx-sse only reconnects after its first SSE response, not a failed fetch. */
 export function setUpSseStartup(): void {
@@ -15,6 +15,7 @@ export function setUpSseStartup(): void {
       ready: boolean;
       done: boolean;
       timer?: ReturnType<typeof setTimeout>;
+      wake?: () => void;
     }
   >();
 
@@ -62,12 +63,19 @@ export function setUpSseStartup(): void {
       status === undefined || [408, 429, 500, 502, 503, 504].includes(status);
     const delay = RETRY_DELAYS[state.attempts - 1];
     if (transient && delay !== undefined) {
-      state.timer = setTimeout(() => {
+      const retry = () => {
+        clearTimeout(state.timer);
+        state.wake = undefined;
         if (owner.isConnected && pending.get(owner) === state) {
           state.ready = true;
           owner.dispatchEvent(new Event(START));
         }
-      }, delay);
+      };
+      state.wake = retry;
+      state.timer = setTimeout(
+        retry,
+        delay + delay * 0.3 * (2 * Math.random() - 1),
+      );
     } else {
       // Retain the terminal state until cleanup; processing another fragment
       // must not silently restart exhausted or permanently rejected requests.
@@ -85,7 +93,27 @@ export function setUpSseStartup(): void {
       clearTimeout(state.timer);
       state.done = true;
       state.ready = false;
+      const { connection } = (
+        event as CustomEvent<{
+          connection: { delayCanceller: (() => void) | null };
+        }>
+      ).detail;
+      // Wake the extension’s sleep, not a second fetch loop with a fresh cursor.
+      state.wake = () => connection.delayCanceller?.();
     }
+  });
+  document.body.addEventListener("htmx:sse:close", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const state = pending.get(event.target);
+    if (state) state.wake = undefined;
+  });
+  const wake = () => {
+    for (const owner of document.querySelectorAll(OWNERS))
+      pending.get(owner)?.wake?.();
+  };
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) wake();
   });
   document.body.addEventListener("htmx:before:cleanup", (event) => {
     if (!(event.target instanceof Element)) return;

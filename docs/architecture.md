@@ -171,12 +171,13 @@ initializes on `DOMContentLoaded`; the deferred SSE extension and the module
 client have run by then. Deferring the core as well would let its initialization
 run before a late extension registered, leaving the first stream without a
 trigger. The extension runs with `pauseOnBackground: false`, so a hidden tab
-adds no disconnects. It reconnects only after a first successful SSE response,
-so `src/web/client/sse.ts` starts each stream itself, through the
-`web-pi:sse-start` trigger, after installing its failure handlers: network
-failures and HTTP 408, 429, 500, 502, 503 and 504 are retried after 500, 1,000,
-2,000, 4,000 and 8,000 ms, and any other response or a sixth failure shows a
-toast asking the reader to reload.
+adds no disconnects. After a drop it reconnects with jittered exponential
+backoff starting at 100 ms. Before the first successful SSE response,
+`src/web/client/sse.ts` owns retries through the `web-pi:sse-start` trigger:
+network failures and HTTP 408, 429, 500, 502, 503 and 504 get up to five retries
+(100, 1,000, 2,000, 4,000 and 8,000 ms, ±30% jitter). Other responses or a sixth
+failure show a reload toast. Going online or returning to a visible tab wakes a
+pending retry in either phase without restarting an in-flight request.
 
 ### Saved sessions and handoff
 

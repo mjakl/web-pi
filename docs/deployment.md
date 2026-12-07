@@ -89,6 +89,12 @@ ready, so `systemctl restart` reports failed startup. Node 24 and
 `systemd-notify` must already be installed; mise selects the installed Node, not
 a system Pi.
 
+`mise exec` puts its selected tools first on `PATH`. If an upgrade removes a
+startup path or a tool is added later, both services can find it through
+`%h/.local/share/mise/shims`. If mise uses a different shims directory (for
+example, via `XDG_DATA_HOME` or `MISE_DATA_DIR`), replace that entry in both
+units with the actual path.
+
 Coordinate the first cutover: the old monolith must stop before backend starts
 against the same agent directory. The first stop necessarily interrupts its
 agents. Build only in a separate worktree while it is still running. Back up

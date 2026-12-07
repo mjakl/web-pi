@@ -14,8 +14,9 @@ describe("renderMarkdown", () => {
     const html = renderMarkdown("```ts\nconst a = 1;\n```");
     expect(html).toContain('<span class="markdown-code-lang">ts</span>');
     expect(html).toContain("data-copy-code");
-    expect(html).toContain('<code class="language-ts"');
-    expect(html).toContain("const a = 1;");
+    expect(html).toContain(
+      '<pre class="markdown-code-body"><code>const a = 1;</code></pre>',
+    );
   });
 
   it("renders a mermaid fence as escaped code with only a Copy action", () => {
@@ -23,7 +24,6 @@ describe("renderMarkdown", () => {
       '```mermaid\ngraph TD;\nA["<script>alert(1)</script> & label"]\n```',
     );
     expect(html).toContain('<span class="markdown-code-lang">mermaid</span>');
-    expect(html).toContain('<code class="language-mermaid">');
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; label");
     expect(html).toContain("data-copy-code>Copy</button>");
     expect(html).not.toContain("<script>");

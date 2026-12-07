@@ -11,7 +11,6 @@ import type { GitChangeFile, GitStatus } from "@core/ports";
 import { directoryWithin } from "@core/path-access";
 import type { FileView } from "@core/workspace";
 import { escapeHtml, rawFileUrl, renderMarkdown } from "@web/markdown";
-import { highlightLines } from "@web/syntax";
 import { FrontmatterCard } from "@web/views/Items";
 import {
   ChangedFilesIcon,
@@ -576,25 +575,13 @@ function SourceView({ view }: { view: FileView }) {
   // pi-web counts the newline that ends the file as starting another line,
   // both in the gutter and in the toolbar's "N lines".
   const lines = text.split("\n");
-  // Minified/generated source can be expensive even with few lines. Bound
-  // synchronous tokenization, not the content available to read or download.
-  const lightweight =
-    lines.length > 1000 ||
-    text.length > 100_000 ||
-    lines.some((line) => line.length > 2000);
-  const coloured = lightweight ? null : highlightLines(text, view.language);
   const rows = lines
     .map((line, index) => {
-      const body = coloured?.[index] ?? escapeHtml(line);
       const number = String(index + 1);
-      return `<span class="file-source-line" data-line-number="${number}"><span aria-hidden="true" class="file-line-number">${number}</span><span class="file-source-line-content">${body}</span></span>`;
+      return `<span class="file-source-line" data-line-number="${number}"><span aria-hidden="true" class="file-line-number">${number}</span><span class="file-source-line-content">${escapeHtml(line)}</span></span>`;
     })
     .join("");
-  return (
-    <div class={`file-source-view${lightweight ? " is-lightweight" : ""}`}>
-      {raw(rows)}
-    </div>
-  );
+  return <div class="file-source-view">{raw(rows)}</div>;
 }
 
 function DiffView({ rows }: { rows: UnifiedRow[] }) {

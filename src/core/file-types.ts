@@ -1,4 +1,4 @@
-// What a path is: the language a viewer highlights it as, whether it is media
+// What a path is: the language the viewer labels it with, whether it is media
 // the browser can play, the MIME type a download carries, and the icon the
 // explorer draws. Extension-only, as pi-web does; content sniffing would need
 // a read before the containment check has run.
@@ -124,7 +124,7 @@ export function extensionOf(path: string): string {
   return dot <= 0 ? "" : name.slice(dot + 1);
 }
 
-/** The grammar a viewer highlights with; "text" when nothing matches. */
+/** The language shown in the file viewer; "text" when nothing matches. */
 export function languageOf(path: string): string {
   const name = baseName(path).toLowerCase();
   if (name.startsWith("dockerfile")) return "dockerfile";

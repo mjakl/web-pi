@@ -1,5 +1,4 @@
-import { requestContext, settledContent, swapTasks } from "./htmx.ts";
-import { codeText, highlightIn } from "./highlight.ts";
+import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpImagePreview } from "./images.ts";
 import { setUpMarkdownLinks } from "./markdown-links.ts";
 import { setUpRegion } from "./lifecycle.ts";
@@ -9,7 +8,7 @@ import { setUpCite } from "./cite.ts";
 
 // Everything the transcript needs from the browser: staying at the tail while
 // a turn streams, keeping the reading position when an older page is
-// prepended, colouring settled code, and the copy buttons.
+// prepended, and the copy buttons.
 
 /** Within this many pixels of the bottom counts as "at the end". */
 const TAIL_TOLERANCE = 8;
@@ -88,9 +87,10 @@ function setUpCopy(): void {
       void copyText(message, source?.textContent ?? "");
       return;
     }
-    const code = target.closest<HTMLElement>("[data-copy-code]");
-    if (!code) return;
-    void copyText(code, codeText(code.closest(".markdown-code-block")));
+    const button = target.closest<HTMLElement>("[data-copy-code]");
+    if (!button) return;
+    const code = button.closest(".markdown-code-block")?.querySelector("code");
+    void copyText(button, code?.textContent ?? "");
   });
 }
 
@@ -349,25 +349,14 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
       } else if (!handoff && follow && appended) {
         view.scrollTop = view.scrollHeight;
       }
-      // A morph of #turn-live moves the messages that finished out of it,
-      // into an element of #turn that is not part of the swap's new content.
-      const turn =
-        target instanceof Element && target.id === "turn-live"
-          ? target.closest("#turn")
-          : null;
-      if (turn) highlightIn(turn);
-      else if (target instanceof Element) highlightIn(target);
-      for (const element of settledContent(event)) highlightIn(element);
       sync();
     },
     { signal },
   );
 
   view.scrollTop = view.scrollHeight;
-  // Images and the highlighter resize the transcript
-  // after this first jump, which would leave the page a screenful short of
-  // the tail with the jump button showing. Follow the growth until the
-  // reader scrolls away from the bottom themselves.
+  // Images can resize the transcript after this jump. Follow the growth
+  // until the reader scrolls away from the tail.
   const content = view.firstElementChild;
   if (content) {
     const resize = new ResizeObserver(() => {
@@ -385,5 +374,4 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   }
   syncHistoryActions(view);
   sync();
-  highlightIn(view);
 }

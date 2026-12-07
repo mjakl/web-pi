@@ -289,6 +289,8 @@
   color-scheme: light;
   --menu-shadow: 0 6px 20px rgb(0 0 0 / 14%);
   --bg: #faf9f6;
+  --code-theme-fg: #393a34;
+  --code-theme-bg: #f2f0ea;
   --bg-panel: #f3f1ec;
   --bg-hover: #eae7e0;
   --bg-selected: #e2dfd7;
@@ -327,6 +329,8 @@ html.dark {
   color-scheme: dark;
   --menu-shadow: 0 6px 20px rgb(0 0 0 / 40%);
   --bg: #262522;
+  --code-theme-fg: #e0ddd5;
+  --code-theme-bg: #1f1e1c;
   --bg-panel: #2e2d29;
   --bg-hover: #373530;
   --bg-selected: #403e38;

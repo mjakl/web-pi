@@ -96,9 +96,9 @@ spaces and line ranges.
 
 ### Discuss a plan in more than plain text
 
-Read formatted tables, task lists and highlighted code alongside the answer, and
-copy code blocks directly. Markdown links to local files open in the file panel.
-Choose light, dark, or system appearance in Settings.
+Read formatted tables and task lists alongside the answer, and copy code
+directly from a fenced block. Markdown links to local files open in the file
+panel. Choose light, dark, or system appearance in Settings.
 
 ![A release plan and shell commands in light mode](docs/images/conversation-light.png)
 

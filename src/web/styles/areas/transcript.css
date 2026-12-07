@@ -1927,20 +1927,7 @@ button.tool-output-link {
   user-select: none;
 }
 
-/* ── Code blocks ────────────────────────────────────────────────────────
-   react-syntax-highlighter writes the gutter's metrics inline; only its
-   colour is in pi-web's stylesheet. */
-.markdown-code-body span.linenumber {
-  display: inline-block;
-  color: var(--text-dim);
-  font-style: normal;
-  /* react-syntax-highlighter sizes the gutter from the widest line number
-     ("<digits>.25em"); client/highlight.ts sets the property per block. */
-  min-width: var(--linenumber-width, 1.25em);
-  padding-right: 1em;
-  text-align: right;
-  user-select: none;
-}
+/* ── Code blocks ──────────────────────────────────────────────────────── */
 
 .markdown-code-body {
   padding: 11px 13px;
@@ -1948,6 +1935,7 @@ button.tool-output-link {
   line-height: 1.62;
   overflow-x: auto;
   background: var(--code-theme-bg);
+  color: var(--code-theme-fg);
 }
 .markdown-oversized-summary {
   display: block;

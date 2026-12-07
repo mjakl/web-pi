@@ -143,9 +143,7 @@ function hasImage(tokens: Token[]): boolean {
 /** pi-web's CodeBlock: a language header, copy button and tinted body. */
 function codeBlock(code: string, language: string): string {
   const label = language === "" ? "text" : language;
-  const body =
-    `<pre class="markdown-code-body">` +
-    `<code class="language-${attribute(label)}">${escapeHtml(code)}</code></pre>`;
+  const body = `<pre class="markdown-code-body"><code>${escapeHtml(code)}</code></pre>`;
   const copy = `<button type="button" class="markdown-code-action" data-copy-code>Copy</button>`;
   const header =
     `<div class="markdown-code-header"><span class="markdown-code-lang">${escapeHtml(label)}</span>` +

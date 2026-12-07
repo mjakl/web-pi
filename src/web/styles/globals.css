@@ -1,25 +1,234 @@
-/* Noto Sans Mono is self-hosted in its latin and cyrillic subsets, so no
-   font is fetched from Google. */
+/* Variable WOFF2 subsets from Fontsource. The browser requests only the
+   scripts and styles used on the page. License: static/fonts/LICENSE. */
 @font-face {
-  font-family: "Noto Sans Mono";
+  font-family: "Source Sans 3";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("/static/fonts/noto-sans-mono-latin-wght-normal.woff2")
-    format("woff2-variations");
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-cyrillic-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-cyrillic-wght-normal.woff2")
+    format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-greek-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range: U+1F00-1FFF;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-greek-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-latin-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-latin-wght-normal.woff2")
+    format("woff2");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
     U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
     U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Noto Sans Mono";
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-cyrillic-ext-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-cyrillic-wght-italic.woff2")
+    format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-greek-ext-wght-italic.woff2")
+    format("woff2");
+  unicode-range: U+1F00-1FFF;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-greek-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-latin-ext-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 200 900;
+  src: url("/static/fonts/source-sans-3-latin-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("/static/fonts/noto-sans-mono-cyrillic-wght-normal.woff2")
-    format("woff2-variations");
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-cyrillic-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-cyrillic-wght-normal.woff2")
+    format("woff2");
   unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-greek-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-latin-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-latin-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-cyrillic-ext-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-cyrillic-wght-italic.woff2")
+    format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-greek-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-latin-ext-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/static/fonts/jetbrains-mono-latin-wght-italic.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
 }
 
 /* Viewport scale: compact <=480px, mobile <=640px, intermediate 641–959px,
@@ -68,58 +277,84 @@
   --layer-panel: 250;
   --layer-popover: 1000;
 
+  --font-sans:
+    "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    sans-serif;
   --font-mono:
-    "Noto Sans Mono", "JetBrains Mono", "Fira Code", "Consolas", ui-monospace,
-    "PingFang SC", "Microsoft YaHei", monospace;
+    "JetBrains Mono", ui-monospace, "PingFang SC", "Microsoft YaHei", monospace;
   --footer-row-height: 35px;
   /* Native controls and scrollbars follow the theme. */
   color-scheme: light;
   --menu-shadow: 0 6px 20px rgb(0 0 0 / 14%);
-  --bg: #fff;
-  --bg-panel: #f5f5f5;
-  --bg-hover: #eee;
-  --bg-selected: #e8e8e8;
-  --border: #e0e0e0;
-  --text: #1a1a1a;
-  --text-muted: #444952;
-  --text-dim: #5f6672;
-  --accent: #225bd8;
-  --user-band-bg: #edf3fc;
-  --user-band-border: #c6d7ee;
-  --bg-subtle: rgb(0 0 0 / 3%);
+  --bg: #faf9f6;
+  --bg-panel: #f3f1ec;
+  --bg-hover: #eae7e0;
+  --bg-selected: #e2dfd7;
+  --border: #e4e1d9;
+  --text: #22211e;
+  --text-muted: #52504a;
+  --text-dim: #65625a;
+  --accent: #2558a8;
+  --on-accent: #fff;
+  --user-band-bg: #eef2f7;
+  --user-band-border: #d2dceb;
+  --bg-subtle: rgb(28 25 23 / 3.2%);
+  --markdown-heading: #264978;
+  --markdown-marker: #446a9c;
+  --markdown-nested-marker: #7d98bc;
+  --markdown-heading-border: color-mix(
+    in srgb,
+    var(--markdown-marker) 24%,
+    var(--border)
+  );
+  --markdown-quote-border: #6c8bb3;
+  --markdown-code-text: #1b5e54;
+  --markdown-code-tint: rgb(27 94 84 / 7%);
+  --markdown-strong: #151412;
   /* Status colours. Values are chosen against --bg-selected, the lowest
      contrast surface any of them lands on, so every one clears WCAG AA. */
   --danger: #b91c1c;
   --success: #13703a;
-  --warning: #8a5a06;
+  --warning: #885805;
   --info: #0b6c85;
   --compaction-text: #a33e50;
   --compaction-border: #e4b6bf;
-  --on-accent: #fff;
 }
 
 html.dark {
   color-scheme: dark;
   --menu-shadow: 0 6px 20px rgb(0 0 0 / 40%);
-  --bg: #1a1a1a;
-  --bg-panel: #242424;
-  --bg-hover: #2e2e2e;
-  --bg-selected: #383838;
-  --border: #3a3a3a;
-  --text: #e8e8e8;
-  --text-muted: #c0c4cc;
-  --text-dim: #9ca3af;
-  --accent: #60a5fa;
-  --user-band-bg: #202c3d;
-  --user-band-border: #334b69;
-  --bg-subtle: rgb(255 255 255 / 4%);
+  --bg: #262522;
+  --bg-panel: #2e2d29;
+  --bg-hover: #373530;
+  --bg-selected: #403e38;
+  --border: #3f3d37;
+  --text: #eae7e0;
+  --text-muted: #beb9ae;
+  --text-dim: #aea99d;
+  --accent: #8bb5f2;
+  --on-accent: #181715;
+  --user-band-bg: #2a3340;
+  --user-band-border: #3f4f64;
+  --bg-subtle: rgb(255 248 235 / 4.2%);
+  --markdown-heading: #a0c1ee;
+  --markdown-marker: #84aee6;
+  --markdown-nested-marker: #5c789e;
+  --markdown-heading-border: color-mix(
+    in srgb,
+    var(--markdown-marker) 28%,
+    var(--border)
+  );
+  --markdown-quote-border: #6584ad;
+  --markdown-code-text: #8ecbb9;
+  --markdown-code-tint: rgb(142 203 185 / 10%);
+  --markdown-strong: #f6f4ee;
   --danger: #fb8a8a;
   --success: #4ade80;
   --warning: #e5b163;
   --info: #22d3ee;
   --compaction-text: #eea0ac;
   --compaction-border: #70404c;
-  --on-accent: #1a1a1a;
 }
 
 /* WebKit reports dvh/innerHeight without the status-bar strip for installed
@@ -148,8 +383,7 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
 }
 

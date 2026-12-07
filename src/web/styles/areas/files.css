@@ -259,7 +259,7 @@
 .file-source-view {
   width: max-content;
   min-height: 100%;
-  background: var(--bg);
+  background: var(--code-theme-bg);
   color: var(--code-theme-fg);
 }
 .file-source-line {
@@ -659,30 +659,6 @@
 }
 .markdown-file-preview h3 {
   font-size: 1.15em;
-}
-.markdown-file-preview p {
-  margin: 0 0 var(--space-6);
-}
-.markdown-file-preview pre {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: var(--space-6) var(--space-8);
-  overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-md);
-  margin: var(--space-6) 0;
-}
-.markdown-file-preview code {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--bg-panel);
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-}
-.markdown-file-preview pre code {
-  background: none;
-  padding: 0;
 }
 /* The viewer fills the panel body below the tab bar. */
 .file-view {

@@ -1,6 +1,6 @@
 import type { WebSettings } from "@core/web-settings";
 import type { StaticAssets } from "@web/assets";
-import { ICONS } from "@web/pwa";
+import { ICONS, THEME_COLOUR } from "@web/pwa";
 import { raw } from "hono/html";
 import type { PropsWithChildren } from "hono/jsx";
 
@@ -51,12 +51,12 @@ export function HtmlLayout({
         <meta
           name="theme-color"
           media="(prefers-color-scheme: light)"
-          content="#ffffff"
+          content="#faf9f6"
         />
         <meta
           name="theme-color"
           media="(prefers-color-scheme: dark)"
-          content="#1a1a1a"
+          content={THEME_COLOUR}
         />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />

@@ -369,13 +369,23 @@ it("serves the built assets and the manifest", async () => {
   const css = await fetch(`${origin}/static/app.css`);
   expect(css.status).toBe(200);
   const stylesheet = await css.text();
-  // pi-web's tokens and the self-hosted font the mono stack names.
   expect(stylesheet).toContain("--bg-panel");
-  expect(stylesheet).toContain("noto-sans-mono-latin-wght-normal.woff2");
-  const font = await fetch(
-    `${origin}/static/fonts/noto-sans-mono-latin-wght-normal.woff2`,
-  );
-  expect(font.status).toBe(200);
+  const fonts = stylesheet.match(/\/static\/fonts\/[\w-]+\.woff2/g) ?? [];
+  for (const family of ["source-sans-3", "jetbrains-mono"]) {
+    for (const style of ["normal", "italic"]) {
+      expect(fonts).toContain(
+        `/static/fonts/${family}-latin-wght-${style}.woff2`,
+      );
+    }
+  }
+  for (const path of fonts) {
+    const font = await fetch(`${origin}${path}`);
+    expect(font.status, path).toBe(200);
+    expect(
+      Buffer.from(await font.arrayBuffer()).toString("ascii", 0, 4),
+      path,
+    ).toBe("wOF2");
+  }
   const icon = await fetch(`${origin}/static/icons/catppuccin/latte/rust.svg`);
   expect(icon.status).toBe(200);
   const manifest = await fetch(`${origin}/manifest.webmanifest`);

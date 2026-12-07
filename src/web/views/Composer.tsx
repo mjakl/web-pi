@@ -24,8 +24,8 @@ import {
   WarningTriangleIcon,
 } from "./icons.tsx";
 
-// pi-web's ChatInput (components/ChatInput.tsx): one 820px
-// column holding the banners, the queue panel, the 24px-radius surface and its
+// pi-web's ChatInput (components/ChatInput.tsx): one column
+// holding the banners, the queue panel, the 24px-radius surface and its
 // toolbar. The server renders the composer and every menu it opens; the client
 // bundle owns only the keyboard, the local file index, and attachment previews,
 // which cannot come from a round trip.
@@ -631,7 +631,7 @@ export function Composer({
           <input type="hidden" name="cwd" value={cwd} />
         ) : null}
         {/* pi-web's banners and queue panel live here, above the surface and
-            inside the 820px column; the session stream re-renders them. */}
+            inside the composer column; the session stream re-renders them. */}
         <div id="status">
           {status}
           {start ? <ModelScopeWarning warnings={start.modelWarnings} /> : null}

@@ -651,6 +651,10 @@
   }
 }
 
+/* In a wide file panel, limit prose but leave tables and code the full width. */
+.markdown-file-preview > :is(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6) {
+  max-width: 76ch;
+}
 .markdown-file-preview h1 {
   font-size: 1.8em;
 }

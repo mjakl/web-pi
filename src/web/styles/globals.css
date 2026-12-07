@@ -236,6 +236,8 @@
    be used in media conditions. Client mobile behavior also uses 640px.
    Pointer, reduced-motion, standalone and container queries are independent. */
 :root {
+  --chat-column-width: 740px;
+
   /* Spacing for gaps and insets, not control sizes or measured geometry.
      Optical offsets and document-relative spacing stay with their owners. */
   --space-1: 2px;

@@ -33,7 +33,7 @@ export async function htmxBrowser(
   options: {
     clientAfterHtmx?: boolean;
     clock?: boolean;
-    /** Reconnect a dropped stream at once, not after htmx's 350–650 ms. */
+    /** Reconnect immediately in tests of reconciliation rather than timing. */
     instantReconnect?: boolean;
     afterMarkup?: (window: Window) => void;
   } = {},

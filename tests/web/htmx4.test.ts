@@ -6,7 +6,7 @@ import { Composer } from "@web/views/Composer";
 import { html } from "@web/routes/shared";
 import type { HTMLButtonElement, HTMLInputElement } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { nextEvent, required } from "#/web/helpers";
+import { flushPromises, nextEvent, required } from "#/web/helpers";
 import { controlledStream, htmxBrowser, page } from "#/web/htmx4-browser";
 
 afterEach(() => {
@@ -467,7 +467,7 @@ describe("shipped HTMX 4 with the real browser client", () => {
     // Reprocessing while the initial connection is pending must not queue a
     // second connection when the extension installs its trigger again.
     window.eval("htmx.process(document.body)");
-    await advanceTime(500);
+    await advanceTime(130);
     expect(connections).toBe(2);
     stream.send(
       '<hx-partial hx-target="#messages" hx-swap="beforeend"><p>Future update</p></hx-partial>',
@@ -614,10 +614,15 @@ describe("shipped HTMX 4 with the real browser client", () => {
         connections += 1;
         return new Response("Unavailable", { status: 503 });
       },
-      { clock: true },
+      {
+        clock: true,
+        afterMarkup: (window) => {
+          window.eval("Math.random = () => 0.75");
+        },
+      },
     );
     expect(connections).toBe(1);
-    for (const delay of [500, 1000, 2000, 4000, 8000]) {
+    for (const delay of [115, 1150, 2300, 4600, 9200]) {
       const previous = connections;
       await advanceTime(delay - 1);
       expect(connections).toBe(previous);
@@ -629,8 +634,101 @@ describe("shipped HTMX 4 with the real browser client", () => {
     );
     expect(connections).toBe(6);
     window.eval("htmx.process(document.body)");
+    window.dispatchEvent(new window.Event("online"));
     await advanceTime(600);
     expect(connections).toBe(6);
+  });
+
+  it.each([
+    ["startup", "online"],
+    ["startup", "visibilitychange"],
+    ["reconnect", "online"],
+    ["reconnect", "visibilitychange"],
+  ])("wakes %s backoff once on %s", async (phase, wake) => {
+    const first = controlledStream();
+    const inflight = Promise.withResolvers<Response>();
+    let connections = 0;
+    const { document, window, advanceTime } = await htmxBrowser(
+      page(
+        '<div hx-sse:connect="/events" hx-trigger="web-pi:sse-start" hx-sse:close="web-pi:saved" hx-swap="none"></div>',
+      ),
+      (request) => {
+        if (new URL(request.url).pathname !== "/events")
+          return new Response(null, { status: 204 });
+        if (++connections > 1) return inflight.promise;
+        return phase === "startup"
+          ? new Response(null, { status: 503 })
+          : first.response;
+      },
+      { clock: true },
+    );
+    if (phase === "reconnect") first.end();
+    await flushPromises();
+    const online = () => window.dispatchEvent(new window.Event("online"));
+    const foreground = () =>
+      document.dispatchEvent(new window.Event("visibilitychange"));
+    if (wake === "online") online();
+    else foreground();
+    await flushPromises();
+    expect(connections).toBe(2);
+    online();
+    foreground();
+    window.dispatchEvent(new window.Event("focus"));
+    await advanceTime(1000);
+    expect(connections).toBe(2);
+    const second = controlledStream();
+    const closed = nextEvent(document, "htmx:sse:close");
+    inflight.resolve(second.response);
+    second.send("{}", "web-pi:saved");
+    await closed;
+    online();
+    foreground();
+    await advanceTime(2000);
+    expect(connections).toBe(2);
+  });
+
+  it("resumes a paused owner quickly, then backs off on consecutive failures", async () => {
+    const first = controlledStream();
+    let connections = 0;
+    const { document, window, advanceTime } = await htmxBrowser(
+      page(
+        `<div hx-sse:connect="/events" hx-trigger="web-pi:sse-start" hx-config='{"sse":{"pauseOnBackground":true}}' hx-swap="none"></div>`,
+      ),
+      (request) => {
+        if (new URL(request.url).pathname !== "/events")
+          return new Response(null, { status: 204 });
+        return ++connections === 1
+          ? first.response
+          : new Response(null, { status: 503 });
+      },
+      {
+        clock: true,
+        afterMarkup: (window) => {
+          window.eval("Math.random = () => 0.75");
+        },
+      },
+    );
+    const visibility = (hidden: boolean) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: hidden,
+      });
+      document.dispatchEvent(new window.Event("visibilitychange"));
+    };
+    visibility(true);
+    await advanceTime(1000);
+    expect(first.cancelled).toBe(true);
+    expect(connections).toBe(1);
+    visibility(false);
+    await flushPromises();
+    // +15% jitter at this random value, including after two failed fetches.
+    for (const delay of [115, 230, 460]) {
+      const previous = connections;
+      await advanceTime(delay - 1);
+      expect(connections).toBe(previous);
+      await advanceTime(1);
+      expect(connections).toBe(previous + 1);
+    }
   });
 
   it("reconnects with Last-Event-ID, stays connected while hidden, and cleans up a removed owner", async () => {
@@ -654,7 +752,6 @@ describe("shipped HTMX 4 with the real browser client", () => {
         expect(path).toBe("/events");
         return ++connections === 1 ? first.response : second.response;
       },
-      // The suite's one test of htmx's real retry timing; others reconnect at once.
       { clock: true },
     );
     await eventually(() => {
@@ -670,13 +767,8 @@ describe("shipped HTMX 4 with the real browser client", () => {
     first.send("payload", "checkpoint", "42");
     first.end();
     await retrying;
-    // 500 ms with up to 30% jitter either way: never before 350 ms, always by 650.
-    await advanceTime(349);
-    expect(connections).toBe(1);
-    await advanceTime(301);
-    await eventually(() => {
-      expect(connections).toBe(2);
-    });
+    await advanceTime(130);
+    expect(connections).toBe(2);
     expect(required(requests[1]).headers.get("Last-Event-ID")).toBe("42");
     Object.defineProperty(document, "hidden", {
       configurable: true,

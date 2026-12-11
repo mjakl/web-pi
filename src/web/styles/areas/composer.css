@@ -302,6 +302,111 @@
   color: var(--text-dim);
   font-size: var(--text-xs);
 }
+.composer-skills-hint {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+.composer-skill-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-1);
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 24px;
+  scrollbar-width: thin;
+}
+.composer-skill-chips:where(.has-overflow-right) {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.composer-skill-chips:where(.has-overflow-left) {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.composer-skill-chips:where(.has-overflow-left.has-overflow-right) {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+.composer-skill-chips:has(:focus-visible) {
+  mask-image: none;
+}
+.composer-skill-chip {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: min(220px, 70%);
+  height: 28px;
+  padding-left: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.composer-skill-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-skill-chip-icon {
+  margin-right: var(--space-1);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+}
+.composer-skill-chip-remove {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.composer-skill-chip-remove:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.composer-skill-chip-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.composer-skill-chip.is-unavailable {
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  color: var(--warning);
+}
+.composer-skill-chip.is-unavailable .composer-skill-chip-remove,
+#skills-trigger.has-unavailable,
+.composer-skill-unavailable .composer-skill-unavailable-note {
+  color: var(--warning);
+}
+.composer-skill-completion.is-selected .composer-command-name {
+  color: var(--text-muted);
+}
+.composer-skill-completion .composer-skill-check {
+  margin-left: auto;
+  flex-shrink: 0;
+}
 .composer-skills-empty {
   padding: var(--space-4);
   color: var(--text-dim);
@@ -528,7 +633,7 @@ button.extension-widget-trigger:focus-visible {
   padding: var(--space-2);
 }
 .composer-command-empty {
-  padding: var(--space-1) var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-2);
   font-size: var(--text-sm);
   color: var(--text-dim);
 }
@@ -883,7 +988,27 @@ button.extension-widget-trigger:focus-visible {
   display: none;
 }
 
+@media (pointer: coarse) {
+  .composer-skill-chip {
+    height: 36px;
+  }
+  .composer-skill-chip:active {
+    background: var(--bg-hover);
+  }
+  .composer-skill-chip-remove::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
+
 @media (max-width: 640px) {
+  .composer-skill-chips {
+    margin-bottom: var(--space-2);
+  }
+  .composer-skill-chip {
+    max-width: 160px;
+  }
   /* Let field-sizing start at one line without shrinking the touch controls. */
   .chat-input {
     padding: var(--space-2) var(--space-8) 0;
@@ -928,6 +1053,9 @@ button.extension-widget-trigger:focus-visible {
 }
 
 @media (max-height: 500px) {
+  .composer-skill-chips {
+    display: none;
+  }
   .chat-input {
     padding-block: var(--space-2);
   }

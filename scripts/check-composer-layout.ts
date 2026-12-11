@@ -29,7 +29,8 @@ try {
     ] as const) {
       browser("close");
       browser("open", "about:blank");
-      browser("set", "viewport", String(width), String(height));
+      if (width === 390) browser("set", "device", "iPhone 12");
+      else browser("set", "viewport", String(width), String(height));
       browser("open", new URL("/sessions/release", url).href);
       browser("wait", "#composer-text");
       browser(
@@ -115,12 +116,50 @@ try {
       evaluate(`(() => {
         if (getComputedStyle(document.querySelector('#composer-controls-trigger')).display !== 'none') throw new Error('Empty session controls visible while idle');
       })()`);
+      browser("click", "#skills-trigger");
+      browser("wait", "#skills-results [data-skill-id]");
+      evaluate(
+        `document.querySelectorAll('#skills-results [data-skill-id]').forEach(option => option.click())`,
+      );
+      browser("press", "Escape");
+      evaluate(`(() => {
+        const chips = document.querySelector('#skill-chips');
+        if (!chips.children.length || chips.hidden) throw new Error('Skills not selected');
+        if (document.documentElement.scrollWidth > innerWidth) throw new Error('Chips overflow the page');
+        if (innerHeight <= 500) {
+          if (chips.getBoundingClientRect().height) throw new Error('Chips consume keyboard space');
+        } else {
+          if (chips.scrollWidth <= chips.clientWidth || chips.clientWidth <= 0) throw new Error('Chip strip does not overflow internally');
+          const tops = new Set([...chips.children].map(c => c.getBoundingClientRect().top));
+          if (tops.size !== 1) throw new Error('Chips wrap');
+          chips.scrollLeft = chips.scrollWidth;
+          if (!chips.scrollLeft) throw new Error('Chip strip cannot scroll');
+          chips.scrollLeft = 0;
+        }
+      })()`);
+      browser(
+        "screenshot",
+        resolve(output, `${theme}-${String(width)}-skills.png`),
+      );
+      if (width === 390) {
+        // Tap the label, not the ×: the pseudo-element must extend its hit area.
+        evaluate(`(() => {
+          const chip = document.querySelector('.composer-skill-chip');
+          const rect = chip.getBoundingClientRect();
+          if (rect.left + rect.width / 2 >= chip.querySelector('button').getBoundingClientRect().left) throw new Error('Test must tap outside the remove button');
+          if (!matchMedia('(pointer: coarse)').matches || chip.offsetHeight !== 36) throw new Error('Expected touch chips');
+        })()`);
+        browser("tap", ".composer-skill-chip:first-child");
+        evaluate(`(() => {
+          if (document.querySelector('#skill-chips').children.length !== document.querySelectorAll('#skills-results [data-skill-id]').length - 1) throw new Error('Touch on chip label did not remove skill');
+        })()`);
+      }
       if (compact) {
-        evaluate(
-          "document.documentElement.style.setProperty('--app-viewport-height', '180px')",
-        );
-        if (Math.abs(measure() - 0.35 * 180) > 1)
-          throw new Error("Keyboard viewport cap ignored");
+        evaluate(`(() => {
+          document.documentElement.style.setProperty('--app-viewport-height', '180px');
+          const capped = document.querySelector('#composer-text').getBoundingClientRect().height;
+          if (Math.abs(capped - 0.35 * 180) > 1) throw new Error('Keyboard viewport cap ignored: ' + capped);
+        })()`);
         if (height <= 500) {
           evaluate(`(() => {
             const surface = document.querySelector('.composer-surface').getBoundingClientRect();

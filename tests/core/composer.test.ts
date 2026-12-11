@@ -15,7 +15,9 @@ import {
   rankCommands,
   skillsConflict,
   slashQuery,
-  slashCompletionQuery,
+  extractSkillQuery,
+  rankSkillCompletions,
+  skillTokenStripEnd,
   type SlashCommand,
 } from "@core/composer";
 import { describe, expect, it } from "vitest";
@@ -28,16 +30,9 @@ describe("slash commands", () => {
     expect(slashQuery("hello /name")).toBeNull();
   });
 
-  it("queries only the leading skill token up to the caret, not request text", () => {
-    const value = "/skill:find-skill explain the issue";
-    expect(slashCompletionQuery(value, "/skill:fi".length)).toBe("skill:fi");
-    expect(slashCompletionQuery(value, "/skill:find-skill".length)).toBe(
-      "skill:find-skill",
-    );
-    expect(slashCompletionQuery(value, value.length)).toBeNull();
-    expect(slashCompletionQuery("ask /skill:fi", 13)).toBeNull();
-    expect(slashCompletionQuery("/name Bob", 3)).toBeNull();
-    expect(slashCompletionQuery("/name", 5)).toBe("name");
+  it("treats a pasted /skill: command like any other slash word", () => {
+    expect(slashQuery("/skill:find")).toBe("skill:find");
+    expect(slashQuery("/skill:find explain")).toBeNull();
   });
 
   it("ranks exact names first, then prefixes, then descriptions", () => {
@@ -316,5 +311,68 @@ describe("useVisualViewport", () => {
     );
     expect(useVisualViewport({ ...covered, scale: 1.4 })).toBe(false);
     expect(useVisualViewport({ ...covered, viewportHeight: 800 })).toBe(false);
+  });
+});
+
+describe("inline skill tokens", () => {
+  it.each([
+    "hello$alpha",
+    "  /name $alpha",
+    " /skill:s $alpha",
+    "\n!!ls $alpha",
+    "!run $alpha",
+    "$done ",
+  ])("ignores %j", (value) => {
+    expect(extractSkillQuery(value, value.length)).toBeNull();
+  });
+  it.each([
+    ["Fix this $lets", 14, "lets", "Fix this ", 9],
+    ["$lets fix this", 5, "lets", "fix this", 0],
+    ["Fix $lets this", 7, "le", "Fix this", 4],
+    ["$lets", 1, "", "", 0],
+    ["$lets\nnext", 5, "lets", "\nnext", 0],
+    ["\n$HOME\t  next", 6, "HOME", "\n  next", 1],
+  ] as const)("extracts and strips %j", (value, caret, query, rest, start) => {
+    const token = extractSkillQuery(value, caret);
+    expect(token).toMatchObject({ query, start });
+    if (!token) throw new Error("Missing token");
+    expect(
+      value.slice(0, start) + value.slice(skillTokenStripEnd(value, token.end)),
+    ).toBe(rest);
+  });
+  it("orders by selection, prefix, manual, then name, without folding case", () => {
+    const skills = [
+      "match",
+      "match-z",
+      "rematch",
+      "match-a",
+      "match-b",
+      "other",
+    ].map((name) => ({
+      name,
+      id: name,
+      description: "MATCH",
+      manual: ["match-z", "rematch"].includes(name),
+    }));
+    const names = (query: string) =>
+      rankSkillCompletions(skills, query, new Set(["match"])).map(
+        (skill) => skill.name,
+      );
+    expect(names("match")).toEqual([
+      "match-z",
+      "match-a",
+      "match-b",
+      "rematch",
+      "match",
+    ]);
+    expect(names("")).toEqual([
+      "match-z",
+      "rematch",
+      "match-a",
+      "match-b",
+      "other",
+      "match",
+    ]);
+    expect(names("MATCH")).toEqual([]);
   });
 });

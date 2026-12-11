@@ -65,18 +65,6 @@ export function slashQuery(value: string): string | null {
   return /\s/.test(rest) ? null : rest.toLowerCase();
 }
 
-/** Only a leading skill token may be completed after request text exists. */
-export function slashCompletionQuery(
-  value: string,
-  caret: number,
-): string | null {
-  if (!value.startsWith("/skill:")) return slashQuery(value);
-  const separator = value.search(/\s/);
-  const end = separator < 0 ? value.length : separator;
-  if (caret < 1 || caret > end) return null;
-  return value.slice(1, caret).toLowerCase();
-}
-
 const SOURCE_ORDER: Record<SlashSource, number> = {
   builtin: 0,
   extension: 1,
@@ -88,6 +76,49 @@ const collator = new Intl.Collator("en", {
   numeric: true,
   sensitivity: "base",
 });
+
+export type SkillQuery = { start: number; end: number; query: string };
+export type SkillCompletion = SkillSelection & {
+  description: string;
+  manual?: boolean;
+};
+
+/** A whitespace-delimited skill token in ordinary prose, including its suffix after the caret. */
+export function extractSkillQuery(
+  value: string,
+  caret: number,
+): SkillQuery | null {
+  if (/^\s*[/!]/.test(value)) return null;
+  const match = /(?:^|\s)\$([^\s]*)$/.exec(value.slice(0, caret));
+  if (match?.[1] === undefined) return null;
+  const query = match[1];
+  const tail = value.slice(caret).search(/\s/);
+  return {
+    start: caret - query.length - 1,
+    end: tail < 0 ? value.length : caret + tail,
+    query,
+  };
+}
+
+export function skillTokenStripEnd(value: string, end: number): number {
+  return value[end] === " " || value[end] === "\t" ? end + 1 : end;
+}
+
+export function rankSkillCompletions(
+  skills: readonly SkillCompletion[],
+  query: string,
+  selectedIds: ReadonlySet<string>,
+): SkillCompletion[] {
+  return skills
+    .filter((skill) => skill.name.includes(query))
+    .sort(
+      (a, b) =>
+        Number(selectedIds.has(a.id)) - Number(selectedIds.has(b.id)) ||
+        Number(b.name.startsWith(query)) - Number(a.name.startsWith(query)) ||
+        Number(Boolean(b.manual)) - Number(Boolean(a.manual)) ||
+        collator.compare(a.name, b.name),
+    );
+}
 
 function matchRank(command: SlashCommand, query: string): number {
   const name = command.name.toLowerCase();

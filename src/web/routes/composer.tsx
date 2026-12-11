@@ -225,7 +225,12 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     const id = c.req.param("id");
     const query = c.req.query("q") ?? "";
     const commands = await deps.workspace.commands(id, query);
-    return c.html(<CommandMenu commands={commands} query={query} />);
+    return c.html(
+      <CommandMenu
+        commands={commands.filter((command) => command.source !== "skill")}
+        query={query}
+      />,
+    );
   });
 
   app.get("/sessions/:id/skills", async (c) => {
@@ -438,7 +443,12 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     return guard(c, async () => {
       const query = c.req.query("q") ?? "";
       const commands = await deps.workspace.folderCommands(cwd, query);
-      return c.html(<CommandMenu commands={commands} query={query} />);
+      return c.html(
+        <CommandMenu
+          commands={commands.filter((command) => command.source !== "skill")}
+          query={query}
+        />,
+      );
     });
   });
 

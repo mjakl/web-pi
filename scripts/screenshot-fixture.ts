@@ -297,6 +297,18 @@ const world = createFakeWorld({
   files: ["README.md", "src/release.ts"],
   commands: [
     ...FAKE_COMMANDS,
+    ...[
+      "dependency-maintenance",
+      "documentation-review",
+      "performance-analysis",
+      "regression-test-design",
+      "deployment-checklist",
+    ].map((name) => ({
+      name: `skill:${name}`,
+      description: "Release readiness checks",
+      source: "skill" as const,
+      skillId: `/fake/skills/${name}/SKILL.md`,
+    })),
     {
       name: "skill:release-planning",
       description: "Plan a safe, incremental release",

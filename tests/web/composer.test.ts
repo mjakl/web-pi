@@ -72,12 +72,48 @@ it("streams the turn and then settles it", async () => {
   expect(received).not.toContain(" t/s");
 });
 
-it("lists built-in and session commands, filtered and badged", async () => {
+it.each(["/sessions/s1", "/workspaces"])(
+  "keeps skills discoverable only through the skills fragment at %s",
+  async (base) => {
+    const { app, world } = testApp();
+    world.files.stat = () =>
+      Promise.resolve({
+        size: 0,
+        mtimeMs: 0,
+        isDirectory: true,
+        isFile: false,
+      });
+    world.files.realpath = (path) => Promise.resolve(path);
+    const get = async (menu: string) =>
+      parseHtml(
+        await (
+          await app.request(`${base}/${menu}?cwd=/repo/one&q=skill:`)
+        ).text(),
+      );
+    const commands = await get("commands");
+    expect(commands.querySelector("[data-command]")).toBeNull();
+    expect(commands.querySelector(".composer-command-empty")?.textContent).toBe(
+      "No matching commands · skills use $",
+    );
+    expect(
+      commands.querySelector(".composer-command-empty .composer-menu-hint")
+        ?.textContent,
+    ).toBe("$");
+    const skill = (await get("skills")).querySelector(
+      '[data-skill-name="testing"]',
+    );
+    expect(skill?.getAttribute("data-skill-description")).toBe(
+      "How this repository tests things",
+    );
+  },
+);
+
+it("lists built-in and session commands without skills", async () => {
   const { app } = testApp();
   const all = await (await app.request("/sessions/s1/commands?q=")).text();
   expect(all).toContain("/compact");
-  expect(all).toContain("/skill:testing");
-  expect(all).toContain("Manual");
+  expect(all).not.toContain("/skill:testing");
+  expect(all).not.toContain("Manual");
   // A stopped session lists extension commands too, as pi-web's does.
   expect(all).toContain("/review");
 
@@ -438,8 +474,6 @@ describe("the composer, as pi-web draws it", () => {
       "/review",
       "Prompts",
       "/changelog",
-      "Skills",
-      "/skill:testing",
     ]);
     expect(menu).toContain('data-index="0"');
   });
@@ -447,7 +481,7 @@ describe("the composer, as pi-web draws it", () => {
   it("counts commands until the slash is filtered, then matches", async () => {
     const { app } = testApp();
     const all = await (await app.request("/sessions/s1/commands?q=")).text();
-    expect(all).toContain("Slash commands · 9 commands");
+    expect(all).toContain("Slash commands · 8 commands");
     const one = await (
       await app.request("/sessions/s1/commands?q=clone")
     ).text();

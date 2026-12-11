@@ -1,4 +1,4 @@
-import { skillsConflict } from "@core/composer";
+import { skillsConflict, type SlashCommand } from "@core/composer";
 import type { SkillSelection } from "@core/ports";
 import { userEntry } from "@adapters/fake/index";
 import { encodeSkillPrompt, recallSkillPrompts } from "@core/skill-prompt";
@@ -25,25 +25,22 @@ import {
 
 const alpha = { id: "/repo/.agents/skills/alpha/SKILL.md", name: "alpha" };
 const beta = { id: "/home/user/.agents/skills/beta/SKILL.md", name: "beta" };
-const menu = render(
-  SkillsMenu({
-    commands: [
-      {
-        source: "skill",
-        name: "skill:alpha",
-        description: "Review code",
-        skillId: alpha.id,
-      },
-      {
-        source: "skill",
-        name: "skill:beta",
-        description: "Explain tests",
-        manual: true,
-        skillId: beta.id,
-      },
-    ],
-  }),
-);
+const catalog: SlashCommand[] = [
+  {
+    source: "skill",
+    name: "skill:alpha",
+    description: "Review code",
+    skillId: alpha.id,
+  },
+  {
+    source: "skill",
+    name: "skill:beta",
+    description: "Explain tests",
+    manual: true,
+    skillId: beta.id,
+  },
+];
+const menu = render(SkillsMenu({ commands: catalog }));
 
 function page({
   sessionId = "s1",
@@ -89,7 +86,9 @@ function selected(): SkillSelection[] {
 }
 function option(id: string): HTMLElement {
   const row = [
-    ...document.querySelectorAll<HTMLElement>("[data-skill-id]"),
+    ...document.querySelectorAll<HTMLElement>(
+      "#skills-results [data-skill-id]",
+    ),
   ].find((entry) => entry.dataset["skillId"] === id);
   if (!row) throw new Error(`Missing skill ${id}`);
   return row;
@@ -274,40 +273,19 @@ describe("skill selection", () => {
     }
   });
 
-  it("completes a skill token before sending, without changing dropdown selections", async () => {
-    mockFetch((url) =>
-      text(
-        url.includes("/commands?")
-          ? render(
-              CommandMenu({
-                commands: [
-                  {
-                    name: "skill:alpha",
-                    source: "skill",
-                    description: "Review code",
-                  },
-                ],
-              }),
-            )
-          : menu,
-      ),
+  it("keeps skill-only slash results empty even if provided to the view", () => {
+    const commands = [
+      { name: "skill:alpha", description: "Alpha", source: "skill" as const },
+    ];
+    mount(render(CommandMenu({ commands })));
+    expect(query(".composer-command-empty").textContent).toBe(
+      "No commands available",
     );
-    const { submits } = page();
-    await setup();
-    await open();
-    click(option(alpha.id));
-    type(area(), "/skill:alpha");
-    await vi.advanceTimersByTimeAsync(80);
-    await flush();
-    expect(byId("slash-menu").hidden).toBe(false);
-    keydown(area(), "Enter");
-    expect(submits).toHaveLength(0);
-    expect(area().value).toBe("/skill:alpha ");
-    expect(selected()).toEqual([alpha]);
-    expect(byId("skills-label").textContent).toBe("Skills (1)");
-    keydown(area(), "Enter");
-    expect(submits).toHaveLength(1);
-    expect(selected()).toEqual([]);
+    expect(query(".composer-menu-header").textContent).toContain("0 commands");
+    expect(document.querySelector("[data-index]")).toBeNull();
+    expect(
+      document.querySelector(".composer-menu-header .composer-menu-hint"),
+    ).toBeNull();
   });
 
   it("restores selections across reload, empty server override, and new-session promotion", async () => {
@@ -342,7 +320,7 @@ describe("skill selection", () => {
     expect(localStorage.getItem("web-pi:draft-skills:s7")).toBeNull();
   });
 
-  it("keeps unavailable prior selections removable after a failed fetch, and honors old plain-text drafts", async () => {
+  it("keeps unverified prior selections removable after a failed fetch, and honors old plain-text drafts", async () => {
     localStorage.setItem("web-pi:draft:s1", "unfinished");
     localStorage.setItem("web-pi:draft-skills:s1", JSON.stringify([alpha]));
     mockFetch(() => text("error", 500));
@@ -350,7 +328,12 @@ describe("skill selection", () => {
     await setup();
     await open();
     expect(area().value).toBe("unfinished");
-    expect(option(alpha.id).textContent).toContain("Unavailable");
+    expect(option(alpha.id).textContent).toContain(
+      "Selected · select to remove",
+    );
+    expect(
+      query(".composer-skill-chip").classList.contains("is-unavailable"),
+    ).toBe(false);
     click(option(alpha.id));
     expect(selected()).toEqual([]);
     expect(byId("skills-results").textContent).toContain(
@@ -430,5 +413,332 @@ describe("skill selection", () => {
     );
     htmxEvent(query(".composer-surface"), "htmx:after:settle");
     expect(selected()).toEqual([beta]);
+  });
+});
+
+describe("skill chips and inline completion", () => {
+  const removed = { id: "old", name: "<old>" };
+  const remove = (name: string) => query(`[aria-label="Remove ${name}"]`);
+  const hint = () => query("#skill-menu .composer-menu-hint").textContent;
+  it("shares a pending catalog with restored chips, the popover and the latest $ query", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const fetch = mockFetch(() => text(menu));
+    fetch.mockImplementation(() => pending.promise);
+    page({ skills: [alpha, removed, beta] });
+    await setup();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(remove("skill <old>")).toBeTruthy();
+    expect(document.querySelector(".is-unavailable")).toBeNull();
+    await open();
+    expect(query(".composer-skills-hint").textContent).toBe(
+      "Type $ in your message to add a skill",
+    );
+    type(area(), "$a");
+    type(area(), "$be");
+    pending.resolve(text(menu));
+    await flush();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(query("#skill-menu .composer-command-name").textContent).toBe(
+      "$betaManual",
+    );
+    expect(query("#skill-menu .composer-command-description").textContent).toBe(
+      "Explain tests",
+    );
+    expect(query("#skill-menu .is-selected .sr-only").textContent).toBe(
+      ", added",
+    );
+    expect(
+      query("#skill-chips .is-unavailable .composer-skill-chip-icon svg"),
+    ).toBeTruthy();
+    expect(byId("skills-trigger").classList.contains("has-unavailable")).toBe(
+      true,
+    );
+    expect(byId("skills-trigger").getAttribute("aria-label")).toContain(
+      "unavailable",
+    );
+    expect(selected()).toEqual([alpha, removed, beta]);
+    expect(
+      [...byId("skill-chips").children].map((chip) =>
+        chip.getAttribute("title"),
+      ),
+    ).toEqual([removed.name, alpha.name, beta.name]);
+    type(area(), "");
+    click(remove("unavailable skill <old>"));
+    expect(document.activeElement).toBe(remove("skill alpha"));
+    expect(selected()).toEqual([alpha, beta]);
+    expect(byId("skills-trigger").getAttribute("aria-label")).toBe(
+      "Skills (2)",
+    );
+    expect(byId("skills-trigger").classList.contains("has-unavailable")).toBe(
+      false,
+    );
+    click(remove("skill beta"));
+    expect(document.activeElement).toBe(remove("skill alpha"));
+    expect(option(beta.id).getAttribute("aria-selected")).toBe("false");
+    click(remove("skill alpha"));
+    expect(document.activeElement).toBe(area());
+    expect(byId("skill-chips").hidden).toBe(true);
+    expect(byId("skill-chips").children).toHaveLength(0);
+    expect(
+      (query(".composer-action-primary") as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it.each([
+    "$HOME",
+    "$PATH",
+    "$USER",
+    "$50",
+    "${VAR}",
+    "$(cmd)",
+    "$$",
+    " /skill:alpha $a",
+    "!ls $a",
+  ])("closes synchronously and releases arrows on %s", async (value) => {
+    mockFetch(() => text(menu));
+    page();
+    await setup();
+    type(area(), "$a");
+    await flush();
+    expect(byId("skill-menu").hidden).toBe(false);
+    type(area(), value);
+    expect(byId("skill-menu").hidden).toBe(true);
+    expect(keydown(area(), "ArrowDown").defaultPrevented).toBe(false);
+  });
+
+  it.each(["$", "$unpicked"])(
+    "sends %j as literal text without a pick",
+    async (value) => {
+      const fetch = mockFetch(() => text(menu));
+      page();
+      await setup();
+      type(area(), value);
+      await flush();
+      keydown(area(), "Enter");
+      const body = fetch.mock.calls.find(
+        ([, init]) => init?.method === "POST",
+      )?.[1]?.body;
+      expect(body).toBeInstanceOf(FormData);
+      if (!(body instanceof FormData)) throw new Error("Missing submission");
+      expect(body.get("text")).toBe(value);
+      expect(body.get("skills")).toBe("[]");
+    },
+  );
+
+  it.each(["Tab", "ArrowDown + Enter"])(
+    "picks a bare $ with %s and never toggles off a repeated pick",
+    async (key) => {
+      mockFetch(() => text(menu));
+      const { submits } = page();
+      await setup();
+      type(area(), "use $");
+      await flush();
+      expect(query("#skill-menu .composer-menu-header").textContent).toContain(
+        "Skills · 2 skills",
+      );
+      expect(hint()).toBe("Tab");
+      const pick = key === "Tab" ? beta : alpha;
+      if (key !== "Tab") {
+        keydown(area(), "ArrowDown");
+        expect(hint()).toBe("Tab / Enter");
+      }
+      keydown(area(), key === "Tab" ? "Tab" : "Enter");
+      expect(area().value).toBe("use ");
+      expect(area().selectionStart).toBe(4);
+      expect(selected()).toEqual([pick]);
+      expect(byId("skill-menu").hidden).toBe(true);
+      type(area(), `$${pick.name}`);
+      expect(query("#skill-menu .composer-menu-header").textContent).toContain(
+        "1 match",
+      );
+      expect(query("#skill-menu .is-selected")).toBeTruthy();
+      keydown(area(), "Enter");
+      expect(selected()).toEqual([pick]);
+      expect(area().value).toBe("");
+      expect(submits).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ["Fix $alpha later", 7, "Fix later", 4],
+    ["$alpha\nnext", 2, "\nnext", 0],
+  ] as const)(
+    "strips the whole token under the caret on a mouse pick in %j",
+    async (value, caret, after, position) => {
+      mockFetch(() => text(menu));
+      page();
+      await setup();
+      area().value = value;
+      area().setSelectionRange(caret, caret);
+      area().dispatchEvent(new Event("input", { bubbles: true }));
+      await flush();
+      query('#skill-menu [data-skill-name="alpha"]').dispatchEvent(
+        new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+      );
+      expect(area().value).toBe(after);
+      expect(area().selectionStart).toBe(position);
+      expect(selected()).toEqual([alpha]);
+    },
+  );
+
+  it("leaves even a matching token literal when the menu is dismissed", async () => {
+    const fetch = mockFetch(() => text(menu));
+    page();
+    await setup();
+    type(area(), "$alpha");
+    await flush();
+    keydown(area(), "Escape");
+    keydown(area(), "Enter");
+    const body = fetch.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    )?.[1]?.body;
+    if (!(body instanceof FormData)) throw new Error("Missing submission");
+    expect(body.get("text")).toBe("$alpha");
+    expect(body.get("skills")).toBe("[]");
+  });
+
+  it.each([false, true])(
+    "keeps the navigated bare-$ pick across a refresh (changed: %s)",
+    async (changed) => {
+      const fetch = mockFetch(() => text(menu));
+      const { submits } = page();
+      await setup();
+      type(area(), "$");
+      await flush();
+      type(area(), "");
+      vi.advanceTimersByTime(10_001);
+      const pending = Promise.withResolvers<Response>();
+      fetch.mockImplementation(() => pending.promise);
+      type(area(), "$");
+      keydown(area(), "ArrowDown");
+      const active = () => query('#skill-menu [data-active="true"]');
+      const before = active();
+      expect(before.dataset["skillId"]).toBe(alpha.id);
+      // Another manual skill moves alpha down one row in the refreshed list.
+      const commands = [...catalog];
+      if (changed)
+        commands.push({
+          source: "skill",
+          name: "skill:gamma",
+          description: "Gamma",
+          skillId: "gamma",
+          manual: true,
+        });
+      pending.resolve(text(render(SkillsMenu({ commands }))));
+      await flush();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(active().dataset["skillId"]).toBe(alpha.id);
+      if (changed) expect(active().dataset["index"]).toBe("2");
+      else expect(active()).toBe(before);
+      expect(hint()).toBe("Tab / Enter");
+      keydown(area(), "Enter");
+      expect(selected()).toEqual([alpha]);
+      expect(submits).toHaveLength(0);
+    },
+  );
+
+  it("sends bare $ literally when a refresh removes the navigated skill", async () => {
+    const fetch = mockFetch(() => text(menu));
+    page();
+    await setup();
+    type(area(), "$");
+    await flush();
+    type(area(), "");
+    vi.advanceTimersByTime(10_001);
+    fetch.mockResolvedValueOnce(
+      text(
+        render(
+          SkillsMenu({
+            commands: catalog.filter((command) => command.skillId !== alpha.id),
+          }),
+        ),
+      ),
+    );
+    type(area(), "$");
+    keydown(area(), "ArrowDown");
+    expect(hint()).toBe("Tab / Enter");
+    await flush();
+    expect(query('#skill-menu [data-active="true"]').dataset["skillId"]).toBe(
+      beta.id,
+    );
+    expect(hint()).toBe("Tab");
+    keydown(area(), "Enter");
+    const body = fetch.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    )?.[1]?.body;
+    if (!(body instanceof FormData)) throw new Error("Missing submission");
+    expect(body.get("text")).toBe("$");
+    expect(body.get("skills")).toBe("[]");
+  });
+
+  it("marks only chip strip edges with more content beyond them", async () => {
+    mockFetch(() => text(menu));
+    page({ skills: [alpha] });
+    const chips = byId("skill-chips");
+    Object.defineProperties(chips, {
+      scrollWidth: { value: 300 },
+      clientWidth: { value: 100 },
+    });
+    await setup();
+    expect(chips.classList.contains("has-overflow-right")).toBe(true);
+    expect(chips.classList.contains("has-overflow-left")).toBe(false);
+    chips.scrollLeft = 100;
+    chips.dispatchEvent(new Event("scroll"));
+    expect(chips.classList.contains("has-overflow-right")).toBe(true);
+    expect(chips.classList.contains("has-overflow-left")).toBe(true);
+    chips.scrollLeft = 199;
+    chips.dispatchEvent(new Event("scroll"));
+    expect(chips.classList.contains("has-overflow-right")).toBe(false);
+    expect(chips.classList.contains("has-overflow-left")).toBe(true);
+  });
+
+  it("keeps the previous catalog immediately usable during a refresh and reconciles missing skills", async () => {
+    const fetch = mockFetch(() => text(menu));
+    page({ skills: [alpha] });
+    await setup();
+    await flush();
+    vi.advanceTimersByTime(10_001);
+    const pending = Promise.withResolvers<Response>();
+    fetch.mockImplementation(() => pending.promise);
+    await open();
+    type(area(), "$alph");
+    expect(query("#skill-menu .composer-command-name").textContent).toBe(
+      "$alpha",
+    );
+    pending.resolve(text(render(SkillsMenu({ commands: [] }))));
+    await flush();
+    expect(byId("skill-menu").hidden).toBe(true);
+    expect(remove("unavailable skill alpha")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a late catalog after the composer unmounts", async () => {
+    const fetch = mockFetch(() => text(menu));
+    const pending = Promise.withResolvers<Response>();
+    fetch.mockImplementation(() => pending.promise);
+    page({ skills: [removed] });
+    await setup();
+    type(area(), "$a");
+    const form = byId("composer");
+    htmxEvent(form, "htmx:before:cleanup");
+    form.remove();
+    pending.resolve(text(menu));
+    await flush();
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(form.querySelector("#skill-menu[hidden]")).not.toBeNull();
+    expect(form.querySelector(".is-unavailable")).toBeNull();
+  });
+
+  it("does not trap send on an empty catalog", async () => {
+    mockFetch(() => text(render(SkillsMenu({ commands: [] }))));
+    const { submits } = page();
+    await setup();
+    type(area(), "$");
+    await flush();
+    expect(byId("skill-menu").textContent).toContain("No skills found");
+    expect(byId("skill-menu").querySelector(".composer-menu-hint")).toBeNull();
+    keydown(area(), "ArrowDown");
+    keydown(area(), "Enter");
+    expect(submits).toHaveLength(1);
   });
 });

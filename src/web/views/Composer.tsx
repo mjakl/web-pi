@@ -502,9 +502,8 @@ export function ModelSelector({
 }
 
 /**
- * pi-web's mobile "more" menu: a phone has no Alt key and no room for the
- * extension status line, so both live here. `.composer-more` is hidden above
- * 640px by areas/composer.css, which is where pi-web's `isMobile` was.
+ * The compact “more” menu: a phone has no Alt key and no room for the
+ * extension status line, so both live here on narrow or short viewports.
  */
 function MoreControls({ sessionId }: { sessionId?: string }) {
   return (

@@ -1,6 +1,6 @@
 import type { WebSettings } from "@core/web-settings";
 import type { StaticAssets } from "@web/assets";
-import { ICONS, THEME_COLOUR } from "@web/pwa";
+import { ICONS, LATIN_FONTS, THEME_COLOUR } from "@web/pwa";
 import { raw } from "hono/html";
 import type { PropsWithChildren } from "hono/jsx";
 
@@ -83,6 +83,15 @@ export function HtmlLayout({
         />
         <link rel="apple-touch-icon" href={ICONS.apple} sizes="180x180" />
         <script>{raw(THEME_SCRIPT)}</script>
+        {LATIN_FONTS.map((href) => (
+          <link
+            rel="preload"
+            as="font"
+            type="font/woff2"
+            href={href}
+            crossorigin="anonymous"
+          />
+        ))}
         <link rel="stylesheet" href={assets.css} />
         {/* Core must see readyState=loading, so initialization waits for the
             deferred SSE extension and module client at DOMContentLoaded. */}

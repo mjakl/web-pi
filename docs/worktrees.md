@@ -21,8 +21,9 @@ chosen folder, or the configured server default before any choice. Choosing a
 folder opens its independent draft. The first message creates the session in
 that folder; existing sessions cannot change cwd. Opening an old session changes
 its header, explorer and file context, but never the new-session preference.
-Every sidebar row shows its folder basename with a full-path tooltip, and its
-Git branch, when it has one, as a badge.
+Sidebar rows lead with the session title. The folder basename (with a full-path
+tooltip) and branch appear on the first row and whenever the location changes
+between siblings; repeated locations remain in the accessible link text.
 
 Validation grants file access to the selected folder for the running server
 process. It does not rewrite an existing session's cwd. The grant is forgotten
@@ -49,11 +50,11 @@ folder resets remembered mappings without editing Pi transcripts.
 
 ## Sessions whose folders are missing
 
-You can still read history, export it, inspect statistics, or stop an existing
-runtime. web-pi shows a read-only notice and blocks folder-dependent actions:
-activation, prompts, fork, clone, compaction, rewind, branch navigation, and
-model changes. Tools and system-prompt inspection cannot resume a dormant
-runtime when its folder is missing.
+You can still read history, inspect statistics, or stop an existing runtime.
+web-pi shows a read-only notice and blocks folder-dependent actions: activation,
+prompts, fork, clone, compaction, rewind, branch navigation, and model changes.
+Tools and system-prompt inspection cannot resume a dormant runtime when its
+folder is missing.
 
 The backend checks availability again before these actions. web-pi neither
 recreates the folder nor substitutes another one. Restore the folder and reload

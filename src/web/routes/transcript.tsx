@@ -1,19 +1,18 @@
 // Transcript pages and fragments: paging, entry sub-resources, stars,
-// branching, and the export. The transcript area owns this module.
+// and branching. The transcript area owns this module.
 
 import { recoverSkillPrompt } from "@core/skill-prompt";
-import { InspectionOnlySession } from "@core/workspace";
 import { Markdown, StarButton, ToolBody } from "@web/views/Items";
 import { SessionList, SessionRow } from "@web/views/Sidebar";
 import { Partial } from "@web/views/Partial";
 import { Rail } from "@web/views/Rail";
+import { SessionHeaderTitle } from "@web/views/Status";
 import { SavedMessages } from "@web/views/Transcript";
 import {
   type RouteContext,
   type WebApp,
   currentSessionId,
   starredOnly,
-  errorText,
   field,
   requireWritable,
 } from "./shared.ts";
@@ -21,31 +20,12 @@ import {
 export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
   const { deps, page, guard } = ctx;
 
-  requireWritable(app, ctx, ["export", "star", "fork", "navigate", "rewind"]);
+  requireWritable(app, ctx, ["star", "fork", "navigate", "rewind"]);
 
   app.get("/sessions/:id/last-assistant-text", async (c) => {
     const id = c.req.param("id");
     c.header("Cache-Control", "no-store");
     return c.text((await deps.workspace.lastAssistantText(id)) ?? "");
-  });
-
-  app.get("/sessions/:id/export", async (c) => {
-    const id = c.req.param("id");
-    try {
-      const exported = await deps.workspace.exportHtml(id);
-      return c.body(exported.html, 200, {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Disposition": `inline; filename="${exported.filename}"`,
-        "Cache-Control": "no-cache",
-        "Content-Security-Policy": "frame-ancestors 'none'",
-        "X-Content-Type-Options": "nosniff",
-        "X-Frame-Options": "DENY",
-      });
-    } catch (error) {
-      if (error instanceof InspectionOnlySession)
-        return c.text(error.message, 403);
-      return c.text(errorText(error), 500);
-    }
   });
 
   /** Observe only the opened saved file; never attach a runtime or enrich models. */
@@ -82,6 +62,7 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     }
     return c.html(
       <>
+        <SessionHeaderTitle session={update.view} oob />
         <Partial target="#messages" swap="innerMorph">
           <SavedMessages view={update.view} />
         </Partial>

@@ -122,10 +122,10 @@ function usageLine(item: AssistantItem): string {
   if (!usage) return "";
   const number = (value: number) => value.toLocaleString("en");
   return [
-    usage.input > 0 ? `${number(usage.input)} in` : "",
-    usage.output > 0 ? `${number(usage.output)} out` : "",
-    usage.cacheRead > 0 ? `${number(usage.cacheRead)} cache R` : "",
-    usage.cacheWrite > 0 ? `${number(usage.cacheWrite)} cache W` : "",
+    usage.input > 0 ? `${number(usage.input)} input` : "",
+    usage.output > 0 ? `${number(usage.output)} output` : "",
+    usage.cacheRead > 0 ? `${number(usage.cacheRead)} cache read` : "",
+    usage.cacheWrite > 0 ? `${number(usage.cacheWrite)} cache write` : "",
   ]
     .filter(Boolean)
     .join(" · ");

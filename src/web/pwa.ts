@@ -5,6 +5,11 @@ import type { StaticAssets } from "@web/assets";
 // The worker is generated rather than shipped as a file because its precache
 // list has to name this build's hashed asset URLs.
 
+export const LATIN_FONTS = [
+  "/static/fonts/source-sans-3-latin-wght-normal.woff2",
+  "/static/fonts/jetbrains-mono-latin-wght-normal.woff2",
+] as const;
+
 export const THEME_COLOUR = "#262522";
 
 export const ICONS = {
@@ -51,6 +56,7 @@ export function precacheUrls(assets: StaticAssets): string[] {
     ICONS.small,
     ICONS.large,
     ICONS.apple,
+    ...LATIN_FONTS,
     assets.css,
     assets.js,
   ];

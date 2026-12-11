@@ -37,13 +37,22 @@ export function setUpUnsavedChanges(): void {
     const url = new URL(ctx.request.action, location.href);
     if (
       ctx.request.method.toUpperCase() !== "GET" ||
-      !["/settings/plugins", "/settings/skills/detail"].includes(
+      !["/settings", "/settings/plugins", "/settings/skills/detail"].includes(
         url.pathname,
       ) ||
       !hasUnsavedSettings()
     )
       return;
-    if (!window.confirm("Discard unsaved Settings edits?"))
-      event.preventDefault();
+    if (window.confirm("Discard unsaved Settings edits?")) return;
+    event.preventDefault();
+    // Back/Forward has already changed the address. Keep the retained form
+    // and its URL together if the history restore is declined.
+    if (ctx.request.headers["HX-History-Restore-Request"] === "true") {
+      const current =
+        document.querySelector<HTMLElement>(".settings-page")?.dataset[
+          "settingsUrl"
+        ];
+      if (current) history.pushState({ htmx: true }, "", current);
+    }
   });
 }

@@ -2,6 +2,7 @@
 // settings, and extension dialogs.
 
 import { type ScriptedStep, userEntry } from "@adapters/fake/index";
+import { precacheUrls } from "@web/pwa";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { until } from "#/adapters/pi-harness";
@@ -38,6 +39,23 @@ it("applies the rendered theme script before the stylesheet loads", async () => 
   } finally {
     await window.happyDOM.close();
   }
+});
+
+it("preloads the Latin fonts that the service worker caches", async () => {
+  const { app } = testApp();
+  const page = parseHtml(await (await app.request("/settings")).text());
+  const fonts = [
+    ...page.querySelectorAll(
+      'link[rel="preload"][as="font"][type="font/woff2"][crossorigin="anonymous"]',
+    ),
+  ].map((link) => link.getAttribute("href"));
+  expect(fonts).toEqual([
+    "/static/fonts/source-sans-3-latin-wght-normal.woff2",
+    "/static/fonts/jetbrains-mono-latin-wght-normal.woff2",
+  ]);
+  expect(
+    precacheUrls({ css: "/static/app.css", js: "/static/client.js" }),
+  ).toEqual(expect.arrayContaining(fonts));
 });
 
 it("reads the session out in the top bar, as pi-web does", async () => {
@@ -111,7 +129,7 @@ it("keeps new-session preference separate from direct session and settings conte
     })
   ).text();
   expect(settings).toContain('class="settings-back" href="/sessions/s1"');
-  expect(settings).toContain('value="/repo/one"');
+  expect(settings).toContain('data-cwd="/repo/one"');
   const blank = await (await app.request("/new", { headers })).text();
   expect(blank).toContain('name="cwd" value="/repo/two"');
   expect(blank).toContain('id="project-select"');
@@ -328,16 +346,14 @@ it("remembers a folder's selected skill across requests", async () => {
 });
 
 /**
- * The chrome pi-web keeps on every route: the top bar's three tabs, the file
+ * The chrome pi-web keeps on every route: the top bar's tabs, the file
  * panel and the sidebar's explorer. Settings is a separate page.
  */
 describe("the shell chrome, on every route", () => {
-  it("disables history on a blank session but keeps the file panel available", async () => {
+  it("names the blank session and keeps the file panel available", async () => {
     const { app } = testApp();
     const html = await (await app.request("/new")).text();
-    expect(html).toContain(
-      "Full history is available after the session is saved",
-    );
+    expect(html).toContain('class="shell-session-title">New session</span>');
     expect(html).toContain('id="file-panel-toggle"');
   });
 

@@ -1,5 +1,10 @@
 import { expect, it, vi } from "vitest";
-import type { HTMLInputElement, HTMLButtonElement } from "happy-dom";
+import type {
+  HTMLInputElement,
+  HTMLButtonElement,
+  HTMLAnchorElement,
+  HTMLTextAreaElement,
+} from "happy-dom";
 import { htmxBrowser } from "#/web/htmx4-browser";
 import { FAKE_MODEL } from "@adapters/fake";
 import { parseHtml, required } from "#/web/helpers";
@@ -35,6 +40,7 @@ it("pins session and folder through desktop and mobile navigation despite anothe
   const link = required(
     first.querySelector('a.settings-section-tab[href*="section=models"]'),
   );
+  expect(link.getAttribute("hx-get")).toBe(link.getAttribute("href"));
   const url = new URL(link.getAttribute("href") ?? "", "http://localhost");
   expect(url.searchParams.get("session")).toBe("s1");
   expect(url.searchParams.get("cwd")).toBe("/repo/one");
@@ -51,15 +57,6 @@ it("pins session and folder through desktop and mobile navigation despite anothe
   expect(next.querySelector(".settings-back")?.getAttribute("href")).toBe(
     "/sessions/s1",
   );
-  const form = required(next.querySelector("form.settings-mobile-nav"));
-  expect(form.getAttribute("method")).toBe("get");
-  expect(form.querySelector('[name="session"]')?.getAttribute("value")).toBe(
-    "s1",
-  );
-  expect(form.querySelector('[name="cwd"]')?.getAttribute("value")).toBe(
-    "/repo/one",
-  );
-  expect(form.querySelector("[hx-get]")).toBeNull();
 });
 
 it("keeps an explicit empty session and rejects a deleted or invalid origin", async () => {
@@ -89,6 +86,62 @@ it("keeps an explicit empty session and rejects a deleted or invalid origin", as
         })
       ).status,
     ).toBe(404);
+});
+
+it("guards tab changes, pushes the section URL and mounts General controls after a swap", async () => {
+  const { app } = testApp({
+    models: [FAKE_MODEL, { ...FAKE_MODEL, id: "other" }],
+  });
+  const b = await htmxBrowser(
+    await (await app.request("/settings?session=s1&section=models")).text(),
+    (request) => app.request(request),
+  );
+  const defaults = required(
+    b.document.querySelector<HTMLButtonElement>('[name="defaults"]'),
+  );
+  expect(defaults.disabled).toBe(true);
+  const checkbox = required(
+    b.document.querySelector<HTMLInputElement>('input[name="model"]'),
+  );
+  checkbox.click();
+  expect(defaults.disabled).toBe(false);
+  const general = required(
+    b.document.querySelector<HTMLAnchorElement>(
+      '.settings-section-tab[href*="section=general"]',
+    ),
+  );
+  const confirm = vi.fn(() => false);
+  Object.assign(b.window, { confirm });
+  general.click();
+  await expect.poll(() => confirm.mock.calls.length).toBe(1);
+  expect(checkbox.isConnected).toBe(true);
+  confirm.mockReturnValue(true);
+  general.click();
+  await expect
+    .poll(() => b.document.querySelector("#push-status")?.textContent)
+    .toMatch(/Unavailable/);
+  expect(b.window.location.search).toContain("section=general");
+  required(
+    b.document.querySelector<HTMLButtonElement>("#sound-toggle"),
+  ).click();
+  await expect
+    .poll(() => b.document.querySelector("#web-settings-status")?.textContent)
+    .toBe("Saved.");
+  const prompt = required(
+    b.document.querySelector<HTMLTextAreaElement>("#system-prompt-addition"),
+  );
+  prompt.value = "Uncommitted prompt";
+  confirm.mockReturnValue(false);
+  b.window.history.back();
+  await expect.poll(() => confirm.mock.calls.length).toBe(3);
+  expect(b.window.location.search).toContain("section=general");
+  expect(prompt.isConnected).toBe(true);
+  confirm.mockReturnValue(true);
+  b.window.history.back();
+  await expect
+    .poll(() => b.document.querySelector(".settings-models"))
+    .not.toBeNull();
+  expect(b.window.location.search).toContain("section=models");
 });
 
 it("keeps dirty model choices on a failed real HTMX save and clears them only on success", async () => {

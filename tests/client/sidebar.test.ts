@@ -76,6 +76,28 @@ function unread(state: Record<string, string>): void {
 }
 
 describe("session card locations", () => {
+  it("regroups adjacent siblings when a single row is replaced", async () => {
+    const nodes = [
+      row("one"),
+      row("two"),
+      row("three"),
+      row("four", { isWorktree: true }),
+    ]
+      .map((body) => `<div class="session-node">${body}</div>`)
+      .join("");
+    mount(
+      `<main></main><aside id="sidebar"><div id="session-list">${nodes}</div></aside>`,
+    );
+    (await load()).setUpSidebar();
+    const repeated = () =>
+      [...document.querySelectorAll(".session-row.is-repeated")].map(
+        (el) => el.id,
+      );
+    expect(repeated()).toEqual(["row-two", "row-three"]);
+    byId("row-two").outerHTML = row("two", { branch: "other" });
+    htmxEvent(byId("row-two"), "htmx:after:settle");
+    expect(repeated()).toEqual([]);
+  });
   it.each([false, true])(
     "shows the branch for a checkout with isWorktree=%s",
     (isWorktree) => {

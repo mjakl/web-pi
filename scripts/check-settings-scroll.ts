@@ -11,7 +11,7 @@ const { browser, evaluate } = agentBrowser("settings-scroll");
 try {
   browser("open", new URL("/settings", url).href);
   browser("wait", "#push-toggle");
-  // Exercise full-page section navigation before measuring its layout.
+  // Exercise in-place section navigation before measuring its layout.
   browser("click", '.settings-section-tab[href*="section=skills"]');
   browser("wait", ".config-split-view");
   browser("click", '.settings-section-tab[href*="section=general"]');
@@ -48,7 +48,7 @@ try {
             throw new Error(selector + ' is clipped or covered after scrolling');
           }
         }
-        if (panel.scrollWidth > panel.clientWidth) throw new Error('Horizontal overflow');
+        if (document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth) throw new Error('Horizontal overflow');
         return true;
       })()`);
       // Browser focus must also reveal controls above the notification section.

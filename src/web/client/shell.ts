@@ -52,6 +52,7 @@ function setSidebarOpen(open: boolean): void {
   element.classList.toggle("sidebar-closed", !open);
   const toggle = document.getElementById("sidebar-toggle");
   toggle?.setAttribute("aria-expanded", String(open));
+  if (toggle) toggle.title = open ? "Hide sidebar" : "Show sidebar";
   const openIcon = toggle?.querySelector<HTMLElement>(
     "[data-sidebar-open-icon]",
   );
@@ -248,6 +249,8 @@ function setUpPluginExamples(): void {
 function mountModelSettings(form: HTMLElement, signal: AbortSignal): void {
   const status = form.querySelector<HTMLElement>("[data-model-status]");
   const refresh = form.querySelector<HTMLButtonElement>("[data-model-refresh]");
+  const defaults = form.querySelector<HTMLButtonElement>('[name="defaults"]');
+  const usingAll = defaults?.disabled;
   const filter = form.querySelector<HTMLInputElement>("#settings-model-filter");
   const groups = [
     ...form.querySelectorAll<HTMLElement>("[data-model-provider]"),
@@ -349,6 +352,7 @@ function mountModelSettings(form: HTMLElement, signal: AbortSignal): void {
       const dirty = [
         ...form.querySelectorAll<HTMLInputElement>('input[name="model"]'),
       ].some((input) => input.checked !== input.defaultChecked);
+      if (defaults && usingAll) defaults.disabled = !dirty;
       if (refresh) refresh.disabled = dirty;
       if (status && selected)
         status.textContent = dirty

@@ -138,7 +138,8 @@ with `id: settled=<cursor>`:
   context gauge morph together as `#stats-trigger`, preserving the button and
   its separate popover; the compact button also follows out of band. The model
   selector is re-sent only when its choices changed, because it may hold an open
-  menu.
+  menu. The mobile header title also follows session frames, saved updates and
+  active-row renames.
 
 Then, each only when it changed, because each may hold what the reader is doing:
 `#shelf` (the extension status line and widgets, `outerHTML`),
@@ -525,11 +526,6 @@ session's fork children at its own parent, but never rewrites a delegated child
 read the selected request's text and images before any rewrite; the composer
 takes the images through the queue-recall slot without recompressing them.
 
-HTML export spawns the bundled Pi CLI under web-pi's own Node binary, because
-the SDK's exporter sits behind the package's export map. It exports a temporary
-snapshot in a private folder, not the source, because the CLI opens a writable
-manager.
-
 ## Files and folders
 
 Every file request goes through `authorize` in `src/core/workspace/deps.ts`,
@@ -576,10 +572,10 @@ folder-to-repository mappings to `<agentDir>/web-pi/worktree-projects.json`,
 atomically and only when one changed; that map keeps a removed worktree's
 sessions grouped.
 
-A session whose folder is missing still reads, exports, shows statistics and
-stops. Everything that would run the agent there is refused by one
-`requireFolder` guard in the workspace, with the sentence the page shows, so a
-new route cannot forget it.
+A session whose folder is missing still reads, shows statistics and stops.
+Everything that would run the agent there is refused by one `requireFolder`
+guard in the workspace, with the sentence the page shows, so a new route cannot
+forget it.
 
 ## Extensions
 
@@ -661,12 +657,10 @@ always the wrong one.
 
 ## Settings
 
-`/settings` re-renders the page the reader was on (the open session, else the
-new-session view) with the settings dialog over it. Its sections are
-server-rendered, the last one is kept in the `web-pi-settings` cookie, and the
-mobile navigation is the same list as a native `<select>`. A section that fails
-to load says so, because falling back to General would show the wrong page under
-the right tab.
+`/settings` renders a standalone page. Its section tabs are ordinary links that
+HTMX upgrades to replace `.settings-page` and push the URL. The last section is
+kept in the `web-pi-settings` cookie. A section that fails to load says so,
+because falling back to General would show the wrong page under the right tab.
 
 Trust is a gate, not a setting. Pi's `hasTrustRequiringProjectResources` decides
 whether a folder needs it; a grant writes Pi's own trust store, is refused while

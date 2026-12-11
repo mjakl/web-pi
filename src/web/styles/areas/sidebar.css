@@ -263,7 +263,7 @@
   grid-column: 1;
 }
 .session-row.is-inspection:not(:has(.session-shortcut:not([hidden])))
-  .session-row-location {
+  .session-row-title {
   padding-right: 0;
 }
 .session-rename-input {
@@ -289,7 +289,7 @@
 }
 .session-row-link > .session-indicator {
   grid-column: 1;
-  grid-row: 1 / 4;
+  grid-row: 1;
   align-self: start;
   margin-top: 2px;
 }
@@ -302,7 +302,8 @@
   gap: var(--space-3);
   min-width: 0;
   font-size: var(--text-sm);
-  font-weight: 400;
+  font-weight: 500;
+  padding-right: 32px;
   line-height: 1.4;
   color: var(--text);
 }
@@ -328,15 +329,22 @@
   gap: var(--space-4);
   min-width: 0;
   overflow: hidden;
-  padding-right: 32px;
+  font-weight: 400;
   font-size: var(--text-xs);
-  color: var(--text);
+  color: var(--text-dim);
 }
-.session-row:has(.session-shortcut:not([hidden])) .session-row-location {
+.session-row:has(.session-shortcut:not([hidden])) .session-row-title {
   padding-right: 80px;
 }
-.session-row-location.is-unavailable {
-  color: var(--text-dim);
+.session-row.is-repeated {
+  min-height: 0;
+}
+/* Keep the folder and branch in the link's accessible name. */
+.session-row.is-repeated .session-row-location {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 .session-row-time {
   white-space: nowrap;
@@ -345,7 +353,6 @@
   text-overflow: ellipsis;
 }
 .session-row-folder {
-  font-weight: 500;
   min-width: 0;
   flex: 0 1 auto;
   overflow: hidden;
@@ -502,7 +509,8 @@
    changes and search toggles. Those hide here rather than with `hidden`,
    which client/files.ts owns on the changes toggle. */
 #explorer-section {
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  max-height: 50%;
 }
 #explorer-section:has(#explorer-toggle[aria-expanded="false"]) {
   flex: 0 0 auto;

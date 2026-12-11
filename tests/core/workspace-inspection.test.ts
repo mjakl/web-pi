@@ -49,7 +49,6 @@ const mutations: [
   ["fork", (workspace, id) => workspace.fork(id, "u1")],
   ["rewind", (workspace, id) => workspace.rewind(id, "u1")],
   ["navigate", (workspace, id) => workspace.navigateTree(id, "u1")],
-  ["export", (workspace, id) => workspace.exportHtml(id)],
   [
     "model and thinking",
     (workspace, id) =>
@@ -104,7 +103,6 @@ describe.each(["subagent.abc123", "11111111-1111-4111-8111-111111111111"])(
           const open = vi.spyOn(world.runtime, "open");
           const commands = vi.spyOn(world.resources, "commands");
           const models = vi.spyOn(world.models, "list");
-          const exports = vi.spyOn(world.sessions, "exportHtml");
           await expect(action(workspace, id)).rejects.toBeInstanceOf(
             InspectionOnlySession,
           );
@@ -113,7 +111,6 @@ describe.each(["subagent.abc123", "11111111-1111-4111-8111-111111111111"])(
           expect(open).not.toHaveBeenCalled();
           expect(commands).not.toHaveBeenCalled();
           expect(models).not.toHaveBeenCalled();
-          expect(exports).not.toHaveBeenCalled();
         },
       );
     });

@@ -1,6 +1,7 @@
 import { BUILTIN_COMMANDS, rankCommands } from "@core/composer";
 import { CommandMenu, Composer, ModelSelector } from "@web/views/Composer";
 import { ComposerActionIcon } from "@web/views/icons";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   area,
@@ -96,6 +97,35 @@ function running(on: boolean): void {
   htmxEvent(byId("status"), "htmx:after:settle");
 }
 
+it.each(["idle", "running", "status"])(
+  "shows compact session controls only when useful: %s",
+  async (state) => {
+    window.innerWidth = 390;
+    page({ running: state === "running" });
+    const footer = document.createElement("footer");
+    footer.className = "chat-composer";
+    byId("composer").before(footer);
+    footer.append(byId("composer"));
+    if (state === "status")
+      footer.insertAdjacentHTML(
+        "beforeend",
+        '<div id="shelf" class="extension-status-shelf has-status"><div class="extension-status-line"><span class="extension-status-text">Checking</span></div></div>',
+      );
+    (await load()).setUpComposer();
+    const style = document.createElement("style");
+    style.textContent = readFileSync(
+      "src/web/styles/areas/composer.css",
+      "utf8",
+    );
+    document.body.append(style);
+    expect(getComputedStyle(byId("composer-controls-trigger")).display).toBe(
+      state === "idle" ? "none" : "flex",
+    );
+    if (state === "status")
+      expect(byId("shelf-mobile").textContent).toBe("Checking");
+  },
+);
+
 describe("sending", () => {
   it("sends a file-only draft through the unrestricted attachment field", async () => {
     const { submits } = page();
@@ -148,8 +178,13 @@ describe("sending", () => {
     expect(body instanceof FormData && body.get("behavior")).toBe("followUp");
   });
 
-  it("needs a modifier on a phone", async () => {
-    window.innerWidth = 500;
+  it.each([
+    [390, 844],
+    [844, 390],
+  ])("needs a modifier on a %dx%d phone", async (width, height) => {
+    vi.spyOn(navigator, "maxTouchPoints", "get").mockReturnValue(5);
+    window.innerWidth = width;
+    window.innerHeight = height;
     const { submits } = page();
     const { setUpComposer } = await load();
     setUpComposer();

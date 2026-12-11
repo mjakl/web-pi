@@ -889,6 +889,9 @@ summary.compaction-header:focus-visible {
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
+.subagent-body:has(+ .subagent-raw) {
+  padding-bottom: 0;
+}
 .subagent-body {
   border-top: 1px solid var(--border);
   padding: var(--space-6);

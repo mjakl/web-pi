@@ -823,7 +823,9 @@ describe("transcript items", () => {
           ?.hasAttribute("disabled"),
       ).toBe(false);
       const message = document.querySelector(".message-row");
-      expect(message?.textContent).toContain("1,200 in · 34 out · 500 cache R");
+      expect(message?.textContent).toContain(
+        "1,200 input · 34 output · 500 cache read",
+      );
       expect(message?.querySelector(".transcript-time")).not.toBeNull();
       expect(message?.querySelector("[data-copy]")).toBeNull();
     },

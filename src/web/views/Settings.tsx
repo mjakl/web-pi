@@ -8,8 +8,6 @@ import { SettingsSectionIcon, ThemeIcon } from "./icons.tsx";
 import { settingsUrl } from "@web/settings-url";
 import { DialogHost } from "./Dialogs.tsx";
 
-// Sections are full pages; actions inside them retain their HTMX targets.
-
 /** pi-web's order: light, dark, then system. */
 const THEME_OPTIONS = [
   { id: "light", label: "Light" },
@@ -40,7 +38,6 @@ export function resolveSection(
   return section && section.needsProject && !hasProject ? "general" : value;
 }
 
-/** Desktop tabs and the mobile GET form share the same explicit context. */
 function SectionNav({
   active,
   cwd,
@@ -55,53 +52,37 @@ function SectionNav({
   const usable = (section: (typeof SETTINGS_SECTIONS)[number]) =>
     !section.needsProject || hasProject;
   return (
-    <>
-      <form class="settings-mobile-nav" action="/settings" method="get">
-        <input type="hidden" name="session" value={session} />
-        <input type="hidden" name="cwd" value={cwd} />
-        <select
-          class="settings-mobile-section-picker"
-          aria-label="Settings section"
-          name="section"
-        >
-          {SETTINGS_SECTIONS.map((section) => (
-            <option
-              value={section.key}
-              selected={section.key === active}
-              disabled={!usable(section)}
-            >
-              {section.label}
-            </option>
-          ))}
-        </select>
-        <ConfigButton type="submit">Go</ConfigButton>
-      </form>
-      <nav class="settings-section-tabs" aria-label="Settings">
-        {SETTINGS_SECTIONS.map((section) =>
-          usable(section) ? (
-            <a
-              href={settingsUrl(session, cwd, section.key)}
-              class="settings-section-tab"
-              title={section.label}
-              aria-current={section.key === active ? "page" : undefined}
-            >
-              <SettingsSectionIcon section={section.key} />
-              <span>{section.label}</span>
-            </a>
-          ) : (
-            <button
-              type="button"
-              class="settings-section-tab"
-              disabled
-              title="Open a project to configure this section"
-            >
-              <SettingsSectionIcon section={section.key} />
-              <span>{section.label}</span>
-            </button>
-          ),
-        )}
-      </nav>
-    </>
+    <nav class="settings-section-tabs" aria-label="Settings">
+      {SETTINGS_SECTIONS.map((section) => {
+        const url = settingsUrl(session, cwd, section.key);
+        return usable(section) ? (
+          <a
+            href={url}
+            hx-get={url}
+            hx-target=".settings-page"
+            hx-swap="outerHTML"
+            hx-push-url="true"
+            hx-sync="closest .settings-page:replace"
+            class="settings-section-tab"
+            title={section.label}
+            aria-current={section.key === active ? "page" : undefined}
+          >
+            <SettingsSectionIcon section={section.key} />
+            <span>{section.label}</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            class="settings-section-tab"
+            disabled
+            title="Open a project to configure this section"
+          >
+            <SettingsSectionIcon section={section.key} />
+            <span>{section.label}</span>
+          </button>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -169,11 +150,11 @@ export function GeneralSettings({ settings }: { settings: WebSettings }) {
           Play a tone when a task finishes.
         </p>
         <div class="settings-general-option">
-          <span>Completion sound</span>
+          <span>Play sound</span>
           <ConfigSwitch
             id="sound-toggle"
             checked={settings.sound}
-            label="Completion sound"
+            label="Play sound"
           />
         </div>
       </section>
@@ -256,6 +237,7 @@ export function SettingsPage({
   return (
     <main
       class="settings-page"
+      hx-history-elt
       data-settings-url={settingsUrl(session, cwd, section)}
       data-session-id={session}
       data-cwd={cwd}

@@ -27,7 +27,10 @@
   Media queries keep literal values because CSS custom properties do not work in
   media conditions. Coarse-pointer alternatives use the same query order;
   pointer, standalone, reduced-motion and container conditions stay independent.
-- One query is a deliberate exception: `(max-width: 400px)` in
+- Short viewports (`max-height: 500px`) use a one-line compact composer, with
+  extension status in Session controls. Coarse-pointer devices at that height
+  also keep 16px inputs to prevent focus zoom.
+- Another deliberate exception is `(max-width: 400px)` in
   `src/web/styles/areas/composer.css`. At phone widths it hides the reasoning
   level beside the model name, which the model menu still shows, and narrows the
   model and Skills buttons, so the model name keeps its room. Moving it to the

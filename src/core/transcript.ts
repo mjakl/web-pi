@@ -34,6 +34,7 @@ export type SubagentCall = {
   agent: string;
   prompt: string;
   model?: string;
+  thinking?: string;
   cwd?: string;
   initialContext?: string;
   session?: string;
@@ -41,11 +42,22 @@ export type SubagentCall = {
 
 export type SubagentStatus = "completed" | "failed" | "cancelled" | "unknown";
 
+/** Only header metadata crosses the live snapshot boundary. */
+export type SubagentLiveRun = {
+  callIndex?: number;
+  agent: string;
+  status: "running" | SubagentStatus;
+  model?: string;
+  thinking?: string;
+  cwd?: string;
+};
+
 export type SubagentRun = {
   status: SubagentStatus;
   output: string;
   error?: string;
   model?: string;
+  thinking?: string;
   cwd?: string;
   captureTruncated: boolean;
   handledWithoutAgent: boolean;
@@ -370,6 +382,7 @@ export function subagentCalls(
       agent: call["agent"],
       prompt: call["prompt"],
       ...optional("model", stringOf(call["model"])),
+      ...optional("thinking", stringOf(call["thinking"])),
       ...optional("cwd", stringOf(call["cwd"])),
       ...optional("initialContext", stringOf(call["initialContext"])),
       ...optional("session", stringOf(call["session"])),
@@ -388,6 +401,69 @@ function finalAssistantText(messages: readonly unknown[]): string {
     if (output) return output;
   }
   return "";
+}
+
+function subagentMetadata(item: Record<string, unknown>) {
+  const session = item["session"];
+  return {
+    ...optional("model", stringOf(item["model"])),
+    ...optional("thinking", stringOf(item["thinking"])),
+    ...optional(
+      "cwd",
+      isRecord(session) ? stringOf(session["cwd"]) : undefined,
+    ),
+  };
+}
+
+function subagentStatus(
+  item: Record<string, unknown>,
+  exitCode: number,
+): SubagentLiveRun["status"] {
+  if (item["stopReason"] === "aborted") return "cancelled";
+  if (item["processError"] === true || exitCode > 0) return "failed";
+  if (exitCode === 0) return "completed";
+  return exitCode === -1 ? "running" : "unknown";
+}
+
+export function toolSubagentLive(
+  partialResult: unknown,
+): SubagentLiveRun[] | undefined {
+  if (!isRecord(partialResult)) return undefined;
+  const details = partialResult["details"];
+  if (!isRecord(details) || details["kind"] !== "pi-subagent") return undefined;
+  const results = details["results"];
+  if (!Array.isArray(results)) return undefined;
+  const runs: SubagentLiveRun[] = [];
+  for (const [position, item] of results.entries()) {
+    if (!isRecord(item) || typeof item["agent"] !== "string") continue;
+    const exitCode = item["exitCode"];
+    if (typeof exitCode !== "number" || !Number.isFinite(exitCode)) continue;
+    // Preserve the original position if malformed siblings were skipped.
+    const index =
+      item["callIndex"] === undefined ? position : item["callIndex"];
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0)
+      continue;
+    runs.push({
+      callIndex: index,
+      agent: item["agent"],
+      status: subagentStatus(item, exitCode),
+      ...subagentMetadata(item),
+    });
+  }
+  return runs.length ? runs : undefined;
+}
+
+export function pairSubagentLive(
+  calls: readonly SubagentCall[],
+  liveRuns: readonly SubagentLiveRun[],
+): (SubagentLiveRun | undefined)[] {
+  const paired = new Array<SubagentLiveRun | undefined>(calls.length);
+  for (const [position, run] of liveRuns.entries()) {
+    const index = run.callIndex ?? position;
+    if (run.agent === calls[index]?.agent && paired[index] === undefined)
+      paired[index] = run;
+  }
+  return paired;
 }
 
 /**
@@ -420,15 +496,8 @@ export function subagentRuns(
     ) {
       return null;
     }
-    const status: SubagentStatus =
-      item["stopReason"] === "aborted"
-        ? "cancelled"
-        : item["processError"] === true || exitCode > 0
-          ? "failed"
-          : exitCode === 0
-            ? "completed"
-            : "unknown";
-    const session = isRecord(item["session"]) ? item["session"] : undefined;
+    const reported = subagentStatus(item, exitCode);
+    const status = reported === "running" ? "unknown" : reported;
     const failure =
       (stringOf(item["errorMessage"]) ?? "") || stringOf(item["stderr"]);
     runs[index] = {
@@ -437,8 +506,7 @@ export function subagentRuns(
       ...(status === "failed" || status === "cancelled"
         ? optional("error", failure)
         : {}),
-      ...optional("model", stringOf(item["model"])),
-      ...optional("cwd", stringOf(session?.["cwd"])),
+      ...subagentMetadata(item),
       captureTruncated: item["captureTruncated"] === true,
       handledWithoutAgent: item["handledWithoutAgent"] === true,
     };

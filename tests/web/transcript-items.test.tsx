@@ -369,6 +369,97 @@ describe("transcript items", () => {
     expect(idle.querySelector(".chat-activity")).toBeNull();
   });
 
+  it.each([
+    ["anthropic/claude-opus-5-5", "claude-opus-5-5"],
+    ["openrouter/anthropic/claude-x", "anthropic/claude-x"],
+    ["bare-id", "bare-id"],
+    ["provider/", "provider/"],
+  ])("shows %s shortened only in the settled header", (model, short) => {
+    const call: ToolCallView = {
+      ...runningSubagentCall,
+      result: { entryId: "done", text: "", isError: false, images: [] },
+      subagent: {
+        calls: [
+          {
+            agent: "ux",
+            prompt: "review",
+            model: "requested",
+            thinking: "low",
+          },
+        ],
+        runs: [
+          {
+            status: "completed",
+            model,
+            thinking: "medium",
+            output: "done",
+            captureTruncated: false,
+            handledWithoutAgent: false,
+          },
+        ],
+        failed: false,
+      },
+    };
+    const card = rendered(
+      <Item
+        item={{ ...answerItem, blocks: [{ kind: "tool", call }] }}
+        actions={actions}
+      />,
+    );
+    const label = required(
+      card.querySelector(".subagent-card > summary .subagent-model"),
+    );
+    expect(label.textContent).toBe(`${short} medium`);
+    expect(label.getAttribute("title")).toBe(`${model} · medium`);
+    const body = rendered(<ToolBody call={call} actions={actions} />);
+    expect(body.querySelector(".subagent-meta")?.textContent).toBe("one");
+    expect(body.querySelector(".subagent-settings")?.textContent).toContain(
+      `Model${model}Reasoningmedium`,
+    );
+  });
+
+  it.each([
+    ["provider/x", "high", "x high"],
+    ["provider/x", "low", "x"],
+    ["other/x", "high", undefined],
+    [undefined, "high", undefined],
+  ])(
+    "labels a group only with shared metadata (second agent: %s, %s)",
+    (model, thinking, shared) => {
+      const call: ToolCallView = {
+        ...runningSubagentCall,
+        subagent: {
+          calls: [
+            {
+              agent: "ux",
+              prompt: "one",
+              model: "provider/x",
+              thinking: "high",
+            },
+            { agent: "editor", prompt: "two", model, thinking },
+          ],
+          runs: null,
+          failed: false,
+        },
+      };
+      const card = rendered(
+        <Item item={{ ...answerItem, blocks: [{ kind: "tool", call }] }} />,
+      );
+      expect(
+        card.querySelector(".subagent-card > summary .subagent-model")
+          ?.textContent,
+      ).toBe(shared);
+      const labels = [
+        ...card.querySelectorAll(".subagent-agent > summary .subagent-model"),
+      ];
+      expect(labels.map((label) => label.getAttribute("title"))).toEqual([
+        "provider/x · high",
+        model ? `${model} · ${thinking}` : thinking,
+      ]);
+      expect(card.querySelector(".subagent-meta")).toBeNull();
+    },
+  );
+
   it("reports mixed subagent outcomes and preserves failure diagnostics and capture warnings in the deferred body", () => {
     const error = 'boom <img src=x onerror="alert(1)"> & retry';
     const call: ToolCallView = {

@@ -23,7 +23,7 @@ import type { DialogAnswer } from "@core/extension-ui";
 import { startupWrites, type StartupChoice } from "@core/models";
 import { createCompletionTracker } from "@core/turn-completion";
 import { toolParameters } from "@core/tools";
-import { toolProgress } from "@core/transcript";
+import { toolProgress, toolSubagentLive } from "@core/transcript";
 import { isBusy, STAR_TYPE, starTarget } from "@core/session-entries";
 import { selectedSkillPrompt } from "./selected-skills.ts";
 import { stopsInTime, type SessionSummary } from "@core/sessions";
@@ -257,10 +257,12 @@ class PiLiveSession implements LiveSession {
         break;
       case "tool_execution_update": {
         const progress = toolProgress(event.partialResult);
+        const subagent = toolSubagentLive(event.partialResult);
         this.tools.set(event.toolCallId, {
           id: event.toolCallId,
           name: event.toolName,
           ...(progress === undefined ? {} : { progress }),
+          ...(subagent === undefined ? {} : { subagent }),
         });
         this.emit({ type: "activity" });
         break;

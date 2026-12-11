@@ -22,6 +22,7 @@ import type {
   SkillSearchHit,
   SkillUpdate,
 } from "./skills.ts";
+import type { SubagentLiveRun } from "./transcript.ts";
 import type { ProjectInfo } from "./workspaces.ts";
 
 // Outbound ports. The core describes what it needs from Pi and the file
@@ -236,7 +237,12 @@ export type ToolView = {
 };
 
 /** A tool executing right now, with the last line it reported. */
-export type RunningTool = { id: string; name: string; progress?: string };
+export type RunningTool = {
+  id: string;
+  name: string;
+  progress?: string;
+  subagent?: SubagentLiveRun[];
+};
 
 /** Pi is retrying a failed provider call by itself. */
 export type RetryState = {

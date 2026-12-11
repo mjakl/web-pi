@@ -768,6 +768,7 @@ summary.compaction-header:focus-visible {
 
 /* Subagent tools keep results primary and mount long content only on disclosure. */
 .subagent-card {
+  container-type: inline-size;
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -810,11 +811,48 @@ summary.compaction-header:focus-visible {
   align-items: flex-start;
   gap: var(--space-3) var(--space-5);
 }
-.subagent-name {
+.subagent-identity {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.subagent-name {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
-  overflow-wrap: anywhere;
+}
+.subagent-model {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--text-dim);
+  font-weight: 400;
+  overflow: hidden;
+}
+.subagent-model-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-thinking {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.subagent-model-id + .subagent-thinking::before {
+  content: "·" / "";
+  margin-inline: var(--space-2);
+}
+@container (max-width: 480px) {
+  .subagent-model-id + .subagent-thinking {
+    display: none;
+  }
 }
 .subagent-status {
   display: inline-flex;

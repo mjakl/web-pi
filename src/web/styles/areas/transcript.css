@@ -845,6 +845,10 @@ summary.compaction-header:focus-visible {
   flex-shrink: 0;
   white-space: nowrap;
 }
+.subagent-model-id + .subagent-thinking::before {
+  content: "·" / "";
+  margin-inline: var(--space-2);
+}
 @container (max-width: 480px) {
   .subagent-model-id + .subagent-thinking {
     display: none;

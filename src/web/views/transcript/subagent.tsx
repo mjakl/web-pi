@@ -43,10 +43,9 @@ function SubagentModelLabel({ model, thinking }: ModelLabel) {
       {short === undefined ? null : (
         <span class="subagent-model-id">{short}</span>
       )}
+      {short !== undefined && thinking !== undefined ? " " : null}
       {thinking === undefined ? null : (
-        <span class="subagent-thinking">
-          {short === undefined ? thinking : ` · ${thinking}`}
-        </span>
+        <span class="subagent-thinking">{thinking}</span>
       )}
     </span>
   );

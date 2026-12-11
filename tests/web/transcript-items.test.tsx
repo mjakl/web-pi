@@ -409,7 +409,7 @@ describe("transcript items", () => {
     const label = required(
       card.querySelector(".subagent-card > summary .subagent-model"),
     );
-    expect(label.textContent).toBe(`${short} · medium`);
+    expect(label.textContent).toBe(`${short} medium`);
     expect(label.getAttribute("title")).toBe(`${model} · medium`);
     const body = rendered(<ToolBody call={call} actions={actions} />);
     expect(body.querySelector(".subagent-meta")?.textContent).toBe("one");
@@ -419,7 +419,7 @@ describe("transcript items", () => {
   });
 
   it.each([
-    ["provider/x", "high", "x · high"],
+    ["provider/x", "high", "x high"],
     ["provider/x", "low", "x"],
     ["other/x", "high", undefined],
     [undefined, "high", undefined],

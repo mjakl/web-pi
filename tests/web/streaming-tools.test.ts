@@ -230,7 +230,7 @@ it("updates running subagent progress and fetches its result when it completes o
   );
   await expect.poll(() => card.textContent).toContain("checking results");
   expect(card.querySelector("summary .subagent-model")?.textContent).toBe(
-    "check · medium",
+    "check medium",
   );
   expect(card.querySelector("summary .subagent-status-running")).not.toBeNull();
   const rows = card.querySelectorAll(".subagent-agent");
@@ -244,7 +244,7 @@ it("updates running subagent progress and fetches its result when it completes o
     rows[1]?.querySelector("summary .subagent-status-running"),
   ).not.toBeNull();
   expect(rows[1]?.querySelector("summary .subagent-model")?.textContent).toBe(
-    "check · medium",
+    "check medium",
   );
   expect(document.body.textContent?.split("checking results")).toHaveLength(2);
   expect(document.body.textContent).not.toContain("reading files");

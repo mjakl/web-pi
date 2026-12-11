@@ -73,7 +73,6 @@ export function setUpSkillMenu(
   ): void {
     const preserve = background && menu.isOpen() && query === currentQuery;
     currentQuery = query;
-    if (!preserve) navigated = false;
     const selected = skills.selectedIds();
     const matches = rankSkillCompletions(catalog, currentQuery, selected);
     const count = matches.length;
@@ -99,17 +98,16 @@ export function setUpSkillMenu(
       ? menu.element.querySelector<HTMLElement>('[data-active="true"]')
           ?.dataset["skillId"]
       : undefined;
+    const activeIndex = activeId
+      ? matches.findIndex((skill) => skill.id === activeId)
+      : -1;
+    if (activeIndex < 0) navigated = false;
     const hint = count
       ? `<span class="composer-menu-hint">${currentQuery || navigated ? "Tab / Enter" : "Tab"}</span>`
       : "";
     menu.render(
       `<div class="composer-menu-header"><span>Skills · ${String(count)} ${noun}</span>${hint}</div><div class="composer-command-list">${body}</div>`,
-      activeId
-        ? Math.max(
-            0,
-            matches.findIndex((skill) => skill.id === activeId),
-          )
-        : 0,
+      Math.max(0, activeIndex),
     );
   }
   form.addEventListener(

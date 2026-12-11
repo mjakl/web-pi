@@ -318,15 +318,16 @@
   padding-bottom: var(--space-1);
   overflow: auto hidden;
   overscroll-behavior-x: contain;
+  scroll-padding-inline: 24px;
   scrollbar-width: thin;
 }
-.composer-skill-chips.has-overflow-right {
+.composer-skill-chips:where(.has-overflow-right) {
   mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
-.composer-skill-chips.has-overflow-left {
+.composer-skill-chips:where(.has-overflow-left) {
   mask-image: linear-gradient(to right, transparent, #000 24px);
 }
-.composer-skill-chips.has-overflow-left.has-overflow-right {
+.composer-skill-chips:where(.has-overflow-left.has-overflow-right) {
   mask-image: linear-gradient(
     to right,
     transparent,
@@ -334,6 +335,9 @@
     #000 calc(100% - 24px),
     transparent
   );
+}
+.composer-skill-chips:has(:focus-visible) {
+  mask-image: none;
 }
 .composer-skill-chip {
   position: relative;
@@ -629,7 +633,7 @@ button.extension-widget-trigger:focus-visible {
   padding: var(--space-2);
 }
 .composer-command-empty {
-  padding: var(--space-1) var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3) var(--space-2);
   font-size: var(--text-sm);
   color: var(--text-dim);
 }

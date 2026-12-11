@@ -637,6 +637,40 @@ describe("skill chips and inline completion", () => {
     },
   );
 
+  it("sends bare $ literally when a refresh removes the navigated skill", async () => {
+    const fetch = mockFetch(() => text(menu));
+    page();
+    await setup();
+    type(area(), "$");
+    await flush();
+    type(area(), "");
+    vi.advanceTimersByTime(10_001);
+    fetch.mockResolvedValueOnce(
+      text(
+        render(
+          SkillsMenu({
+            commands: catalog.filter((command) => command.skillId !== alpha.id),
+          }),
+        ),
+      ),
+    );
+    type(area(), "$");
+    keydown(area(), "ArrowDown");
+    expect(hint()).toBe("Tab / Enter");
+    await flush();
+    expect(query('#skill-menu [data-active="true"]').dataset["skillId"]).toBe(
+      beta.id,
+    );
+    expect(hint()).toBe("Tab");
+    keydown(area(), "Enter");
+    const body = fetch.mock.calls.find(
+      ([, init]) => init?.method === "POST",
+    )?.[1]?.body;
+    if (!(body instanceof FormData)) throw new Error("Missing submission");
+    expect(body.get("text")).toBe("$");
+    expect(body.get("skills")).toBe("[]");
+  });
+
   it("marks only chip strip edges with more content beyond them", async () => {
     mockFetch(() => text(menu));
     page({ skills: [alpha] });

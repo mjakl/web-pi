@@ -24,6 +24,7 @@ import {
   isSubagentSession,
   recentProjects,
   stopsInTime,
+  sessionTitle,
   type SessionRowMetadata,
   type SessionSummary,
 } from "@core/sessions";
@@ -126,6 +127,7 @@ export function sessionUseCases({
     ]);
     return {
       summary,
+      title: sessionTitle(summary, rowMetadata(snapshot.entries, summary)),
       liveRecovery: {
         leaf: leafId,
         contentLeaf: turn.contentLeaf ?? settled.contentLeaf,
@@ -199,6 +201,7 @@ export function sessionUseCases({
         : undefined;
     return {
       summary,
+      title: sessionTitle(summary, rowMetadata(stored.entries, summary)),
       ...(summary.live
         ? {
             liveRecovery: { leaf: leafId, contentLeaf: transcript.contentLeaf },
@@ -662,11 +665,6 @@ export function sessionUseCases({
       await requireFolder(id);
       const live = await openRuntime(id);
       return (await live.navigateTree(targetId)) ?? "";
-    },
-
-    async exportHtml(id: string): Promise<{ html: string; filename: string }> {
-      await requireWritableSession(id);
-      return deps.sessions.exportHtml(id);
     },
 
     unreadActivity: activity.snapshot,

@@ -121,6 +121,20 @@ Object.assign(globalThis, { AudioContext: FakeAudioContext });
 
 beforeEach(() => {
   vi.resetModules();
+  // happy-dom 21 ANDs comma-separated media queries. Browsers match any
+  // alternative; keep happy-dom's own width, height and pointer evaluation.
+  const media = window.matchMedia.bind(window);
+  const proto = Object.getPrototypeOf(media("all")) as MediaQueryList;
+  // eslint-disable-next-line typescript/unbound-method -- invoke the original getter with its MediaQueryList receiver below
+  const matches = Object.getOwnPropertyDescriptor(proto, "matches")?.get;
+  if (matches)
+    vi.spyOn(proto, "matches", "get").mockImplementation(function (
+      this: MediaQueryList,
+    ) {
+      return this.media.includes(",")
+        ? this.media.split(",").some((part) => media(part).matches)
+        : Boolean(matches.call(this));
+    });
   FakeAudioContext.played = 0;
   installFakeHtmx();
   // Timers are faked by default so a debounce a test set going cannot fire

@@ -107,9 +107,9 @@ just settings-scroll http://127.0.0.1:<printed-port>
 ```
 
 This checks the real rendered layout after navigating away from General and back
-with full-page links. It scrolls to the notification control and focuses the
-reset control at 1440×1000, 1024×480, 641×360, 640×360, 390×480 and 320×320 in
-both themes, asserting that controls are not clipped or covered and the back
+with in-place section links. It scrolls to the notification control and focuses
+the reset control at 1440×1000, 1024×480, 641×360, 640×360, 390×480 and 320×320
+in both themes, asserting that controls are not clipped or covered and the back
 link stays reachable. It uses a dedicated browser session and closes it on
 completion. It does not save preferences or request notification permission.
 
@@ -127,9 +127,10 @@ just composer-layout http://127.0.0.1:<printed-port>
 ```
 
 The check fills but never submits a draft. In both themes at 390, 640, 641 and
-1440px it measures growth from an empty textarea to the 200px cap, tests
-internal scrolling, and checks that send, attachment and model controls are not
-clipped or covered. At mobile widths it also opens the overflow menu. Captures
-go to `dist/composer-layout/` for visual inspection. This opt-in check replaces
-CSS source-declaration assertions; it is not part of `just qa` or CI and does
-not simulate a physical keyboard or prove layout in other browser engines.
+1440px wide, plus 667×375, 844×390 and 932×430 landscape, it measures textarea
+growth to the smaller of 200px and 35% of the viewport height. It checks
+internal scrolling, toolbar reachability, empty Session controls staying hidden,
+and the compact cap with a simulated 180px keyboard viewport. Captures go to
+`dist/composer-layout/` for visual inspection. This opt-in check replaces CSS
+source-declaration assertions; it is not part of `just qa` or CI and does not
+simulate a physical keyboard or prove layout in other browser engines.

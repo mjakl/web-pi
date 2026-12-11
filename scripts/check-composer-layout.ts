@@ -22,6 +22,9 @@ try {
       [390, 844],
       [640, 844],
       [641, 844],
+      [667, 375],
+      [844, 390],
+      [932, 430],
       [1440, 1000],
     ] as const) {
       browser("close");
@@ -40,9 +43,11 @@ try {
       );
       evaluate("document.fonts.ready.then(() => true)");
       const empty = measure();
-      if (width <= 640 ? empty >= 40 : empty < 70) {
+      const compact = width <= 640 || height <= 500;
+      const cap = Math.min(200, 0.35 * height);
+      if (compact ? empty >= 40 : empty < 70) {
         throw new Error(
-          `${theme} ${String(width)}px: empty composer is not ${width <= 640 ? "compact" : "desktop-sized"} (${String(empty)}px)`,
+          `${theme} ${String(width)}px: empty composer is not ${compact ? "compact" : "desktop-sized"} (${String(empty)}px)`,
         );
       }
       evaluate(`(() => {
@@ -56,7 +61,7 @@ try {
 
       browser("fill", "#composer-text", "A line\nB line\nC line\nD line");
       const growing = measure();
-      if (!(growing > empty + 2 && growing < 199)) {
+      if (!(growing > empty + 2 && growing < cap - 1)) {
         throw new Error(
           `${theme} ${String(width)}px: textarea did not grow between empty and cap (${String(empty)} → ${String(growing)}px)`,
         );
@@ -69,9 +74,9 @@ try {
         ),
       );
       const capped = measure();
-      if (Math.abs(capped - 200) > 1) {
+      if (Math.abs(capped - cap) > 1) {
         throw new Error(
-          `${theme} ${String(width)}px: textarea did not cap at 200px (got ${String(capped)}px)`,
+          `${theme} ${String(width)}px: textarea did not cap at ${String(cap)}px (got ${String(capped)}px)`,
         );
       }
       evaluate(`(() => {
@@ -95,9 +100,6 @@ try {
       ]) {
         reachable(selector);
       }
-      // On phones the composer action menu is visible; at 641px the regular
-      // toolbar must remain usable without it.
-      if (width <= 640) reachable("#composer-controls-trigger");
       browser(
         "screenshot",
         resolve(output, `${theme}-${String(width)}-full.png`),
@@ -110,10 +112,27 @@ try {
       browser("click", "#model-trigger");
       browser("wait", "#model-menu:popover-open");
       browser("press", "Escape");
-      if (width <= 640) {
-        browser("click", "#composer-controls-trigger");
-        browser("wait", "#composer-controls:popover-open");
-        browser("press", "Escape");
+      evaluate(`(() => {
+        if (getComputedStyle(document.querySelector('#composer-controls-trigger')).display !== 'none') throw new Error('Empty session controls visible while idle');
+      })()`);
+      if (compact) {
+        evaluate(
+          "document.documentElement.style.setProperty('--app-viewport-height', '180px')",
+        );
+        if (Math.abs(measure() - 0.35 * 180) > 1)
+          throw new Error("Keyboard viewport cap ignored");
+        if (height <= 500) {
+          evaluate(`(() => {
+            const surface = document.querySelector('.composer-surface').getBoundingClientRect();
+            if (surface.top < 0 || surface.bottom >= 180) throw new Error('Keyboard viewport clips the composer or its bottom inset');
+            const list = document.querySelector('.session-list').getBoundingClientRect();
+            const explorer = document.querySelector('#explorer-section').getBoundingClientRect();
+            if (list.height <= 0 || list.bottom > explorer.top) throw new Error('Keyboard viewport hides the session list or overlaps the explorer');
+          })()`);
+        }
+        evaluate(
+          "document.documentElement.style.removeProperty('--app-viewport-height')",
+        );
       }
       process.stdout.write(
         `PASS ${theme} ${String(width)}x${String(height)}: ${String(empty)} → ${String(growing)} → ${String(capped)}px; internal scroll and actions reachable\n`,

@@ -118,23 +118,17 @@ export function SkillDetail({
               {relative}
             </span>
           </div>
-          <div class="config-detail-actions">
+          <div class="config-switch-state">
+            {manual ? "Manual" : "Model-visible"}
             <ConfigSwitch
               checked={!manual}
-              label={manual ? "Switch to Model-visible" : "Switch to Manual"}
+              label="Model-visible"
               hx-post="/settings/skills/toggle"
               hx-vals={action({ disable: manual ? "" : "1" })}
             />
           </div>
         </div>
-        <div class="skill-detail-status-row">
-          <span class="skill-mode-label">
-            {manual ? "Manual" : "Model-visible"}
-          </span>
-          {message === undefined ? null : (
-            <span class="skill-detail-error">{message}</span>
-          )}
-        </div>
+        {message && <div class="skill-detail-error">{message}</div>}
       </div>
       {install?.skillsShUrl ? (
         <ConfigField label="Source">

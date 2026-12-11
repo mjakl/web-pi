@@ -144,9 +144,9 @@ _This is browser emulation, not a physical-device test. Read
   packages globally or for a trusted project, and handle extension questions,
   widgets and supported terminal-style custom UI.
 
-Session actions also include activate, stop, rename, export, fork, clone,
-delete, rewind and branch navigation. The [behavior reference](docs/behavior.md)
-describes their boundaries and the known gaps.
+Session actions also include activate, stop, rename, fork, clone, delete, rewind
+and branch navigation. The [behavior reference](docs/behavior.md) describes
+their boundaries and the known gaps.
 
 web-pi does not manage Git worktrees or branches, configure provider accounts,
 add a separate subagent runtime, or update itself through the browser. Configure

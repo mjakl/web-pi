@@ -58,7 +58,6 @@ import {
   editableUserMessage,
   forkPoint,
   isBusy,
-  readStars,
   rewindSelection,
   rowMetadata,
   STAR_TYPE,
@@ -1208,14 +1207,6 @@ export function createFakeWorld(
         stored.leafId = tail.at(-1)?.id ?? null;
         touch(stored);
         return Promise.resolve(removed);
-      },
-      exportHtml: (id) => {
-        const stored = need(id);
-        const starred = readStars(stored.entries).size;
-        return Promise.resolve({
-          html: `<!doctype html><title>${id}</title><p>${String(stored.entries.length)} entries, ${String(starred)} starred`,
-          filename: `pi-session-${id}.html`,
-        });
       },
     },
     runtime: {

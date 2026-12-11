@@ -85,7 +85,9 @@ export function abortTurn(): void {
 }
 
 function narrowScreen(): boolean {
-  return matchMedia("(max-width: 640px)").matches;
+  return matchMedia(
+    "(max-width: 640px), (pointer: coarse) and (max-height: 500px)",
+  ).matches;
 }
 
 /** Enter sends on a desktop; a phone keyboard needs a modifier. */

@@ -127,7 +127,6 @@ export type SessionCatalog = {
   clone(id: string, leafId?: string): Promise<string>;
   /** Removes a user message and everything after it. Returns it for editing. */
   rewind(id: string, entryId: string): Promise<EditableMessage>;
-  exportHtml(id: string): Promise<{ html: string; filename: string }>;
 };
 
 /** Where a working folder belongs: its git top level and checked-out branch. */

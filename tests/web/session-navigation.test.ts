@@ -35,6 +35,21 @@ it("keeps same-session clicks local and preserves the shell across session switc
   expect(b.document.querySelector("#file-panel")).toBe(files);
 });
 
+it("renames the open session in the header without replacing the conversation", async () => {
+  const b = await fixture();
+  const main = b.document.querySelector("main");
+  await b.window.eval(
+    `htmx.ajax('POST','/sessions/s1/rename',{target:'#row-s1',swap:'outerHTML',values:{name:'Fresh title'}})`,
+  );
+  expect(b.document.querySelector(".shell-session-title")?.textContent).toBe(
+    "Fresh title",
+  );
+  expect(
+    b.document.querySelector("#row-s1 .session-title-text")?.textContent,
+  ).toBe("Fresh title");
+  expect(b.document.querySelector("main")).toBe(main);
+});
+
 it("keeps old content until ready and rejects a reversed obsolete navigation, including its trigger", async () => {
   const release = Promise.withResolvers<undefined>();
   let delayed: Request | undefined;
@@ -205,10 +220,12 @@ it("keeps selection on the displayed session across global stream, star and lazy
     .querySelector<HTMLElement>("#messages .answer-star-toggle")
     ?.click();
   await expect
-    .poll(() =>
-      b.document.querySelector('#row-s2 [aria-label="1 starred answers"]'),
+    .poll(
+      () =>
+        b.document.querySelector("#row-s2 .session-star-count .sr-only")
+          ?.textContent,
     )
-    .not.toBeNull();
+    .toBe("1 starred answer");
   await expect.poll(() => selected(b, "s2")).toBe(true);
   await b.window.eval(
     `htmx.ajax('GET','/sessions/s1/row',{target:'#row-s1',swap:'outerHTML'})`,

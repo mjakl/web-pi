@@ -36,13 +36,13 @@ their place and can use “New messages” to jump to the latest content. Loaded
 older history and expanded details remain in place. Unopened transcripts are not
 observed.
 
-Session actions include rename, delete with child reparenting, export, fork,
-clone, rewind, and branch navigation. Fork and rewind restore the selected
-request's text and images into the composer. Rewind is destructive: it removes
-later entries rather than merely hiding them. It stops the runtime before the
-rewrite, then reactivates the session without sending the recalled request. Rail
-branch selection changes the session's active leaf and can return a prompt for
-editing; it is not read-only historical browsing.
+Session actions include rename, delete with child reparenting, fork, clone,
+rewind, and branch navigation. Fork and rewind restore the selected request's
+text and images into the composer. Rewind is destructive: it removes later
+entries rather than merely hiding them. It stops the runtime before the rewrite,
+then reactivates the session without sending the recalled request. Rail branch
+selection changes the session's active leaf and can return a prompt for editing;
+it is not read-only historical browsing.
 
 Tool cards load their settled bodies on first opening. Arguments and output show
 their first **16,384 characters** and diffs their first **200 rows**, with a
@@ -117,9 +117,10 @@ upgrade and restart limits.
 - `!command` runs a shell command whose output enters context; `!!command`
   records it with `excludeFromContext`. Both use the project-command boundary in
   [ADR 0001](adr/0001-project-command-environment.md).
-- Above **640 px**, plain Enter completes or sends. At **640 px and below**, it
-  inserts a newline. Ctrl, Meta, or Alt permits completion/send; Shift keeps a
-  newline. IME composition and the **100 ms** grace after it suppress sending.
+- Plain Enter completes or sends, except at **640 px and below** or on a
+  coarse-pointer device **500 px high or shorter**, where it inserts a newline.
+  Ctrl, Meta, or Alt permits completion/send; Shift keeps a newline. IME
+  composition and the **100 ms** grace after it suppress sending.
 
 ## Files and Git
 
@@ -161,12 +162,13 @@ provider configuration and resource discovery. Skill toggles change only
 `disable-model-invocation` frontmatter. Re-enabling a disabled package loses its
 per-resource filters, matching Pi's representation.
 
-Settings is a separate page. Section links and the mobile section form keep the
-originating conversation and folder in the URL, independently of other tabs.
-**Back to conversation/workspace** reconstructs that workspace; it does not
-restore file tabs or scroll position. Leaving warns about pending attachments or
-unsaved Settings edits, not persisted text drafts. A deleted originating session
-returns not found rather than selecting another conversation.
+Settings is a separate page. Section links switch in place on desktop and
+mobile, keeping the originating conversation and folder in the URL,
+independently of other tabs. **Back to conversation/workspace** reconstructs
+that workspace; it does not restore file tabs or scroll position. Leaving warns
+about pending attachments or unsaved Settings edits, not persisted text drafts.
+A deleted originating session returns not found rather than selecting another
+conversation.
 
 Settings → Models chooses the models the model menu cycles through, for the
 browser and terminal Pi alike: it edits Pi's global `enabledModels`. It lists

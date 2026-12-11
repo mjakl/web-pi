@@ -1,3 +1,4 @@
+import { plural } from "@core/plural";
 import {
   type PackageInfo,
   type PackagesView,
@@ -69,10 +70,10 @@ function pluginKey(info: PackageInfo): string {
 }
 
 const RESOURCE_LABELS = [
-  ["extensions", "ext"],
-  ["skills", "skills"],
-  ["prompts", "prompts"],
-  ["themes", "themes"],
+  ["extensions", "extension"],
+  ["skills", "skill"],
+  ["prompts", "prompt"],
+  ["themes", "theme"],
 ] as const;
 
 /** pi-web's `resourceSummary`: one count per kind, dot-separated. */
@@ -82,7 +83,7 @@ function resourceSummary(info: PackageInfo): string {
     const count = info.resources.filter(
       (resource) => resource.kind === kind,
     ).length;
-    return count === 0 ? [] : [`${String(count)} ${label}`];
+    return count === 0 ? [] : [plural(count, label)];
   });
   return parts.length === 0 ? "No resources" : parts.join(" · ");
 }
@@ -176,12 +177,15 @@ export function PluginDetail({
           >
             Remove
           </ConfigButton>
-          <ConfigSwitch
-            checked={!info.disabled}
-            label={info.disabled ? "Enable package" : "Disable package"}
-            hx-post="/settings/plugins"
-            hx-vals={act(info.disabled ? "enable" : "disable")}
-          />
+          <span class="config-switch-state">
+            {info.disabled ? "Disabled" : "Enabled"}
+            <ConfigSwitch
+              checked={!info.disabled}
+              label="Enabled"
+              hx-post="/settings/plugins"
+              hx-vals={act(info.disabled ? "enable" : "disable")}
+            />
+          </span>
         </div>
       </div>
       <div class="plugin-info">
@@ -391,9 +395,9 @@ export function PluginsSection({
       status={
         errors === 0 ? (
           <span>
-            {String(view.totals.extensions)} ext · {String(view.totals.skills)}{" "}
-            skills · {String(view.totals.prompts)} prompts ·{" "}
-            {String(view.totals.themes)} themes
+            {RESOURCE_LABELS.map(([kind, label]) =>
+              plural(view.totals[kind], label),
+            ).join(" · ")}
           </span>
         ) : (
           <span

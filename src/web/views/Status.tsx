@@ -6,6 +6,7 @@ import {
 } from "@core/context-usage";
 import type { ContextUsage } from "@core/context-usage";
 import type { LiveStatus } from "@core/ports";
+import { sessionTitle } from "@core/sessions";
 import type { SessionStats } from "@core/session-entries";
 import { displaySkillPrompt } from "@core/skill-prompt";
 import type { SessionView } from "@core/workspace";
@@ -23,6 +24,29 @@ import {
 // Everything about a running session that is not the transcript: the banners
 // and the queue panel above the composer surface, plus the model selector
 // and the top-bar statistics and compaction controls updated out of band.
+
+/** A header update only applies while its session is on screen (IDs can contain dots). */
+export function SessionHeaderTitle({
+  session,
+  oob,
+}: {
+  session?: Pick<SessionView, "summary" | "title">;
+  oob?: boolean;
+}) {
+  const id = session?.summary.id;
+  const title = session
+    ? (session.title ?? sessionTitle(session.summary))
+    : "New session";
+  return oob && id ? (
+    <Partial target={`.shell-session-title[data-session-id="${id}"]`}>
+      {title}
+    </Partial>
+  ) : (
+    <span class="shell-session-title" data-session-id={id}>
+      {title}
+    </span>
+  );
+}
 
 /**
  * The stats cluster on the right of the bar: cumulative tokens, then the
@@ -307,6 +331,7 @@ export function Status({
   if (oob !== true) return body;
   return (
     <>
+      <SessionHeaderTitle session={view} oob />
       <Partial target="#status">{body}</Partial>
       <Partial target="#session-activity" swap="outerHTML">
         <SessionActivity view={view} />

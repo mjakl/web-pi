@@ -395,10 +395,7 @@
   background: var(--border);
   box-shadow: none;
 }
-.file-viewer-live .file-viewer-live-indicator {
-  display: inline-block;
-}
-.file-viewer-live-indicator.is-live {
+.file-viewer-live.is-live .file-viewer-live-indicator {
   background: var(--success);
   box-shadow: 0 0 4px var(--success);
 }
@@ -641,6 +638,9 @@
   }
 }
 @media (max-width: 480px) {
+  .file-viewer-path {
+    min-width: 0;
+  }
   .file-viewer-toolbar,
   .file-viewer-toolbar.is-media {
     gap: var(--space-3);

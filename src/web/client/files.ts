@@ -1,3 +1,4 @@
+import { plural } from "@core/plural";
 import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { requestContext } from "./htmx.ts";
 import { buildAtInsertText } from "@core/composer";
@@ -300,17 +301,10 @@ function disconnectWatch(): void {
   watchConnected = false;
 }
 
-/** The dot, and the "live"/"static" word the media toolbars carry beside it. */
+/** The dot, and the "live"/"static" word the toolbars carry beside it. */
 function showWatching(live: boolean): void {
   const element = viewer();
   if (!element) return;
-  const dot = element.querySelector<HTMLElement>(".file-viewer-live-indicator");
-  if (dot) {
-    dot.classList.toggle("is-live", live);
-    const title = live ? "Live sync active" : "Not watching";
-    dot.title = title;
-    dot.setAttribute("aria-label", title);
-  }
   const pill = element.querySelector<HTMLElement>(".file-viewer-live");
   if (pill) {
     pill.classList.toggle("is-live", live);
@@ -544,7 +538,7 @@ function syncChangesToggle(): void {
   if (reported === undefined) return;
   const count = Number(reported);
   toggle.hidden = count === 0;
-  const label = `${String(count)} changed files`;
+  const label = plural(count, "changed file");
   toggle.title = label;
   toggle.setAttribute("aria-label", label);
   if (count === 0) toggle.setAttribute("aria-pressed", "false");

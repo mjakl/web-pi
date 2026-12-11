@@ -1,3 +1,4 @@
+import { plural } from "@core/plural";
 import {
   baseName,
   extensionOf,
@@ -187,11 +188,8 @@ function TreeNode({
         </span>
         {!isDir && change ? <GitStatusBadge status={change.status} /> : null}
         {marked ? (
-          <span
-            class="file-tree-badge"
-            title="Contains changed files"
-            aria-label="Contains changed files"
-          >
+          <span class="file-tree-badge" title="Contains changed files">
+            <span class="sr-only">Contains changed files</span>
             <span class="file-tree-changed-dot" />
           </span>
         ) : null}
@@ -255,18 +253,30 @@ export function TreeNodes({
   );
 }
 
+function LiveLabel() {
+  return (
+    <span class="file-viewer-live" title="Not watching">
+      <span class="file-viewer-live-indicator" aria-hidden="true" />
+      <span class="sr-only">File sync: </span>
+      <span class="file-viewer-live-label">static</span>
+    </span>
+  );
+}
+
 /** The header line above the changed files: "N files  +N  -N". */
 function ChangesHeader({ status }: { status: GitStatus }) {
   return (
-    <div
-      aria-label={`${String(status.files.length)} changed files, ${String(status.additions)} lines added, ${String(status.deletions)} lines deleted`}
-      class="file-changes-header"
-    >
-      <span class="file-changes-count">
-        {String(status.files.length)} files
+    <div class="file-changes-header">
+      <span class="sr-only">{`${plural(status.files.length, "changed file")}, ${plural(status.additions, "line")} added, ${plural(status.deletions, "line")} deleted`}</span>
+      <span class="file-changes-count" aria-hidden="true">
+        {plural(status.files.length, "file")}
       </span>
-      <span class="file-changes-added">+{String(status.additions)}</span>
-      <span class="file-changes-removed">-{String(status.deletions)}</span>
+      <span class="file-changes-added" aria-hidden="true">
+        +{String(status.additions)}
+      </span>
+      <span class="file-changes-removed" aria-hidden="true">
+        -{String(status.deletions)}
+      </span>
     </div>
   );
 }
@@ -636,10 +646,7 @@ function MediaToolbar({
       <span class="file-viewer-media-label">{label}</span>
       <span class="file-viewer-measured" />
       <span>{formatBytes(view.size)}</span>
-      <span class="file-viewer-live" title="Not watching">
-        <span class="file-viewer-live-indicator" />
-        <span class="file-viewer-live-label">static</span>
-      </span>
+      <LiveLabel />
       <DownloadLink path={view.path} sessionId={sessionId} />
     </div>
   );
@@ -851,13 +858,7 @@ export function Viewer({
         <span class="file-viewer-meta" title={meta}>
           {meta}
         </span>
-        {deleted ? null : (
-          <span
-            class="file-viewer-live-indicator"
-            title="Not watching"
-            aria-label="Not watching"
-          />
-        )}
+        {deleted ? null : <LiveLabel />}
         <div class="file-viewer-controls">
           {modes.length < 2 ? null : (
             <div

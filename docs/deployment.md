@@ -220,7 +220,7 @@ are unchanged. Images instead remain inline in Pi session messages.
 A message includes the uploaded files' absolute server paths. Keep the uploads
 with the agent directory so those paths remain usable after restart, session
 resume, fork or clone. Moving to another machine or directory requires
-preserving those paths; a session export alone does not contain non-image
+preserving those paths; the session file alone does not contain non-image
 attachment bytes. The server does not execute, extract, convert or publicly
 serve these uploads. Existing transcript-reference file authorization still
 applies.

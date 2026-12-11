@@ -45,7 +45,7 @@ try {
       reachable("#composer-text");
       evaluate(`(() => {
         if (!document.querySelector('[data-action="send"]').disabled) throw new Error('Empty composer send must be disabled');
-        if (innerWidth <= 640 && getComputedStyle(document.querySelector('#composer-text')).fontSize !== '16px') throw new Error('Mobile input must remain 16px');
+        if (matchMedia("(max-width: 640px), (pointer: coarse) and (max-height: 500px)").matches && getComputedStyle(document.querySelector('#composer-text')).fontSize !== '16px') throw new Error('Mobile input must remain 16px');
         return true;
       })()`);
       capture(`${theme}-${String(width)}-conversation`);

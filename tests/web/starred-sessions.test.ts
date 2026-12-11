@@ -1,6 +1,7 @@
 import { assistantEntry, userEntry } from "@adapters/fake/index";
 import { expect, it } from "vitest";
 import { storedSession, testApp } from "#/web/fixtures/test-app";
+import { parseHtml } from "#/web/helpers";
 import { htmxBrowser } from "#/web/htmx4-browser";
 
 const headers = { "X-Web-Pi-Starred": "true" };
@@ -134,13 +135,13 @@ it("pages matching sessions rather than taking matches from ordinary pages", asy
     await world.sessions.setStar(id, "a1", true);
   }
   const first = await (await app.request("/sidebar/rows", { headers })).text();
-  expect(first.match(/class="session-row"/g)).toHaveLength(50);
+  expect(parseHtml(first).querySelectorAll(".session-row")).toHaveLength(50);
   expect(first).toContain("after=50");
   expect(first).not.toContain('id="row-s1"');
   const last = await (
     await app.request("/sidebar/rows?after=50", { headers })
   ).text();
-  expect(last.match(/class="session-row"/g)).toHaveLength(3);
+  expect(parseHtml(last).querySelectorAll(".session-row")).toHaveLength(3);
   expect(last).not.toContain("Loading more sessions");
 });
 

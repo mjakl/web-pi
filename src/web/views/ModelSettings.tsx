@@ -163,7 +163,6 @@ export function ModelSettings({
                                 {model.provider} / {model.id}
                               </span>
                             </span>
-                            <span class="settings-model-include">Include</span>
                           </label>
                         ))}
                       </div>
@@ -201,7 +200,7 @@ export function ModelSettings({
           type="submit"
           name="defaults"
           value="1"
-          disabled={!hasModels}
+          disabled={!hasModels || all}
         >
           Use all models
         </ConfigButton>

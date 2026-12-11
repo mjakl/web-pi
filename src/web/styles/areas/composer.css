@@ -23,7 +23,7 @@
   field-sizing: content;
   width: 100%;
   min-height: 72px;
-  max-height: 200px;
+  max-height: min(200px, calc(var(--app-viewport-height, 100dvh) * 0.35));
   padding: 0 var(--space-2) var(--space-5);
   border: 0;
   outline: none;
@@ -253,19 +253,20 @@
   display: none;
 }
 .anchored-menu.opens-up.menu-skills-selector {
-  /* Anchor to the trigger when there is room, otherwise pull the 400px panel
-     back inside the viewport (notably with the sidebar open at 641px). */
-  left: clamp(
-    8px,
-    anchor(left),
-    calc(100vw - min(400px, calc(100vw - 16px)) - 8px)
-  );
-  right: auto;
+  right: anchor(right);
+  left: auto;
+  /* The shorthand also works in Chrome 125–127, before the longhand rename. */
+  position-try: --skills-at-left-edge;
   width: min(400px, calc(100vw - 16px));
   max-height: 60vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+/* A closed sidebar can put the trigger less than a menu width from the edge. */
+@position-try --skills-at-left-edge {
+  left: 8px;
+  right: auto;
 }
 .composer-skills-results {
   min-height: 0;
@@ -907,21 +908,6 @@ button.extension-widget-trigger:focus-visible {
   .composer-thinking-field select {
     min-height: 44px;
   }
-  .chat-composer > .extension-status-shelf:not(.has-widgets) {
-    border-top: 0;
-  }
-  /* Keep the live region without reserving a visible status row. */
-  .chat-composer > .extension-status-shelf > .extension-status-line {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   .anchored-menu.opens-up.menu-composer-controls {
     left: 12px;
     right: auto;
@@ -939,9 +925,42 @@ button.extension-widget-trigger:focus-visible {
   .menu-composer-controls .menu-item {
     min-height: 44px;
   }
+}
 
+@media (max-height: 500px) {
+  .chat-input {
+    padding-block: var(--space-2);
+  }
+  .composer-surface {
+    padding-block: var(--space-3) var(--space-2);
+  }
+  .composer-textarea {
+    min-height: 0;
+    padding-bottom: 0;
+  }
+  .composer-toolbar {
+    margin-top: var(--space-1);
+  }
+}
+
+@media (max-width: 640px), (max-height: 500px) {
+  .chat-composer > .extension-status-shelf:not(.has-widgets) {
+    border-top: 0;
+  }
+  /* Keep the live region without reserving a visible status row. */
+  .chat-composer > .extension-status-shelf > .extension-status-line {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   #composer[data-running] .composer-toolbar > .composer-more,
-  .chat-composer:has(.extension-status-line)
+  .chat-composer:has(> .extension-status-shelf.has-status)
     .composer-toolbar
     > .composer-more {
     display: flex;

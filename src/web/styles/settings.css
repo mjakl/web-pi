@@ -293,17 +293,10 @@
   gap: var(--space-2);
 }
 
-.skill-detail-status-row {
-  display: flex;
-  flex-wrap: wrap;
+.config-switch-state {
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-4);
-  min-height: 16px;
-  text-align: right;
-}
-
-.skill-mode-label {
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
@@ -649,8 +642,8 @@
   flex-shrink: 0;
 }
 
-.settings-mobile-nav {
-  display: none;
+#web-settings-status {
+  min-height: 1lh;
 }
 
 .settings-page-main {
@@ -769,8 +762,7 @@
   font-size: var(--text-sm);
 }
 
-.settings-model-info > span,
-.settings-model-include {
+.settings-model-info > span {
   color: var(--text-dim);
   font-size: var(--text-xs);
 }
@@ -954,27 +946,12 @@
   }
 
   .settings-section-tabs {
-    display: none;
-  }
-
-  .settings-mobile-nav {
-    display: flex;
-    flex: 0 0 100%;
     order: 1;
-    align-items: center;
-    gap: var(--space-4);
-    padding: 6px 0;
+    flex: 0 1 100%;
+    overflow-x: auto;
   }
-
-  .settings-mobile-section-picker {
-    flex: 1;
-    min-width: 0;
-    height: 32px;
-    padding: 0 9px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg);
-    color: var(--text);
+  .settings-section-tab {
+    padding-inline: var(--space-3);
   }
 }
 
@@ -1222,7 +1199,7 @@ form:not(:has(.config-scope-picker [value="project"]:checked))
 
 .plugin-status.is-loaded,
 .config-status-dot.is-loaded {
-  color: var(--accent);
+  color: var(--success);
 }
 
 .plugin-status.is-installed,

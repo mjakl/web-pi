@@ -10,7 +10,6 @@ import { Shelf } from "./Shelf.tsx";
 import {
   CloseIcon,
   HamburgerIcon,
-  HistoryIcon,
   MoreDotsIcon,
   PanelLeftIcon,
   PanelRightIcon,
@@ -26,6 +25,7 @@ import {
   compactDisabled,
   CompactButton,
   SessionStatsButton,
+  SessionHeaderTitle,
   Status,
 } from "./Status.tsx";
 import { DialogHost, MissingFolderNotice, TrustBadge } from "./Dialogs.tsx";
@@ -54,7 +54,7 @@ function TopPanel({ id, src }: { id: string; src: string }) {
 }
 
 function TopBar({
-  sessionId,
+  session,
   usage,
   tokens,
   cwd,
@@ -64,7 +64,7 @@ function TopBar({
   compacting,
   inspectionOnly = false,
 }: {
-  sessionId?: string;
+  session?: Pick<SessionView, "summary" | "title">;
   usage?: ContextUsage;
   /** Cumulative totals of the session, for the in / out / cache groups. */
   tokens?: SessionTokens;
@@ -77,6 +77,7 @@ function TopBar({
   compacting?: boolean;
   inspectionOnly?: boolean;
 }) {
+  const sessionId = session?.summary.id;
   return (
     <div id="top-bar" class="shell-top-bar">
       <div class="shell-top-bar-row">
@@ -87,7 +88,7 @@ function TopBar({
           aria-controls="session-sidebar"
           aria-expanded="true"
           title="Hide sidebar"
-          aria-label="Hide sidebar"
+          aria-label="Sidebar"
         >
           <span data-sidebar-open-icon>
             <PanelLeftIcon />
@@ -99,7 +100,7 @@ function TopBar({
         {trust === undefined || cwd === undefined ? null : (
           <TrustBadge cwd={cwd} status={trust} />
         )}
-        {/* Under 480px pi-web keeps the three tabs behind this button and
+        {/* Under 480px pi-web keeps the tabs behind this button and
             slides them in over the bar (AppShell.tsx L1978-L2090); the media
             query in areas/shell.css is what hides it above that width. */}
         {!inspectionOnly && (
@@ -120,37 +121,9 @@ function TopBar({
             </span>
           </button>
         )}
-        {/* pi-web draws the group whenever the chat area does, so a page
-            with no session yet still has it (AppShell.tsx L1224), with
-            Full history disabled until there is a history to export. */}
+        <SessionHeaderTitle session={session} />
         {!inspectionOnly && (
           <div id="top-bar-tabs" class="shell-top-bar-tabs">
-            {sessionId === undefined ? (
-              <button
-                type="button"
-                class="shell-top-bar-tab"
-                data-top-bar-tab
-                disabled
-                title="Full history is available after the session is saved"
-                aria-label="Full history"
-              >
-                <HistoryIcon />
-                <span>Full history</span>
-              </button>
-            ) : (
-              <a
-                class="shell-top-bar-tab"
-                data-top-bar-tab
-                href={`/sessions/${sessionId}/export`}
-                target="_blank"
-                rel="noreferrer"
-                title="Full history"
-                aria-label="Full history"
-              >
-                <HistoryIcon />
-                <span>Full history</span>
-              </a>
-            )}
             <button
               type="button"
               class="shell-top-bar-tab"
@@ -268,7 +241,7 @@ function TopBar({
 export function Shell({
   sidebar,
   fragment,
-  activeId,
+  session,
   settledCursor,
   savedObservation,
   cwd,
@@ -284,7 +257,7 @@ export function Shell({
 }: {
   sidebar?: SidebarView | undefined;
   fragment?: boolean | undefined;
-  activeId?: string;
+  session?: Pick<SessionView, "summary" | "title">;
   settledCursor?: string;
   savedObservation?: SessionView["savedObservation"];
   /** The folder on screen: the document title is built from it. */
@@ -299,6 +272,7 @@ export function Shell({
   inspectionOnly?: boolean;
   children?: unknown;
 }) {
+  const activeId = session?.summary.id;
   const region = (
     <div
       id="session-region"
@@ -307,7 +281,7 @@ export function Shell({
       class="shell-session-region"
     >
       <TopBar
-        sessionId={activeId}
+        session={session}
         usage={usage}
         tokens={tokens}
         cwd={cwd}
@@ -505,7 +479,7 @@ export function SessionPage({
     <Shell
       sidebar={sidebar}
       fragment={fragment}
-      activeId={summary.id}
+      session={view}
       inspectionOnly={inspectionOnly}
       cwdAvailable={summary.cwdAvailable}
       settledCursor={view.settledCursor}

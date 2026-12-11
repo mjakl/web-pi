@@ -213,10 +213,9 @@ describe("missing-folder read-only mode", () => {
       "Working folder is unavailable. This session is read-only.",
     );
     expect(html).not.toContain('id="composer"');
-    // Reading, stats and export stay, and so does the file panel: pi-web
+    // Reading and stats stay, and so does the file panel: pi-web
     // keeps its toggle on every route (AppShell.tsx L1674).
     expect(html).toContain('id="file-panel-toggle"');
-    expect(html).toContain("Full history");
     expect(html).toContain("an answer");
     // pi-web puts the sentence alone in the composer's place, in the class
     // its stylesheet indents and dims (ChatWindow.tsx `chatInputElement`).
@@ -451,7 +450,7 @@ describe("the settings page", () => {
         `/settings/skills/detail?cwd=${encodeURIComponent(repo)}&path=${encodeURIComponent("/agent/skills/changelog/SKILL.md")}`,
       )
     ).text();
-    expect(detail).toContain("Model-visible");
+    expect(detail).toContain('aria-checked="true" aria-label="Model-visible"');
     expect(detail).toContain("skills.sh/acme/skills/changelog");
   });
 
@@ -545,7 +544,7 @@ describe("the settings page", () => {
       )
     ).text();
     expect(disabled).toContain("Package disabled.");
-    expect(disabled).toContain("Enable");
+    expect(disabled).toContain('aria-checked="false" aria-label="Enabled"');
     const enabled = await (
       await app.request(
         "/settings/plugins",
@@ -557,7 +556,8 @@ describe("the settings page", () => {
         }),
       )
     ).text();
-    expect(enabled).toContain("Disable");
+    expect(enabled).toContain('aria-checked="true" aria-label="Enabled"');
+    expect(enabled).toContain("1 extension");
   });
 
   it("shows a failed plugin action as an error toast", async () => {

@@ -25,7 +25,7 @@ async function load(html: string): Promise<void> {
 const SIDEBAR =
   '<aside id="session-sidebar" class="sidebar-mobile-pending">' +
   '<div class="sidebar-resize-handle" tabindex="0"></div></aside>' +
-  '<button type="button" id="sidebar-toggle" aria-expanded="false">' +
+  '<button type="button" id="sidebar-toggle" aria-label="Sidebar" aria-expanded="false">' +
   "<span data-sidebar-open-icon hidden></span><span data-sidebar-closed-icon></span></button>" +
   '<div class="sidebar-overlay-backdrop"></div>';
 
@@ -51,12 +51,15 @@ describe("the sidebar drawer", () => {
     expect(sidebar.classList.contains("sidebar-open")).toBe(true);
     expect(sidebar.classList.contains("sidebar-mobile-pending")).toBe(false);
     expect(byId("sidebar-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(byId("sidebar-toggle").title).toBe("Hide sidebar");
     expect(query("[data-sidebar-open-icon]").hidden).toBe(false);
     expect(
       query(".sidebar-overlay-backdrop").classList.contains("is-open"),
     ).toBe(true);
     click(byId("sidebar-toggle"));
     expect(sidebar.classList.contains("sidebar-closed")).toBe(true);
+    expect(byId("sidebar-toggle").title).toBe("Show sidebar");
+    expect(byId("sidebar-toggle").getAttribute("aria-label")).toBe("Sidebar");
     expect(query("[data-sidebar-closed-icon]").hidden).toBe(false);
     expect(query(".sidebar-resize-handle").hidden).toBe(true);
     expect(
@@ -71,6 +74,13 @@ describe("the sidebar drawer", () => {
   it("starts closed on a phone", async () => {
     window.innerWidth = 500;
     await load(SIDEBAR);
+    const toggle = byId("sidebar-toggle");
+    expect(toggle.title).toBe("Show sidebar");
+    click(toggle);
+    expect(toggle.getAttribute("aria-label")).toBe("Sidebar");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.title).toBe("Hide sidebar");
+    click(toggle);
     expect(byId("session-sidebar").classList.contains("sidebar-closed")).toBe(
       true,
     );

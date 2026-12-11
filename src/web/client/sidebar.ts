@@ -181,6 +181,19 @@ function setUpSessionTree(): void {
       collapsedSelection.clear();
     }
     paintSelection();
+    // A row, sibling page or whole subtree can arrive independently.
+    for (const row of list.querySelectorAll<HTMLElement>(
+      ".session-node > [data-location-key]",
+    )) {
+      const previous =
+        row.parentElement?.previousElementSibling?.querySelector<HTMLElement>(
+          ":scope > .session-row",
+        );
+      row.classList.toggle(
+        "is-repeated",
+        row.dataset["locationKey"] === previous?.dataset["locationKey"],
+      );
+    }
     for (const details of list.querySelectorAll<HTMLDetailsElement>(
       ".session-children",
     )) {

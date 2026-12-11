@@ -32,8 +32,7 @@ function viewer(path: string, mode = "source", lines = 3): string {
   return (
     `<div class="file-viewer-shell" data-path="/repo/one/${path}" data-relative="${path}" data-mode="${mode}">` +
     '<div class="file-viewer-toolbar">' +
-    '<span class="file-viewer-live-indicator" title="Not watching"></span>' +
-    '<span class="file-viewer-live"><span class="file-viewer-live-label">static</span></span>' +
+    '<span class="file-viewer-live" title="Not watching"><span class="file-viewer-live-indicator"></span><span class="file-viewer-live-label">static</span></span>' +
     '<span class="file-viewer-measured"></span>' +
     '<button type="button" data-mention-file>@</button>' +
     '<button type="button" data-wrap-toggle aria-pressed="false">wrap</button>' +
@@ -487,16 +486,14 @@ describe("opening files", () => {
     );
     streams()[0]?.dispatchEvent(new Event("connected"));
     await deliver(viewer("src/a.ts"));
-    expect(query(".file-viewer-live-indicator").title).toBe("Live sync active");
+    expect(query(".file-viewer-live").title).toBe("Live sync active");
     expect(query(".file-viewer-live-label").textContent).toBe("live");
-    expect(
-      query(".file-viewer-live-indicator").classList.contains("is-live"),
-    ).toBe(true);
+    expect(query(".file-viewer-live").classList.contains("is-live")).toBe(true);
     streams()[0]?.dispatchEvent(new Event("error"));
     expect(query(".file-viewer-live-label").textContent).toBe("static");
-    expect(
-      query(".file-viewer-live-indicator").classList.contains("is-live"),
-    ).toBe(false);
+    expect(query(".file-viewer-live").classList.contains("is-live")).toBe(
+      false,
+    );
   });
 
   it("stops watching a file the server gave up on", async () => {

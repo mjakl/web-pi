@@ -1,5 +1,4 @@
 import { assistantEntry } from "@adapters/fake/index";
-import { exportSessionHtml } from "@adapters/pi/session-export";
 import {
   createPiSessionCatalog,
   defaultSessionDir,
@@ -12,7 +11,6 @@ import {
 import { readStars, rowMetadata, userMessageText } from "@core/session-entries";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { Window, type HTMLElement } from "happy-dom";
 import {
   chmodSync,
   mkdtempSync,
@@ -654,67 +652,4 @@ describe("Pi session catalog", () => {
     if (!last) throw new Error("missing entry");
     expect(catalog.contextTokensAt(id, entries, last.id)).toBeGreaterThan(0);
   });
-});
-
-describe("HTML export", () => {
-  // Pi's CLI plus the exported page in happy-dom can outlast 20 s under load.
-  it("renders and navigates a deeply nested session exported by the Pi CLI", async () => {
-    const manager = makeSession(["root prompt"]);
-    const branchPoint = manager.getLeafId();
-    if (!branchPoint) throw new Error("missing branch point");
-    // Hidden metadata makes a deep tree without thousands of rendered messages.
-    for (let i = 0; i < 40_000; i += 1) {
-      manager.appendCustomEntry("depth", {});
-    }
-    const deepPrompt = manager.appendMessage({
-      role: "user",
-      content: "deep prompt",
-      timestamp: 2,
-    });
-    manager.appendMessage(answer("deep answer"));
-    manager.branch(branchPoint);
-    manager.appendMessage({
-      role: "user",
-      content: "other prompt",
-      timestamp: 3,
-    });
-    manager.appendMessage(answer("other answer"));
-    const exported = await exportSessionHtml(
-      fileOf(manager),
-      join(root, "export.html"),
-    );
-    expect(exported.filename).toMatch(/^pi-session-.*\.html$/);
-
-    const window = new Window({
-      url: "http://export.test/",
-      settings: {
-        enableCSSFileLoading: false,
-        disableJavaScriptFileLoading: true,
-      },
-    });
-    try {
-      Object.assign(window, { TextDecoder });
-      window.document.write(exported.html);
-      // Execute the shipped artifact, including its bundled renderers.
-      for (const script of window.document.querySelectorAll(
-        'script:not([type="application/json"])',
-      )) {
-        window.eval(script.textContent);
-      }
-      const messages = () =>
-        window.document.getElementById("messages")?.textContent;
-      expect(messages()).toContain("other answer");
-      expect(messages()).not.toContain("deep answer");
-      const target = window.document.querySelector<HTMLElement>(
-        `#tree-container [data-id="${deepPrompt}"]`,
-      );
-      if (!target) throw new Error("deep branch is missing from the tree");
-      target.click();
-      expect(messages()).toContain("root prompt");
-      expect(messages()).toContain("deep answer");
-      expect(messages()).not.toContain("other answer");
-    } finally {
-      await window.happyDOM.close();
-    }
-  }, 60_000);
 });

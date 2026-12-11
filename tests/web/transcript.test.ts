@@ -1,5 +1,5 @@
 // The transcript's routes and rendering: messages and turns, paging, entry
-// sub-resources, stars, branching, the rail, and the export.
+// sub-resources, stars, branching, and the rail.
 
 import {
   assistantEntry,
@@ -38,12 +38,12 @@ it("stars an answer, updates the row out of band, and clears again", async () =>
   ).text();
   expect(starred).toContain('aria-pressed="true"');
   expect(starred).toContain('hx-swap-oob="true"');
-  expect(starred).toContain("1 starred answers");
+  expect(starred).toContain("1 starred answer");
 
   const cleared = await (
     await app.request("/sessions/s1/stars/clear", { method: "POST" })
   ).text();
-  expect(cleared).not.toContain("1 starred answers");
+  expect(cleared).not.toContain("1 starred answer");
   const page = await (await app.request("/sessions/s1")).text();
   expect(page).toContain('aria-label="Star answer"');
 });
@@ -244,15 +244,6 @@ it("reports a failed action as a toast", async () => {
   });
   expect(res.headers.get("hx-trigger")).toContain("assistant answer");
   expect(res.headers.get("hx-trigger")).toContain("web-pi:toast");
-});
-
-it("serves the exported transcript with safe response headers", async () => {
-  const { app } = testApp();
-  const exported = await app.request("/sessions/s1/export");
-  expect(exported.headers.get("content-disposition")).toBe(
-    'inline; filename="pi-session-s1.html"',
-  );
-  expect(exported.headers.get("x-frame-options")).toBe("DENY");
 });
 
 it("renders a persisted compaction summary without a duplicate success notice", async () => {
@@ -597,8 +588,8 @@ describe("transcript rendering", () => {
       ],
     });
     const page = await (await app.request("/sessions/s1")).text();
-    expect(page).toContain("39,990 in · 10 out");
-    expect(page.split("39,990 in · 10 out")).toHaveLength(2);
+    expect(page).toContain("39,990 input · 10 output");
+    expect(page.split("39,990 input · 10 output")).toHaveLength(2);
     // Both halves render, but only the answer answers to the rail.
     expect(page.split('data-role="assistant"')).toHaveLength(3);
     expect(page.split('id="entry-a1"')).toHaveLength(2);

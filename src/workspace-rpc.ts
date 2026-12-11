@@ -34,7 +34,6 @@ const calls = [
   "clone",
   "rewind",
   "navigateTree",
-  "exportHtml",
   "unreadActivity",
   "acknowledgeActivity",
   "createSession",

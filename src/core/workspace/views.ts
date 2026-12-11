@@ -55,6 +55,8 @@ export type SessionView = {
   /** Rendered runtime branch, including the live tail, for a missed-stop handoff. */
   liveRecovery?: Pick<SavedObservation, "leaf" | "contentLeaf">;
   summary: SessionSummary;
+  /** Display name including the first-prompt fallback; absent on older backends. */
+  title?: string;
   /** Settled conversation, before the current turn. */
   items: TranscriptItem[];
   /** Older entries exist before the first item on the page. */

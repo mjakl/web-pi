@@ -3,7 +3,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-cyrillic-ext-wght-normal.woff2")
     format("woff2");
@@ -13,7 +13,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-cyrillic-wght-normal.woff2")
     format("woff2");
@@ -22,7 +22,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-greek-ext-wght-normal.woff2")
     format("woff2");
@@ -31,7 +31,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-greek-wght-normal.woff2")
     format("woff2");
@@ -41,7 +41,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-latin-ext-wght-normal.woff2")
     format("woff2");
@@ -53,7 +53,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-latin-wght-normal.woff2")
     format("woff2");
@@ -65,7 +65,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-cyrillic-ext-wght-italic.woff2")
     format("woff2");
@@ -75,7 +75,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-cyrillic-wght-italic.woff2")
     format("woff2");
@@ -84,7 +84,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-greek-ext-wght-italic.woff2")
     format("woff2");
@@ -93,7 +93,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-greek-wght-italic.woff2")
     format("woff2");
@@ -103,7 +103,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-latin-ext-wght-italic.woff2")
     format("woff2");
@@ -115,7 +115,7 @@
 @font-face {
   font-family: "Source Sans 3";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 200 900;
   src: url("/static/fonts/source-sans-3-latin-wght-italic.woff2")
     format("woff2");
@@ -127,7 +127,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-cyrillic-ext-wght-normal.woff2")
     format("woff2");
@@ -137,7 +137,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-cyrillic-wght-normal.woff2")
     format("woff2");
@@ -146,7 +146,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-greek-wght-normal.woff2")
     format("woff2");
@@ -156,7 +156,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-latin-ext-wght-normal.woff2")
     format("woff2");
@@ -168,7 +168,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: normal;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-latin-wght-normal.woff2")
     format("woff2");
@@ -180,7 +180,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-cyrillic-ext-wght-italic.woff2")
     format("woff2");
@@ -190,7 +190,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-cyrillic-wght-italic.woff2")
     format("woff2");
@@ -199,7 +199,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-greek-wght-italic.woff2")
     format("woff2");
@@ -209,7 +209,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-latin-ext-wght-italic.woff2")
     format("woff2");
@@ -221,7 +221,7 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-style: italic;
-  font-display: swap;
+  font-display: fallback;
   font-weight: 100 800;
   src: url("/static/fonts/jetbrains-mono-latin-wght-italic.woff2")
     format("woff2");
@@ -409,6 +409,21 @@ body {
   background: var(--text-dim);
 }
 
+:is(.markdown-code-body, .file-viewer-content, .session-list) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--text-dim) transparent;
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--text-dim);
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
+}
+
 pre,
 code {
   font-family: var(--font-mono);
@@ -444,7 +459,7 @@ code {
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
   textarea,
   input,
   select {

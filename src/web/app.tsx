@@ -1,6 +1,6 @@
 import { COOKIE_MAX_AGE, CWD_COOKIE, SESSION_COOKIE } from "@core/cookies";
 import type { ImageAttachment, SkillSelection } from "@core/ports";
-import { isSessionId, isSubagentSession } from "@core/sessions";
+import { isSessionId, isSubagentSession, sessionTitle } from "@core/sessions";
 import { InspectionOnlySession } from "@core/workspace";
 import { staticAssets } from "@web/assets";
 import { HtmlLayout } from "@web/HtmlLayout";
@@ -20,6 +20,7 @@ import { shellRoutes } from "@web/routes/shell";
 import { sidebarRoutes } from "@web/routes/sidebar";
 import { transcriptRoutes } from "@web/routes/transcript";
 import { SessionPage } from "@web/views/SessionPage";
+import { SessionHeaderTitle } from "@web/views/Status";
 import { SessionRow } from "@web/views/Sidebar";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { type Context, Hono } from "hono";
@@ -109,7 +110,20 @@ export function createWebApp(deps: WebDeps) {
     if (!found) return c.notFound();
     // The open session's row keeps its selected background through a swap.
     const activeId = currentSessionId(c);
-    return c.html(<SessionRow {...found} activeId={activeId} />);
+    return c.html(
+      <>
+        <SessionRow {...found} activeId={activeId} />
+        {activeId === id && (
+          <SessionHeaderTitle
+            session={{
+              summary: found.summary,
+              title: sessionTitle(found.summary, found.metadata),
+            }}
+            oob
+          />
+        )}
+      </>,
+    );
   }
 
   /** Reports the failure as a toast instead of breaking the page. */

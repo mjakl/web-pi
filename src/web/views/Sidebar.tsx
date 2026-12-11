@@ -1,3 +1,4 @@
+import { plural } from "@core/plural";
 import { baseName } from "@core/file-types";
 import { settingsUrl } from "@web/settings-url";
 import {
@@ -122,13 +123,23 @@ export function RenameRow({ summary, metadata }: Row) {
   );
 }
 
+function locationKey(summary: SessionSummary): string {
+  return JSON.stringify([
+    summary.cwd,
+    summary.branch,
+    summary.isWorktree === true,
+    summary.cwdAvailable !== false,
+  ]);
+}
+
 /** One complete sidebar row, shared by pages and live updates. */
 export function SessionRow({
   summary,
   metadata,
   activeId,
   oob,
-}: Row & { activeId?: string; oob?: boolean }) {
+  repeated = false,
+}: Row & { activeId?: string; oob?: boolean; repeated?: boolean }) {
   const id = summary.id;
   const title = sessionTitle(summary, metadata);
   const selected = id === activeId;
@@ -137,12 +148,16 @@ export function SessionRow({
   return (
     <div
       id={`row-${id}`}
-      class={`session-row${selected ? " is-selected" : ""}${summary.live === true ? " is-live" : ""}${inspectionOnly ? " is-inspection" : ""}`}
+      data-location-key={locationKey(summary)}
+      class={`session-row${repeated ? " is-repeated" : ""}${selected ? " is-selected" : ""}${summary.live === true ? " is-live" : ""}${inspectionOnly ? " is-inspection" : ""}`}
       data-session-id={id}
       hx-swap-oob={oob === true ? "true" : undefined}
     >
       <a href={`/sessions/${id}`} class="session-row-link">
         {inspectionOnly ? null : <SessionIndicator summary={summary} />}
+        <div title={title} class="session-row-title">
+          <span class="session-title-text">{title}</span>
+        </div>
         <div
           class={`session-row-location${summary.cwdAvailable === false ? " is-unavailable" : ""}`}
         >
@@ -166,9 +181,6 @@ export function SessionRow({
             </span>
           )}
         </div>
-        <div title={title} class="session-row-title">
-          <span class="session-title-text">{title}</span>
-        </div>
         <div class="session-row-meta">
           <span
             title={summary.modifiedAt}
@@ -181,18 +193,22 @@ export function SessionRow({
             {metadata.starCount > 0 ? (
               <span
                 class="session-star-count"
-                title={`${String(metadata.starCount)} starred answers`}
-                aria-label={`${String(metadata.starCount)} starred answers`}
+                title={plural(metadata.starCount, "starred answer")}
               >
-                <span>{metadata.starCount.toLocaleString("en")}</span>
+                <span aria-hidden="true">
+                  {metadata.starCount.toLocaleString("en")}
+                </span>
+                <span class="sr-only">
+                  {plural(metadata.starCount, "starred answer")}
+                </span>
                 <StarIcon size={11} filled />
               </span>
             ) : null}
             <span
               class="session-message-count"
-              title={`${String(metadata.messageCount)} msgs`}
+              title={plural(metadata.messageCount, "msg")}
             >
-              {String(metadata.messageCount)} msgs
+              {plural(metadata.messageCount, "msg")}
             </span>
           </span>
         </div>
@@ -225,15 +241,17 @@ export function SessionRow({
 /** Row actions replace only the body, leaving its disclosure and children intact. */
 function SessionNode({
   row,
+  repeated,
   activeId,
 }: {
   row: SidebarView["rows"][number];
+  repeated: boolean;
   activeId?: string;
 }) {
   const { summary, childCount = 0, children } = row;
   return (
     <div id={`node-${summary.id}`} class="session-node">
-      <SessionRow {...row} activeId={activeId} />
+      <SessionRow {...row} activeId={activeId} repeated={repeated} />
       {childCount > 0 ? (
         <details
           class="session-children"
@@ -297,9 +315,19 @@ export function SessionRows({
       view.nextOffset === undefined ? (
         <div class="session-children-loading">No more sub-sessions</div>
       ) : null}
-      {view.rows.map((row) => (
-        <SessionNode row={row} activeId={activeId} />
-      ))}
+      {view.rows.map((row, i) => {
+        const previous = view.rows[i - 1];
+        return (
+          <SessionNode
+            row={row}
+            activeId={activeId}
+            repeated={
+              previous !== undefined &&
+              locationKey(row.summary) === locationKey(previous.summary)
+            }
+          />
+        );
+      })}
       {view.nextOffset !== undefined ? (
         <div
           class="session-rows-loading"

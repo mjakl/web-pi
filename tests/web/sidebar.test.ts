@@ -33,7 +33,7 @@ it("renders metadata and actions in the initial response, including on revisit",
     const list = await (await app.request("/")).text();
     expect(list).toContain("Stored one");
     expect(list).toContain("2 msgs");
-    expect(list).toContain("1 starred answers");
+    expect(list).toContain("1 starred answer");
     expect(list).toContain("Clear all stars");
     expect(list).toContain("Activate");
     expect(list).toContain("Delete");
@@ -97,7 +97,7 @@ it("renders full metadata in 50-row pages without reading the next page early", 
   expect(next).toContain(
     'class="session-row-folder" title="/repo/folder-0">folder-0<',
   );
-  expect(next).toContain("1 msgs");
+  expect(next).toContain("1 msg");
   expect(next).not.toContain('hx-get="/sessions/p0/row"');
   expect(next).not.toContain('hx-trigger="intersect once"');
   expect(next).not.toContain("Loading more sessions…");
@@ -447,7 +447,7 @@ describe("the sidebar", () => {
     expect(loaded).toContain("Session stopped");
     expect(loaded).toContain("feature/x");
     expect(loaded).toContain("In a worktree");
-    expect(loaded).toContain("1 msgs");
+    expect(loaded).toContain("1 msg");
   });
 
   it("targets the complete row for its available actions", async () => {
@@ -473,7 +473,7 @@ describe("the sidebar", () => {
     await app.request("/sessions/s1/star", { method: "POST", body: form });
     const row = await (await app.request("/sessions/s1/row")).text();
     expect(row).toContain("Clear all stars");
-    expect(row).toContain("1 starred answers");
+    expect(row).toContain("1 starred answer");
   });
 
   it("swaps the row for an input when Rename is chosen, and back again", async () => {

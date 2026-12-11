@@ -152,7 +152,7 @@ beforeAll(async () => {
   sessionId = writeFixture(agentDir, home);
 
   // Only Node and a deliberately unusable Pi are reachable on PATH. The app
-  // and its export subprocess must use installed package modules, not this Pi.
+  // must use installed package modules, not this Pi.
   const path = join(base, "path");
   mkdirSync(path);
   symlinkSync(process.execPath, join(path, "node"));
@@ -341,21 +341,6 @@ it("fails rather than falling back to system Pi when local Pi is absent", () => 
   }
 });
 
-it("exports through its packaged Pi CLI without changing user configuration or the saved session", async () => {
-  const exported = await fetch(`${origin}/sessions/${sessionId}/export`);
-  expect(exported.status).toBe(200);
-  const encoded =
-    /<script id="session-data" type="application\/json">([^<]+)<\/script>/.exec(
-      await exported.text(),
-    )?.[1];
-  expect(encoded).toBeDefined();
-  expect(Buffer.from(encoded ?? "", "base64").toString("utf8")).toContain(
-    "A packaged answer",
-  );
-  for (const [file, original] of preservedFiles)
-    expect(readFileSync(file, "utf8")).toBe(original);
-});
-
 it("serves the index and the stored session", async () => {
   const index = await fetch(origin);
   expect(index.status).toBe(200);
@@ -413,7 +398,7 @@ it("opens the session stream without starting a turn", async () => {
   controller.abort();
 });
 
-it("restarts a separately installed web while the original packaged backend can still spawn its Pi exporter", async () => {
+it("restarts a separately installed web while the original packaged backend still serves its saved session", async () => {
   child?.kill("SIGTERM");
   if (closed) await closed;
   const socket = join(base, "private", "backend.sock");
@@ -502,12 +487,12 @@ it("restarts a separately installed web while the original packaged backend can 
   child?.kill("SIGKILL");
   if (closed) await closed;
   // The npm installation is a distinct complete artifact; backend keeps the
-  // pnpm installation and must launch its lazy exporter from there, not web.
+  // pnpm installation and continues to own the session.
   await start(npmBin, "web");
   expect(originalBackend.exitCode).toBeNull();
-  const response = await fetch(`${origin}/sessions/${sessionId}/export`);
+  const response = await fetch(`${origin}/sessions/${sessionId}`);
   expect(response.status).toBe(200);
-  expect(await response.text()).toContain('id="session-data"');
+  expect(await response.text()).toContain("A packaged answer");
   for (const [file, original] of preservedFiles)
     expect(readFileSync(file, "utf8")).toBe(original);
   execFileSync(

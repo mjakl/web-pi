@@ -27,11 +27,9 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { createReadStream, type Stats } from "node:fs";
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { exportSessionHtml } from "./session-export.ts";
 import {
   fileStamp,
   isFileReadError,
@@ -613,28 +611,6 @@ export function createPiSessionCatalog(options: {
     async rewind(id, entryId) {
       const { filePath, selectedId } = await openSelection(id, entryId);
       return rewindSessionFile(filePath, selectedId ?? entryId);
-    },
-
-    async exportHtml(id) {
-      const filePath = await pathOf(id);
-      if (!filePath) throw new Error("Session not found");
-      const snapshot = await readSessionSnapshot(filePath);
-      if (!snapshot || snapshot.header.id !== id)
-        throw new Error("Session not found");
-      // The CLI exporter opens a writable SessionManager. Give it a temporary
-      // snapshot so inspection cannot repair or migrate the producer's file,
-      // in a private folder that also takes the page it writes.
-      const directory = await mkdtemp(join(tmpdir(), "web-pi-export-"));
-      try {
-        const input = join(directory, basename(filePath));
-        const content = [snapshot.header, ...snapshot.entries]
-          .map((entry) => JSON.stringify(entry))
-          .join("\n");
-        await writeFile(input, `${content}\n`);
-        return await exportSessionHtml(input, join(directory, "export.html"));
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
     },
   };
 }

@@ -3,6 +3,7 @@ import {
   type FrontmatterValue,
   parseFrontmatter,
 } from "@core/frontmatter";
+import type { SubagentLiveRun } from "@core/transcript";
 import { renderMarkdown } from "@web/markdown";
 import {
   CheckIcon,
@@ -38,6 +39,7 @@ export type ItemActions = {
   busy?: boolean;
   /** The last line each running tool reported, by tool-call id. */
   progress?: Record<string, string>;
+  subagentLive?: Record<string, SubagentLiveRun[]>;
   /** A message is streaming: keep thinking activity and hide completed controls. */
   streaming?: boolean;
 };

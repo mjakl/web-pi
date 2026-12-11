@@ -1,9 +1,8 @@
 import { baseName } from "@core/file-types";
-import type {
-  SubagentCall,
-  SubagentRun,
-  SubagentView,
-  ToolCallView,
+import {
+  pairSubagentLive,
+  type SubagentView,
+  type ToolCallView,
 } from "@core/transcript";
 import { CardChevronIcon } from "@web/views/icons";
 import { DeferredToolBody, toolResultUrl } from "./deferred-tool.tsx";
@@ -27,6 +26,74 @@ const STATUS_LABEL = {
   unknown: "No result",
   running: "Running",
 } as const;
+
+function shortModelName(model: string): string {
+  return model.slice(model.indexOf("/") + 1) || model;
+}
+
+type ModelLabel = { model?: string; thinking?: string };
+
+function SubagentModelLabel({ model, thinking }: ModelLabel) {
+  if (model === undefined && thinking === undefined) return null;
+  const short = model === undefined ? undefined : shortModelName(model);
+  const title =
+    model && thinking ? `${model} · ${thinking}` : (model ?? thinking);
+  return (
+    <span class="subagent-model" title={title}>
+      {short === undefined ? null : (
+        <span class="subagent-model-id">{short}</span>
+      )}
+      {thinking === undefined ? null : (
+        <span class="subagent-thinking">
+          {short === undefined ? thinking : ` · ${thinking}`}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function resolvedAgents(
+  view: SubagentView,
+  tool: ToolCallView,
+  actions?: ItemActions,
+) {
+  const live = actions?.subagentLive;
+  const updates =
+    live && Object.hasOwn(live, tool.id) ? live[tool.id] : undefined;
+  const paired = updates && pairSubagentLive(view.calls, updates);
+  const running = tool.result === undefined && actions?.inspectionOnly !== true;
+  return view.calls.map((call, index) => {
+    const run = view.runs?.[index];
+    const liveRun = paired?.[index];
+    return {
+      call,
+      run,
+      model: run?.model ?? liveRun?.model ?? call.model,
+      thinking: run?.thinking ?? liveRun?.thinking ?? call.thinking,
+      cwd: run?.cwd ?? liveRun?.cwd ?? call.cwd ?? actions?.cwd,
+      status:
+        run?.status ??
+        liveRun?.status ??
+        (running ? ("running" as const) : ("unknown" as const)),
+    };
+  });
+}
+
+function sharedLabel(agents: ModelLabel[]): ModelLabel {
+  const first = agents[0];
+  if (
+    !first ||
+    first.model === undefined ||
+    !agents.every((agent) => agent.model === first.model)
+  )
+    return {};
+  return {
+    model: first.model,
+    thinking: agents.every((agent) => agent.thinking === first.thinking)
+      ? first.thinking
+      : undefined,
+  };
+}
 
 function SubagentStatusView({ status }: { status: keyof typeof STATUS_GLYPH }) {
   return (
@@ -62,25 +129,20 @@ function SubagentDisclosure({
 }
 
 function SubagentBody({
-  call,
-  run,
+  agent: { call, run, model, thinking, cwd },
   actions,
 }: {
-  call: SubagentCall;
-  run?: SubagentRun;
+  agent: ReturnType<typeof resolvedAgents>[number];
   actions?: ItemActions;
 }) {
-  const model = run?.model ?? call.model;
-  const cwd = run?.cwd ?? call.cwd ?? actions?.cwd;
   const folder = cwd === undefined ? undefined : baseName(cwd) || cwd;
   return (
     <div class="subagent-body">
-      <div class="subagent-meta">
-        {model === undefined ? null : <span title={model}>{model}</span>}
-        {folder === undefined || cwd === undefined ? null : (
+      {folder === undefined || cwd === undefined ? null : (
+        <div class="subagent-meta">
           <span title={cwd}>{folder}</span>
-        )}
-      </div>
+        </div>
+      )}
       {run === undefined ? null : (
         <div class="subagent-result">
           <div class="subagent-section-label">Result</div>
@@ -115,6 +177,12 @@ function SubagentBody({
             <>
               <dt>Model</dt>
               <dd>{model}</dd>
+            </>
+          )}
+          {thinking === undefined ? null : (
+            <>
+              <dt>Reasoning</dt>
+              <dd>{thinking}</dd>
             </>
           )}
           {cwd === undefined ? null : (
@@ -154,7 +222,8 @@ export function Subagent({
   const running = call.result === undefined && actions?.inspectionOnly !== true;
   // What the tool last reported, while it is still reporting.
   const progress = actions?.progress?.[call.id];
-  const single = calls.length === 1 ? calls[0] : undefined;
+  const agents = resolvedAgents(view, call, actions);
+  const single = agents.length === 1 ? agents[0] : undefined;
   const status: keyof typeof STATUS_GLYPH = running
     ? "running"
     : view.failed
@@ -184,11 +253,14 @@ export function Subagent({
       class="subagent-card"
       label={
         <span class="subagent-header">
-          <span class="subagent-name">
-            Subagent ·{" "}
-            {single
-              ? single.agent
-              : `${calls.length.toLocaleString("en")} agents`}
+          <span class="subagent-identity">
+            <span class="subagent-name">
+              Subagent ·{" "}
+              {single
+                ? single.call.agent
+                : `${calls.length.toLocaleString("en")} agents`}
+            </span>
+            <SubagentModelLabel {...(single ?? sharedLabel(agents))} />
           </span>
           {counts === "" ? (
             <SubagentStatusView status={status} />
@@ -209,7 +281,12 @@ export function Subagent({
       {deferred ? (
         <DeferredToolBody url={deferred} />
       ) : (
-        <SubagentContent view={view} call={call} actions={actions} />
+        <SubagentContent
+          view={view}
+          call={call}
+          actions={actions}
+          agents={agents}
+        />
       )}
     </SubagentDisclosure>
   );
@@ -219,17 +296,18 @@ export function SubagentContent({
   view,
   call,
   actions,
+  agents = resolvedAgents(view, call, actions),
 }: {
   view: SubagentView;
   call: ToolCallView;
   actions?: ItemActions;
+  agents?: ReturnType<typeof resolvedAgents>;
 }) {
-  const { calls, runs } = view;
-  const single = calls.length === 1 ? calls[0] : undefined;
+  const single = agents.length === 1 ? agents[0] : undefined;
   const raw = call.result?.text ?? "";
   return (
     <div class="tool-result" hx-morph-skip={call.result ? true : undefined}>
-      {runs === null && call.result ? (
+      {view.runs === null && call.result ? (
         <div class="subagent-body subagent-result">
           <div class="subagent-section-label">Result</div>
           <Markdown
@@ -239,21 +317,25 @@ export function SubagentContent({
         </div>
       ) : null}
       {single ? (
-        <SubagentBody call={single} run={runs?.[0]} actions={actions} />
+        <SubagentBody agent={single} actions={actions} />
       ) : (
-        calls.map((item, index) => (
+        agents.map((agent) => (
           <SubagentDisclosure
             class="subagent-agent"
             label={
               <span class="subagent-header">
-                <span class="subagent-name">{item.agent}</span>
-                <SubagentStatusView
-                  status={runs?.[index]?.status ?? "unknown"}
-                />
+                <span class="subagent-identity">
+                  <span class="subagent-name">{agent.call.agent}</span>
+                  <SubagentModelLabel
+                    model={agent.model}
+                    thinking={agent.thinking}
+                  />
+                </span>
+                <SubagentStatusView status={agent.status} />
               </span>
             }
           >
-            <SubagentBody call={item} run={runs?.[index]} actions={actions} />
+            <SubagentBody agent={agent} actions={actions} />
           </SubagentDisclosure>
         ))
       )}

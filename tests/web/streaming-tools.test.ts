@@ -205,6 +205,23 @@ it("updates running subagent progress and fetches its result when it completes o
             id: "call-rich-subagent",
             name: "subagent",
             progress: "checking results",
+            subagent: [
+              {
+                agent: "reviewer",
+                callIndex: 1,
+                status: "running",
+                model: "provider/check",
+                thinking: "medium",
+              },
+              {
+                agent: "explore",
+                callIndex: 0,
+                status: "completed",
+                model: "provider/check",
+                thinking: "medium",
+                cwd: "/live/worktree",
+              },
+            ],
           },
         ],
       },
@@ -212,6 +229,23 @@ it("updates running subagent progress and fetches its result when it completes o
     "activity",
   );
   await expect.poll(() => card.textContent).toContain("checking results");
+  expect(card.querySelector("summary .subagent-model")?.textContent).toBe(
+    "check · medium",
+  );
+  expect(card.querySelector("summary .subagent-status-running")).not.toBeNull();
+  const rows = card.querySelectorAll(".subagent-agent");
+  expect(
+    rows[0]?.querySelector("summary .subagent-status-completed"),
+  ).not.toBeNull();
+  expect(rows[0]?.querySelector(".subagent-meta")?.textContent).toBe(
+    "worktree",
+  );
+  expect(
+    rows[1]?.querySelector("summary .subagent-status-running"),
+  ).not.toBeNull();
+  expect(rows[1]?.querySelector("summary .subagent-model")?.textContent).toBe(
+    "check · medium",
+  );
   expect(document.body.textContent?.split("checking results")).toHaveLength(2);
   expect(document.body.textContent).not.toContain("reading files");
   expect(document.querySelector(".chat-activity")).toBeNull();

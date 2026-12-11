@@ -116,8 +116,8 @@ export type ScriptedStep =
   | {
       tool: string;
       arguments?: unknown;
-      /** Lines the tool reports while it runs, one per tick. */
-      progress?: string[];
+      /** Progress lines or header updates the tool reports, one per tick. */
+      progress?: (string | Pick<RunningTool, "progress" | "subagent">)[];
       result?: string;
       isError?: boolean;
       details?: JsonValue;
@@ -639,8 +639,14 @@ class FakeLiveSession implements LiveSession {
       this.partialArguments = undefined;
       parentId = this.settle(parentId, content);
       content = [];
-      for (const line of step.progress ?? []) {
-        this.tools = [{ id: callId, name: step.tool, progress: line }];
+      for (const update of step.progress ?? []) {
+        this.tools = [
+          {
+            id: callId,
+            name: step.tool,
+            ...(typeof update === "string" ? { progress: update } : update),
+          },
+        ];
         this.emit({ type: "activity" });
         await this.wait();
       }

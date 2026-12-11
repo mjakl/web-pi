@@ -266,9 +266,15 @@ export function TurnFragment({
       .filter((tool) => tool.progress !== undefined)
       .map((tool) => [tool.id, tool.progress ?? ""]),
   );
+  const subagentLive = Object.fromEntries(
+    (status?.tools ?? []).flatMap((tool) =>
+      tool.subagent === undefined ? [] : [[tool.id, tool.subagent] as const],
+    ),
+  );
   const turnActions: ItemActions = {
     ...actions,
     ...(finished ? { live: true } : {}),
+    ...(Object.keys(subagentLive).length > 0 ? { subagentLive } : {}),
     ...(Object.keys(progress).length > 0 ? { progress } : {}),
     ...(status?.running === true ? { streaming: true } : {}),
   };

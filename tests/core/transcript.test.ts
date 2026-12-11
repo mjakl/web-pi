@@ -3,10 +3,12 @@ import { conversationRail } from "@core/conversation-rail";
 import {
   assistantItem,
   deferThinking,
+  pairSubagentLive,
   preview,
   projectTranscript,
   toolPreview,
   toolProgress,
+  toolSubagentLive,
 } from "@core/transcript";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -213,6 +215,84 @@ describe("projectTranscript", () => {
     expect(call?.kind === "tool" && call.call.result?.isError).toBe(true);
   });
 
+  it("projects only live header fields, retaining the positions of valid runs", () => {
+    const item = {
+      agent: "ux",
+      exitCode: -1,
+      messages: ["large"],
+      output: "output",
+      stderr: "error",
+      prompt: "prompt",
+    };
+    const live = toolSubagentLive({
+      details: {
+        kind: "pi-subagent",
+        results: [
+          { ...item, exitCode: NaN },
+          {
+            ...item,
+            model: "provider/model",
+            thinking: "medium",
+            session: { cwd: "/repo" },
+          },
+          { ...item, callIndex: 9, exitCode: 0 },
+          { ...item, exitCode: 1 },
+          { ...item, processError: true },
+          { ...item, processError: true, stopReason: "aborted" },
+          { ...item, exitCode: -2 },
+          { ...item, callIndex: -1 },
+          { ...item, callIndex: 0.5 },
+          { ...item, agent: null },
+        ],
+      },
+    });
+    expect(live).toEqual([
+      {
+        agent: "ux",
+        callIndex: 1,
+        status: "running",
+        model: "provider/model",
+        thinking: "medium",
+        cwd: "/repo",
+      },
+      { agent: "ux", callIndex: 9, status: "completed" },
+      { agent: "ux", callIndex: 3, status: "failed" },
+      { agent: "ux", callIndex: 4, status: "failed" },
+      { agent: "ux", callIndex: 5, status: "cancelled" },
+      { agent: "ux", callIndex: 6, status: "unknown" },
+    ]);
+  });
+
+  it("ignores malformed or unrelated partial results", () => {
+    for (const partial of [
+      null,
+      {},
+      { details: [] },
+      { details: { kind: "other", results: [{ agent: "ux", exitCode: 0 }] } },
+      ...[{}, [], [null, { agent: "ux", exitCode: "0" }]].map((results) => ({
+        details: { kind: "pi-subagent", results },
+      })),
+    ]) {
+      expect(toolSubagentLive(partial)).toBeUndefined();
+    }
+  });
+
+  it("pairs live runs by index or position only when the agent matches", () => {
+    const calls = ["ux", "docs", "ux", "writer"].map((agent) => ({
+      agent,
+      prompt: "read",
+    }));
+    const ux = { agent: "ux", callIndex: 2, status: "running" } as const;
+    const docs = { agent: "docs", status: "completed" } as const;
+    const paired = pairSubagentLive(calls, [
+      ux,
+      docs,
+      { ...ux, callIndex: 3 },
+      { ...ux, callIndex: 100 },
+    ]);
+    expect(paired).toEqual([undefined, docs, ux, undefined]);
+  });
+
   it("pairs subagent runs with their calls and refuses a mismatch", () => {
     const calls = {
       type: "toolCall",
@@ -220,7 +300,12 @@ describe("projectTranscript", () => {
       name: "subagent",
       arguments: {
         calls: [
-          { agent: "explorer", prompt: "look around", model: "fake-1" },
+          {
+            agent: "explorer",
+            prompt: "look around",
+            model: "fake-1",
+            thinking: "low",
+          },
           { agent: "writer", prompt: "write it up" },
         ],
       },
@@ -232,6 +317,7 @@ describe("projectTranscript", () => {
           agent: "explorer",
           exitCode: 0,
           model: "fake-1",
+          thinking: "high",
           messages: [
             {
               role: "assistant",
@@ -250,11 +336,13 @@ describe("projectTranscript", () => {
     if (item?.kind !== "assistant") throw new Error("expected an assistant");
     const block = item.blocks[0];
     if (block?.kind !== "tool") throw new Error("expected a tool call");
+    expect(block.call.subagent?.calls[0]?.thinking).toBe("low");
     expect(block.call.subagent?.runs).toEqual([
       {
         status: "completed",
         output: "found it",
         model: "fake-1",
+        thinking: "high",
         captureTruncated: false,
         handledWithoutAgent: false,
       },

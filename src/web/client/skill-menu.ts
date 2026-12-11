@@ -37,6 +37,7 @@ export function setUpSkillMenu(
   let generation = 0;
   let currentQuery = "";
   let navigated = false;
+  let renderedBody = "";
   const menu = createMenu(
     "skill-menu",
     (item) => {
@@ -65,9 +66,14 @@ export function setUpSkillMenu(
     menu.close();
   }
 
-  function render(query: string, catalog: readonly SkillCompletion[]): void {
+  function render(
+    query: string,
+    catalog: readonly SkillCompletion[],
+    background = false,
+  ): void {
+    const preserve = background && menu.isOpen() && query === currentQuery;
     currentQuery = query;
-    navigated = false;
+    if (!preserve) navigated = false;
     const selected = skills.selectedIds();
     const matches = rankSkillCompletions(catalog, currentQuery, selected);
     const count = matches.length;
@@ -87,8 +93,23 @@ export function setUpSkillMenu(
           .map((skill, i) => row(skill, i, selected.has(skill.id)))
           .join("")
       : '<div class="composer-command-empty">No skills found</div>';
+    if (preserve && body === renderedBody) return;
+    renderedBody = body;
+    const activeId = preserve
+      ? menu.element.querySelector<HTMLElement>('[data-active="true"]')
+          ?.dataset["skillId"]
+      : undefined;
+    const hint = count
+      ? `<span class="composer-menu-hint">${currentQuery || navigated ? "Tab / Enter" : "Tab"}</span>`
+      : "";
     menu.render(
-      `<div class="composer-menu-header"><span>Skills · ${String(count)} ${noun}</span><span class="composer-menu-hint">${currentQuery ? "Tab / Enter" : "Tab"}</span></div><div class="composer-command-list">${body}</div>`,
+      `<div class="composer-menu-header"><span>Skills · ${String(count)} ${noun}</span>${hint}</div><div class="composer-command-list">${body}</div>`,
+      activeId
+        ? Math.max(
+            0,
+            matches.findIndex((skill) => skill.id === activeId),
+          )
+        : 0,
     );
   }
   form.addEventListener(
@@ -117,7 +138,8 @@ export function setUpSkillMenu(
         )
           return;
         const current = tokenAtCaret();
-        if (current && skills.catalog) render(current.query, skills.catalog);
+        if (current && skills.catalog)
+          render(current.query, skills.catalog, true);
         else close();
       });
     },

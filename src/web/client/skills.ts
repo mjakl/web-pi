@@ -89,6 +89,30 @@ export function setUpSkills(
       ...(results?.querySelectorAll<HTMLElement>("[data-skill-id]") ?? []),
     ];
   }
+  function syncChipOverflow(): void {
+    if (!chips) return;
+    chips.classList.toggle(
+      "has-overflow-right",
+      chips.scrollWidth - chips.clientWidth - chips.scrollLeft > 1,
+    );
+    chips.classList.toggle("has-overflow-left", chips.scrollLeft > 1);
+  }
+  if (chips) {
+    chips.addEventListener("scroll", syncChipOverflow, {
+      passive: true,
+      signal,
+    });
+    window.addEventListener("resize", syncChipOverflow, { signal });
+    const resize = new ResizeObserver(syncChipOverflow);
+    resize.observe(chips);
+    signal.addEventListener(
+      "abort",
+      () => {
+        resize.disconnect();
+      },
+      { once: true },
+    );
+  }
   function paint(): void {
     if (signal.aborted || !form.isConnected) return;
     if (field) field.value = JSON.stringify(draft.skills);
@@ -96,9 +120,11 @@ export function setUpSkills(
       ? `Skills (${String(draft.skills.length)})`
       : "Skills";
     if (label) label.textContent = title;
-    const unavailable = draft.skills.filter(
-      (skill) => catalog && !known.has(skill.id),
-    );
+    const unavailable: SkillSelection[] = [];
+    const available: SkillSelection[] = [];
+    for (const skill of draft.skills) {
+      (catalog && !known.has(skill.id) ? unavailable : available).push(skill);
+    }
     trigger?.classList.toggle("has-unavailable", unavailable.length > 0);
     trigger?.setAttribute(
       "aria-label",
@@ -112,15 +138,15 @@ export function setUpSkills(
           ? document.activeElement.dataset["removeSkillId"]
           : undefined;
       chips.replaceChildren(
-        ...draft.skills.map((skill) =>
-          chip(skill, unavailable.includes(skill)),
-        ),
+        ...unavailable.map((skill) => chip(skill, true)),
+        ...available.map((skill) => chip(skill, false)),
       );
       chips.hidden = draft.skills.length === 0;
       if (focused)
         [...chips.querySelectorAll("button")]
           .find((button) => button.dataset["removeSkillId"] === focused)
           ?.focus();
+      syncChipOverflow();
     }
     paintOptions();
   }
@@ -325,14 +351,17 @@ export function setUpSkills(
     "click",
     (event) => {
       if (!(event.target instanceof Element)) return;
-      const button = event.target.closest<HTMLElement>(
+      const button = event.target.closest<HTMLButtonElement>(
         "[data-remove-skill-id]",
       );
-      const index = draft.skills.findIndex(
-        (skill) => skill.id === button?.dataset["removeSkillId"],
-      );
+      if (!button) return;
+      const index = [...chips.querySelectorAll("button")].indexOf(button);
       if (index < 0) return;
-      replace(draft.skills.filter((_, i) => i !== index));
+      replace(
+        draft.skills.filter(
+          (skill) => skill.id !== button.dataset["removeSkillId"],
+        ),
+      );
       const remaining = chips.querySelectorAll("button");
       (
         remaining[index] ??

@@ -320,6 +320,21 @@
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
+.composer-skill-chips.has-overflow-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+.composer-skill-chips.has-overflow-left {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.composer-skill-chips.has-overflow-left.has-overflow-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
 .composer-skill-chip {
   position: relative;
   display: flex;
@@ -343,6 +358,7 @@
   white-space: nowrap;
 }
 .composer-skill-chip-icon {
+  margin-right: var(--space-1);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;

@@ -75,7 +75,7 @@ export function CommandMenu({
     <>
       <div class="composer-menu-header">
         <span>Slash commands · {commandLabel(count, query)}</span>
-        <span class="composer-menu-hint">Tab / Enter</span>
+        {count > 0 && <span class="composer-menu-hint">Tab / Enter</span>}
       </div>
       <div class="composer-command-list">
         {count === 0 ? (

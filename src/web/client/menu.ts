@@ -4,7 +4,7 @@
 export type Menu = {
   readonly element: HTMLElement;
   isOpen(): boolean;
-  render(html: string): void;
+  render(html: string, activeIndex?: number): void;
   close(): void;
   move(delta: number): void;
   applyActive(): boolean;
@@ -95,11 +95,11 @@ export function createMenu(
   return {
     element,
     isOpen: () => !element.hidden,
-    render(html) {
+    render(html, activeIndex = 0) {
       if (signal?.aborted) return;
       element.innerHTML = html;
       element.hidden = false;
-      index = 0;
+      index = activeIndex;
       paint(index);
     },
     close() {

@@ -1,4 +1,4 @@
-import { skillsConflict } from "@core/composer";
+import { skillsConflict, type SlashCommand } from "@core/composer";
 import type { SkillSelection } from "@core/ports";
 import { userEntry } from "@adapters/fake/index";
 import { encodeSkillPrompt, recallSkillPrompts } from "@core/skill-prompt";
@@ -25,25 +25,22 @@ import {
 
 const alpha = { id: "/repo/.agents/skills/alpha/SKILL.md", name: "alpha" };
 const beta = { id: "/home/user/.agents/skills/beta/SKILL.md", name: "beta" };
-const menu = render(
-  SkillsMenu({
-    commands: [
-      {
-        source: "skill",
-        name: "skill:alpha",
-        description: "Review code",
-        skillId: alpha.id,
-      },
-      {
-        source: "skill",
-        name: "skill:beta",
-        description: "Explain tests",
-        manual: true,
-        skillId: beta.id,
-      },
-    ],
-  }),
-);
+const catalog: SlashCommand[] = [
+  {
+    source: "skill",
+    name: "skill:alpha",
+    description: "Review code",
+    skillId: alpha.id,
+  },
+  {
+    source: "skill",
+    name: "skill:beta",
+    description: "Explain tests",
+    manual: true,
+    skillId: beta.id,
+  },
+];
+const menu = render(SkillsMenu({ commands: catalog }));
 
 function page({
   sessionId = "s1",
@@ -286,6 +283,9 @@ describe("skill selection", () => {
     );
     expect(query(".composer-menu-header").textContent).toContain("0 commands");
     expect(document.querySelector("[data-index]")).toBeNull();
+    expect(
+      document.querySelector(".composer-menu-header .composer-menu-hint"),
+    ).toBeNull();
   });
 
   it("restores selections across reload, empty server override, and new-session promotion", async () => {
@@ -456,9 +456,15 @@ describe("skill chips and inline completion", () => {
     expect(byId("skills-trigger").getAttribute("aria-label")).toContain(
       "unavailable",
     );
+    expect(selected()).toEqual([alpha, removed, beta]);
+    expect(
+      [...byId("skill-chips").children].map((chip) =>
+        chip.getAttribute("title"),
+      ),
+    ).toEqual([removed.name, alpha.name, beta.name]);
     type(area(), "");
     click(remove("unavailable skill <old>"));
-    expect(document.activeElement).toBe(remove("skill beta"));
+    expect(document.activeElement).toBe(remove("skill alpha"));
     expect(selected()).toEqual([alpha, beta]);
     expect(byId("skills-trigger").getAttribute("aria-label")).toBe(
       "Skills (2)",
@@ -591,6 +597,67 @@ describe("skill chips and inline completion", () => {
     expect(body.get("skills")).toBe("[]");
   });
 
+  it.each([false, true])(
+    "keeps the navigated bare-$ pick across a refresh (changed: %s)",
+    async (changed) => {
+      const fetch = mockFetch(() => text(menu));
+      const { submits } = page();
+      await setup();
+      type(area(), "$");
+      await flush();
+      type(area(), "");
+      vi.advanceTimersByTime(10_001);
+      const pending = Promise.withResolvers<Response>();
+      fetch.mockImplementation(() => pending.promise);
+      type(area(), "$");
+      keydown(area(), "ArrowDown");
+      const active = () => query('#skill-menu [data-active="true"]');
+      const before = active();
+      expect(before.dataset["skillId"]).toBe(alpha.id);
+      // Another manual skill moves alpha down one row in the refreshed list.
+      const commands = [...catalog];
+      if (changed)
+        commands.push({
+          source: "skill",
+          name: "skill:gamma",
+          description: "Gamma",
+          skillId: "gamma",
+          manual: true,
+        });
+      pending.resolve(text(render(SkillsMenu({ commands }))));
+      await flush();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(active().dataset["skillId"]).toBe(alpha.id);
+      if (changed) expect(active().dataset["index"]).toBe("2");
+      else expect(active()).toBe(before);
+      expect(hint()).toBe("Tab / Enter");
+      keydown(area(), "Enter");
+      expect(selected()).toEqual([alpha]);
+      expect(submits).toHaveLength(0);
+    },
+  );
+
+  it("marks only chip strip edges with more content beyond them", async () => {
+    mockFetch(() => text(menu));
+    page({ skills: [alpha] });
+    const chips = byId("skill-chips");
+    Object.defineProperties(chips, {
+      scrollWidth: { value: 300 },
+      clientWidth: { value: 100 },
+    });
+    await setup();
+    expect(chips.classList.contains("has-overflow-right")).toBe(true);
+    expect(chips.classList.contains("has-overflow-left")).toBe(false);
+    chips.scrollLeft = 100;
+    chips.dispatchEvent(new Event("scroll"));
+    expect(chips.classList.contains("has-overflow-right")).toBe(true);
+    expect(chips.classList.contains("has-overflow-left")).toBe(true);
+    chips.scrollLeft = 199;
+    chips.dispatchEvent(new Event("scroll"));
+    expect(chips.classList.contains("has-overflow-right")).toBe(false);
+    expect(chips.classList.contains("has-overflow-left")).toBe(true);
+  });
+
   it("keeps the previous catalog immediately usable during a refresh and reconciles missing skills", async () => {
     const fetch = mockFetch(() => text(menu));
     page({ skills: [alpha] });
@@ -635,6 +702,7 @@ describe("skill chips and inline completion", () => {
     type(area(), "$");
     await flush();
     expect(byId("skill-menu").textContent).toContain("No skills found");
+    expect(byId("skill-menu").querySelector(".composer-menu-hint")).toBeNull();
     keydown(area(), "ArrowDown");
     keydown(area(), "Enter");
     expect(submits).toHaveLength(1);

@@ -1075,6 +1075,7 @@
 @media (max-width: 640px) {
   .shell-session-title {
     display: block;
+    padding-inline: var(--space-4);
     flex: 1 1 0;
     min-width: 0;
     overflow: hidden;

@@ -255,7 +255,8 @@
 .anchored-menu.opens-up.menu-skills-selector {
   right: anchor(right);
   left: auto;
-  position-try-fallbacks: --skills-at-left-edge;
+  /* The shorthand also works in Chrome 125–127, before the longhand rename. */
+  position-try: --skills-at-left-edge;
   width: min(400px, calc(100vw - 16px));
   max-height: 60vh;
   display: flex;
@@ -928,7 +929,7 @@ button.extension-widget-trigger:focus-visible {
 
 @media (max-height: 500px) {
   .chat-input {
-    padding-block: var(--space-2) 0;
+    padding-block: var(--space-2);
   }
   .composer-surface {
     padding-block: var(--space-3) var(--space-2);

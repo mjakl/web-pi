@@ -121,6 +121,15 @@ try {
         );
         if (Math.abs(measure() - 0.35 * 180) > 1)
           throw new Error("Keyboard viewport cap ignored");
+        if (height <= 500) {
+          evaluate(`(() => {
+            const surface = document.querySelector('.composer-surface').getBoundingClientRect();
+            if (surface.top < 0 || surface.bottom >= 180) throw new Error('Keyboard viewport clips the composer or its bottom inset');
+            const list = document.querySelector('.session-list').getBoundingClientRect();
+            const explorer = document.querySelector('#explorer-section').getBoundingClientRect();
+            if (list.height <= 0 || list.bottom > explorer.top) throw new Error('Keyboard viewport hides the session list or overlaps the explorer');
+          })()`);
+        }
         evaluate(
           "document.documentElement.style.removeProperty('--app-viewport-height')",
         );

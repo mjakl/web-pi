@@ -333,6 +333,12 @@
   font-size: var(--text-xs);
   color: var(--text-dim);
 }
+.session-row-location.is-unavailable {
+  color: var(--warning);
+}
+.session-row-location.is-unavailable .session-row-folder {
+  text-decoration: line-through;
+}
 .session-row:has(.session-shortcut:not([hidden])) .session-row-title {
   padding-right: 80px;
 }
@@ -420,11 +426,12 @@
   flex: 1 1 auto;
   overflow-y: auto;
   padding: 0;
-  min-height: 80px;
+  min-height: 0;
 }
 .sidebar-session-nav {
   display: flex;
-  min-height: 0;
+  min-height: min(80px, 50%);
+  overflow: hidden;
   flex: 1 1 0;
   flex-direction: column;
 }
@@ -503,8 +510,8 @@
 
 /* SessionSidebar.tsx L1705-L1860: the explorer folds to its header row. The
    toggle's aria-expanded is the state; client/sidebar.ts flips it and keeps
-   it in localStorage. Open, the section shares the sidebar with the list
-   (flex 1 1 0) and the chevron points down; closed, it is the header row
+   it in localStorage. Open, the section uses up to half the sidebar
+   and the chevron points down; closed, it is the header row
    alone at the footer height, and pi-web renders neither the body nor the
    changes and search toggles. Those hide here rather than with `hidden`,
    which client/files.ts owns on the changes toggle. */

@@ -359,11 +359,11 @@ composer with a marker that wins over the stored draft, even when the request's
 text is empty.
 
 The composer's rules live in `src/core/composer.ts`, which the client bundle
-imports: slash ranking, `@` queries and fzf ranking, insert text, history
-cycling and attachment limits run in the browser where a round trip would be
-felt and are unit-tested on the server. The `@` menu and shared settings use
-JSON endpoints, since a keystroke cannot wait for a rendered fragment;
-everything else the composer opens is server-rendered HTML.
+imports: slash ranking, `$` and `@` queries, fzf ranking, insert text, history
+cycling and attachment limits. The `@` menu and shared settings use JSON
+endpoints, since a keystroke cannot wait for a rendered fragment; the `$` menu
+filters the catalog from the server-rendered Skills popover fragment. Neither
+menu needs a request per keystroke for a cached list.
 
 Non-image attachments cross the workspace's `UploadStore` port, not the
 read-only `Files` port. `workspace.send` saves the complete batch before

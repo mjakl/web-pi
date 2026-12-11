@@ -47,6 +47,14 @@ export function replaceRange(
   text: string,
   caret: number,
 ): void {
+  // A skill pick deletes a token. Let the editor record that deletion in
+  // native undo history and emit input, rather than resetting its value.
+  if (text === "" && end > start) {
+    area.focus();
+    area.setSelectionRange(start, end);
+    // oxlint-disable-next-line typescript/no-deprecated -- no replacement supports the textarea undo stack.
+    if (document.execCommand?.("delete")) return;
+  }
   area.value = area.value.slice(0, start) + text + area.value.slice(end);
   const position = start + caret;
   area.setSelectionRange(position, position);

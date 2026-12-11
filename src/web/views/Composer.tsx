@@ -26,19 +26,17 @@ import {
 
 // pi-web's ChatInput (components/ChatInput.tsx): one column
 // holding the banners, the queue panel, the 24px-radius surface and its
-// toolbar. The server renders the composer and every menu it opens; the client
-// bundle owns only the keyboard, the local file index, and attachment previews,
-// which cannot come from a round trip.
+// toolbar. Inline file and skill completion use browser-side catalogs.
 
-const SOURCE_LABEL: Record<SlashSource, string> = {
+type CommandSource = Exclude<SlashSource, "skill">;
+const SOURCE_LABEL: Record<CommandSource, string> = {
   builtin: "Built-in",
   extension: "Extensions",
   prompt: "Prompts",
-  skill: "Skills",
 };
 
 /** pi-web groups the list in this order, whatever order the commands arrive in. */
-const SOURCE_ORDER: SlashSource[] = ["builtin", "extension", "prompt", "skill"];
+const SOURCE_ORDER: CommandSource[] = ["builtin", "extension", "prompt"];
 
 /** "1 match" / "N matches", as pi-web labels the `@` file menu. */
 export function matchLabel(count: number): string {
@@ -71,17 +69,25 @@ export function CommandMenu({
     source,
     items: commands.filter((command) => command.source === source),
   })).filter((group) => group.items.length > 0);
+  const count = groups.reduce((sum, group) => sum + group.items.length, 0);
   let index = -1;
   return (
     <>
       <div class="composer-menu-header">
-        <span>Slash commands · {commandLabel(commands.length, query)}</span>
+        <span>Slash commands · {commandLabel(count, query)}</span>
         <span class="composer-menu-hint">Tab / Enter</span>
       </div>
       <div class="composer-command-list">
-        {commands.length === 0 ? (
+        {count === 0 ? (
           <div class="composer-command-empty">
-            No extension, prompt, or skill commands found
+            {query === "" ? (
+              "No commands available"
+            ) : (
+              <>
+                No matching commands · skills use{" "}
+                <span class="composer-menu-hint">$</span>
+              </>
+            )}
           </div>
         ) : (
           groups.map((group) => (
@@ -658,8 +664,20 @@ export function Composer({
             class="menu-surface menu-panel composer-completion-panel"
             hidden
           />
+          <div
+            id="skill-menu"
+            class="menu-surface menu-panel composer-completion-panel"
+            hidden
+          />
           <div class="composer-surface">
             <div id="image-previews" class="composer-image-previews" hidden />
+            <div
+              id="skill-chips"
+              class="composer-skill-chips"
+              role="group"
+              aria-label="Selected skills"
+              hidden
+            />
             <ComposerText draft={draft} skills={skills} />
             <div class="composer-toolbar">
               <button

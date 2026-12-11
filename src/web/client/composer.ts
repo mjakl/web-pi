@@ -37,6 +37,7 @@ import {
   watchSubmissions,
 } from "./submissions.ts";
 import { setUpSlashMenu } from "./slash-menu.ts";
+import { setUpSkillMenu } from "./skill-menu.ts";
 import { setUpSkills } from "./skills.ts";
 import {
   focusSessionInput,
@@ -186,6 +187,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
   const cancelDictation = setUpDictation(form, signal);
   const drafts = setUpDrafts(sessionId, cwd, textarea, signal);
   const skills = setUpSkills(form, syncAction, signal);
+  const skillMenu = setUpSkillMenu(form, skills, signal);
   syncAction();
 
   let keyboardBehavior: "steer" | "followUp" | undefined;
@@ -227,6 +229,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
     cycle = null;
     slash.refresh();
     at.refresh();
+    skillMenu.refresh();
     shellHint(area.value);
     drafts.save(area.value);
     syncAction();
@@ -330,6 +333,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       saveDraft(draft);
       slash.close();
       at.close();
+      skillMenu.close();
       cycle = null;
       syncAction();
       area.focus({ preventScroll: true });
@@ -477,6 +481,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
           cancelDictation();
           setComposerValue(area, entry?.text ?? "");
           skills.restore(entry?.skills ?? []);
+          skillMenu.close();
           cycle = step.cycle;
           return;
         }
@@ -490,6 +495,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       }
       if (slash.handleKey(event, sendNow)) return;
       if (at.handleKey(event, sendNow)) return;
+      if (skillMenu.handleKey(event, sendNow)) return;
       if (sendNow) {
         event.preventDefault();
         submit(event.altKey ? "followUp" : "steer");

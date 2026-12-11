@@ -68,8 +68,16 @@ upgrade and restart limits.
 
 ## Composer
 
-- Slash completion combines built-ins, extension commands, prompt templates, and
-  skills. Commands that require idle state are refused while running.
+- `/` completes commands only: built-ins, extension commands, and prompt
+  templates. Commands that require idle state are refused while running.
+- Type `$` at the start of a word in your message to find a skill by name
+  (case-sensitive). Pick with Tab, a click, or Enter on a match. On a bare `$`,
+  Enter keeps its usual behavior unless you navigate the list first. Picking
+  removes the token and adds a removable chip above the editor; an unpicked
+  `$name` stays literal text. The **Skills** dropdown edits the same selection
+  and flags skills that are no longer available. At viewport heights of 500px or
+  less the chips are hidden; use the dropdown to remove them. A manually typed
+  or pasted leading `/skill:name` still works.
 - `@` supports indexed project files, directory-by-directory path completion,
   quoted paths, and line-range references. Names are ranked with fzf's
   algorithm, so an abbreviation can span folder and file names (`@rtcomp` finds

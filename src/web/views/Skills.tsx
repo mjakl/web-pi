@@ -2,7 +2,7 @@ import type { SlashCommand } from "@core/composer";
 import type { SkillSelection } from "@core/ports";
 import { ChevronDownIcon } from "./icons.tsx";
 
-/** A fragment loaded when the Skills popover opens. Identity is the discovered skill's file path, not its display name. */
+/** The shared popover and inline completion catalog. Identity is the discovered skill's file path, not its display name. */
 export function SkillsMenu({ commands }: { commands: SlashCommand[] }) {
   return (
     <div
@@ -29,6 +29,7 @@ export function SkillsMenu({ commands }: { commands: SlashCommand[] }) {
             aria-selected="false"
             data-skill-id={command.skillId}
             data-skill-name={command.name.slice("skill:".length)}
+            data-skill-description={command.description}
             data-skill-search={`${command.name} ${command.description}`}
           >
             <span class="composer-model-check-space" aria-hidden="true" />
@@ -118,6 +119,10 @@ export function SkillsSelector({
           aria-label="Select skills"
           aria-multiselectable="true"
         />
+        <div class="composer-skills-hint">
+          Type <span class="composer-menu-hint">$</span> in your message to add
+          a skill
+        </div>
       </div>
     </div>
   );

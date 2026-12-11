@@ -1,3 +1,5 @@
+import type { SkillCompletion } from "@core/composer";
+import { ATTACHMENT_REMOVE_ICON, SKILL_WARNING_ICON } from "@web/views/icons";
 import type { SkillSelection } from "@core/ports";
 import { skillSelections, uniqueSkills } from "@core/skill-prompt";
 import {
@@ -13,7 +15,38 @@ function parse(value: string | undefined): SkillSelection[] {
   return skillSelections(value ?? "[]") ?? [];
 }
 
+function chip(skill: SkillSelection, unavailable: boolean): HTMLElement {
+  const item = document.createElement("span");
+  item.className = "composer-skill-chip";
+  item.title = skill.name;
+  if (unavailable) {
+    item.classList.add("is-unavailable");
+    const icon = document.createElement("span");
+    icon.className = "composer-skill-chip-icon";
+    icon.innerHTML = SKILL_WARNING_ICON;
+    item.append(icon);
+  }
+  const name = document.createElement("span");
+  name.className = "composer-skill-chip-name";
+  name.textContent = skill.name;
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "composer-skill-chip-remove";
+  remove.dataset["removeSkillId"] = skill.id;
+  remove.setAttribute(
+    "aria-label",
+    `Remove ${unavailable ? "unavailable " : ""}skill ${skill.name}`,
+  );
+  remove.innerHTML = ATTACHMENT_REMOVE_ICON;
+  item.append(name, remove);
+  return item;
+}
+
 export type SkillDrafts = {
+  readonly catalog: readonly SkillCompletion[] | undefined;
+  load(): Promise<void> | undefined;
+  selectedIds(): Set<string>;
+  add(skill: SkillSelection): void;
   count(): number;
   restore(skills: SkillSelection[]): void;
 };
@@ -24,6 +57,7 @@ export function setUpSkills(
   changed: () => void,
   signal: AbortSignal,
 ): SkillDrafts {
+  const chips = form.querySelector<HTMLElement>("#skill-chips");
   const field = form.querySelector<HTMLInputElement>("#composer-skills");
   const label = form.querySelector<HTMLElement>("#skills-label");
   const menu = form.querySelector<HTMLElement>("#skills-menu");
@@ -44,30 +78,62 @@ export function setUpSkills(
     saveDraft(draft);
   }
 
+  let catalog: SkillCompletion[] | undefined;
+  let known = new Set<string>();
+  // Popover, restored chips and inline completion share this form-scoped request.
+  let loadedAt = 0;
+  let pending: Promise<void> | undefined;
+
   function rows(): HTMLElement[] {
     return [
       ...(results?.querySelectorAll<HTMLElement>("[data-skill-id]") ?? []),
     ];
   }
   function paint(): void {
-    if (signal.aborted) return;
+    if (signal.aborted || !form.isConnected) return;
     if (field) field.value = JSON.stringify(draft.skills);
     const title = draft.skills.length
       ? `Skills (${String(draft.skills.length)})`
       : "Skills";
     if (label) label.textContent = title;
-    trigger?.setAttribute("aria-label", title);
-    for (const old of results?.querySelectorAll(
-      ".composer-skill-unavailable",
-    ) ?? [])
+    const unavailable = draft.skills.filter(
+      (skill) => catalog && !known.has(skill.id),
+    );
+    trigger?.classList.toggle("has-unavailable", unavailable.length > 0);
+    trigger?.setAttribute(
+      "aria-label",
+      unavailable.length
+        ? `Skills (${String(draft.skills.length)}, unavailable)`
+        : title,
+    );
+    if (chips) {
+      const focused =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement.dataset["removeSkillId"]
+          : undefined;
+      chips.replaceChildren(
+        ...draft.skills.map((skill) =>
+          chip(skill, unavailable.includes(skill)),
+        ),
+      );
+      chips.hidden = draft.skills.length === 0;
+      if (focused)
+        [...chips.querySelectorAll("button")]
+          .find((button) => button.dataset["removeSkillId"] === focused)
+          ?.focus();
+    }
+    paintOptions();
+  }
+  function paintOptions(): void {
+    for (const old of results?.querySelectorAll("[data-selected-only]") ?? [])
       old.remove();
-    const known = new Set(rows().map((row) => row.dataset["skillId"]));
     for (const skill of draft.skills) {
       if (known.has(skill.id)) continue;
       const row = document.createElement("button");
       row.type = "button";
-      row.className =
-        "menu-item composer-skill-option composer-skill-unavailable";
+      row.className = "menu-item composer-skill-option";
+      row.classList.toggle("composer-skill-unavailable", catalog !== undefined);
+      row.dataset["selectedOnly"] = "";
       row.setAttribute("role", "option");
       row.dataset["skillId"] = skill.id;
       row.dataset["skillName"] = skill.name;
@@ -80,7 +146,9 @@ export function setUpSkills(
       name.title = skill.name;
       const note = document.createElement("span");
       note.className = "composer-skill-unavailable-note";
-      note.textContent = "Unavailable · select to remove";
+      note.textContent = catalog
+        ? "Unavailable · select to remove"
+        : "Selected · select to remove";
       row.append(check, name, note);
       results?.append(row);
     }
@@ -124,16 +192,27 @@ export function setUpSkills(
     "skills",
     () => {
       paint();
+      if (draft.skills.length && !catalog) void load();
       changed();
     },
     signal,
   );
 
-  async function load(): Promise<void> {
-    if (!selector || !results) return;
-    results.innerHTML =
-      '<div class="composer-skills-empty" role="status">Loading skills…</div>';
-    paint();
+  function load(): Promise<void> | undefined {
+    if (!pending && (!catalog || Date.now() - loadedAt >= 10_000)) {
+      pending = fetchCatalog().finally(() => {
+        pending = undefined;
+      });
+    }
+    return pending;
+  }
+  async function fetchCatalog(): Promise<void> {
+    if (!selector || !results || signal.aborted || !form.isConnected) return;
+    if (!catalog) {
+      results.innerHTML =
+        '<div class="composer-skills-empty" role="status">Loading skills…</div>';
+      paintOptions();
+    }
     try {
       const response = await fetch(selector.dataset["skillsUrl"] ?? "", {
         signal,
@@ -146,9 +225,17 @@ export function setUpSkills(
       const list = fragment.querySelector(".composer-skills-list");
       if (!list) throw new Error("Missing skills list");
       results.replaceChildren(...list.childNodes);
+      catalog = rows().map((row) => ({
+        id: row.dataset["skillId"] ?? "",
+        name: row.dataset["skillName"] ?? "",
+        description: row.dataset["skillDescription"] ?? "",
+        manual: row.querySelector(".composer-command-manual") !== null,
+      }));
+      known = new Set(catalog.map((skill) => skill.id));
+      loadedAt = Date.now();
       paint();
     } catch {
-      if (signal.aborted || !form.isConnected) return;
+      if (catalog || signal.aborted || !form.isConnected) return;
       results.innerHTML =
         '<div class="composer-skills-empty" role="status">Could not load skills. Close and reopen to retry.</div>';
       paint();
@@ -164,18 +251,12 @@ export function setUpSkills(
         filter?.focus();
       } else if (filter) {
         filter.value = "";
-        paint();
+        paintOptions();
       }
     },
     { signal },
   );
-  filter?.addEventListener(
-    "input",
-    () => {
-      paint();
-    },
-    { signal },
-  );
+  filter?.addEventListener("input", paintOptions, { signal });
   filter?.addEventListener(
     "keydown",
     (event) => {
@@ -240,6 +321,28 @@ export function setUpSkills(
     { signal },
   );
 
+  chips?.addEventListener(
+    "click",
+    (event) => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLElement>(
+        "[data-remove-skill-id]",
+      );
+      const index = draft.skills.findIndex(
+        (skill) => skill.id === button?.dataset["removeSkillId"],
+      );
+      if (index < 0) return;
+      replace(draft.skills.filter((_, i) => i !== index));
+      const remaining = chips.querySelectorAll("button");
+      (
+        remaining[index] ??
+        remaining[index - 1] ??
+        form.querySelector<HTMLElement>("#composer-text")
+      )?.focus();
+    },
+    { signal },
+  );
+
   const seen = new WeakSet<Element>();
   const drain = (): void => {
     if (signal.aborted) return;
@@ -254,7 +357,17 @@ export function setUpSkills(
   if (initialArea) seen.add(initialArea);
   drain();
   paint();
+  if (draft.skills.length) void load();
   return {
+    get catalog() {
+      return catalog;
+    },
+    load,
+    selectedIds: () => new Set(draft.skills.map((skill) => skill.id)),
+    add(skill) {
+      if (!draft.skills.some((selected) => selected.id === skill.id))
+        replace([...draft.skills, skill]);
+    },
     count: () => draft.skills.length,
     restore: replace,
   };

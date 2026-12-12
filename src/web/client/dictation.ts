@@ -17,25 +17,38 @@ type Operation = {
   bytes: number;
 };
 
-/** Owns microphone work for this form; cancel before restoring a draft in place. */
+export type Dictation = {
+  /** Cancel before restoring a draft in place. */
+  cancel: () => void;
+  /** Another microphone owner names why Dictate is unavailable, or frees it. */
+  block: (reason: string | null) => void;
+};
+
+/**
+ * Owns microphone work for this form. `onActive` reports when dictation takes
+ * or releases the microphone, so nothing else captures at the same time.
+ */
 export function setUpDictation(
   form: HTMLElement,
   signal: AbortSignal,
-): () => void {
+  onActive: (active: boolean) => void = () => {},
+): Dictation {
   const button = form.querySelector<HTMLButtonElement>("#dictation-button");
   const status = form.querySelector<HTMLElement>("#dictation-status");
-  if (!button || !status) return () => {};
+  if (!button || !status) return { cancel() {}, block() {} };
   const area = () => form.querySelector<HTMLTextAreaElement>("#composer-text");
   let active: Operation | undefined;
+  let blocked: string | null = null;
+  let reported = false;
 
   const display = (message: string, error = false): void => {
     status.textContent = message;
     status.classList.toggle("is-error", error);
     status.classList.toggle("sr-only", !error);
-    button.disabled = active?.phase === "transcribing";
+    button.disabled = blocked !== null || active?.phase === "transcribing";
     const state = active?.phase ?? "idle";
     const label = {
-      idle: "Record dictation",
+      idle: blocked ?? "Record dictation",
       permission: "Cancel dictation",
       recording: "Stop dictation",
       transcribing: "Transcribing dictation",
@@ -48,6 +61,10 @@ export function setUpDictation(
     button.setAttribute("aria-label", label);
     button.title = label;
     button.classList.toggle("is-recording", active?.phase === "recording");
+    if (reported !== (active !== undefined)) {
+      reported = active !== undefined;
+      onActive(reported);
+    }
   };
 
   function stopTracks(operation: Operation): void {
@@ -293,5 +310,14 @@ export function setUpDictation(
     { once: true },
   );
   display("");
-  return cancel;
+  return {
+    cancel,
+    block(reason) {
+      if (reason === blocked) return;
+      blocked = reason;
+      if (reason !== null) cancel();
+      // Keep an error on screen; only the button's availability changed.
+      display(status.textContent, status.classList.contains("is-error"));
+    },
+  };
 }

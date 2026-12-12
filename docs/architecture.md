@@ -153,8 +153,10 @@ clear the turn and closed extension UI.
 Named events carry their data in `event.detail.data`: `settled` (the session ID)
 follows a frame whose cursor moved or that ended a turn; `done` (the session ID)
 follows a completed run; `web-pi:saved` hands the page back to saved observation
-(below). Client effects that depend on a region run on per-task
-`htmx:after:settle`, which also fires for out-of-band updates.
+(below). A comment heartbeat shortly after turn settlement flushes the last
+frame in WebKit without waiting for the 30-second idle ping. Client effects that
+depend on a region run on per-task `htmx:after:settle`, which also fires for
+out-of-band updates.
 
 The stream URL carries the page's settled cursor (`after=`). The SSE extension
 returns the last frame's `id` as `Last-Event-ID` when it reconnects, and the

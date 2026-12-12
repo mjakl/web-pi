@@ -26,6 +26,21 @@ describe("parseFrontmatter", () => {
     expect(parsed.body).toBe("# Body\n");
   });
 
+  it("trims only the opening line and keeps CRLF handling", () => {
+    const block = "\uFEFF \t--- \t\r\ntitle: Note\r\n---\r\nBody\r\n";
+    expect(parseFrontmatter(block)).toEqual({
+      fields: [["title", "Note"]],
+      body: "Body\n",
+      complete: true,
+    });
+    const prose = `\r\n${block}`;
+    expect(parseFrontmatter(prose)).toEqual({
+      fields: [],
+      body: prose,
+      complete: false,
+    });
+  });
+
   it("leaves a document without a block untouched", () => {
     expect(parseFrontmatter("# Just a heading").fields).toEqual([]);
     expect(parseFrontmatter("---\nnever closed\n").body).toBe(

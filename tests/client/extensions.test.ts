@@ -51,6 +51,24 @@ describe("dialogs", () => {
     expect(cancel(byId("b")).defaultPrevented).toBe(false);
   });
 
+  it("runs one clock only while a timed dialog is present", async () => {
+    await load('<div id="extension-dialog"></div>');
+    const host = byId("extension-dialog");
+    expect(vi.getTimerCount()).toBe(0);
+    htmxEvent(document.body, "htmx:after:settle");
+    expect(vi.getTimerCount()).toBe(0);
+    host.innerHTML = '<span data-expires-in="3000"></span>';
+    htmxEvent(host, "htmx:after:settle");
+    vi.advanceTimersByTime(600);
+    htmxEvent(document.body, "htmx:after:settle");
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(400);
+    expect(host.textContent).toBe("Closes in 2s if unanswered.");
+    host.replaceChildren();
+    htmxEvent(host, "htmx:after:settle");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("counts down the time an extension gave the reader", async () => {
     await load(
       render(

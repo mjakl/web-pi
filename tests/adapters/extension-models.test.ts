@@ -1,5 +1,5 @@
 import { createPiModelCatalog } from "@adapters/pi/model-catalog";
-import { createHarness } from "./pi-harness.ts";
+import { createHarness, MODEL_ID, PROVIDER } from "./pi-harness.ts";
 import { createTempAgent } from "./temp-agent.ts";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import {
@@ -98,6 +98,33 @@ function instanceProvider(next: () => number): InlineExtension {
     });
   };
 }
+
+it("matches the chooser at startup and after switching to a model without off", async () => {
+  const h = await createHarness({
+    settings: { enabledModels: ["instance/*"], defaultThinkingLevel: "off" },
+    extensions: [instanceProvider(() => 1)],
+  });
+  try {
+    const [model] = (await h.runtime.models.list(h.cwd)).models;
+    if (!model) throw new Error("Missing fixture model");
+    const thinkingLevel = await h.runtime.models.resolveThinking(h.cwd, model);
+    expect(thinkingLevel).toBe("medium");
+    expect(model.thinkingLevels).toEqual([
+      { level: "medium", label: "balanced" },
+      { level: "high", label: "thorough" },
+    ]);
+    const expected = { thinkingLevel, thinkingLevels: model.thinkingLevels };
+    const session = await h.open();
+    expect(session.snapshot().status).toMatchObject(expected);
+    await session.setModel(PROVIDER, MODEL_ID);
+    expect(session.snapshot().status.thinkingLevel).toBe("off");
+    await session.setModel(model.provider, model.id);
+    expect(session.snapshot().status).toMatchObject(expected);
+    expect(h.calls).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
 
 it("claims the displayed preparation once and gives concurrent sessions independent providers and actions", async () => {
   let factories = 0;

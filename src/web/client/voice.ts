@@ -10,6 +10,7 @@
 // hiding the page, losing the connection or the microphone releases
 // everything at once and leaves a row that offers an explicit resume.
 
+import type { VoiceEvent } from "@core/voice";
 import type { Htmx } from "htmx.org";
 import type { Dictation } from "./dictation.ts";
 import { requestContext } from "./htmx.ts";
@@ -26,11 +27,17 @@ import {
   startVoiceCall,
   voiceError,
   voiceEvents,
-  type VoiceEvent,
   type VoiceInputs,
 } from "./voice-call.ts";
 
 const CONSENT_KEY = "web-pi:voice-consent";
+
+type Speech = {
+  id: string;
+  caption: string;
+  pending: Int16Array[];
+  done: boolean;
+};
 
 type Call = {
   sessionId: string;
@@ -43,10 +50,8 @@ type Call = {
   inputs?: VoiceInputs;
   micOpen: boolean;
   muted: boolean;
-  /** The speech being played, with the text spoken so far. */
-  speech?: { id: string; caption: string };
-  /** Speeches skipped or interrupted: their late audio and text are dropped. */
-  silenced: Set<string>;
+  /** Only the first clip owns the speaker, caption and Skip button. */
+  speeches: Speech[];
 };
 
 /** Why a call stopped, and what the reader can do about it. */
@@ -68,6 +73,7 @@ function controls(form: HTMLElement) {
       throw new Error(`No ${selector} in the composer`);
     return found;
   };
+  if (!form.querySelector("#voice-button")) return null;
   try {
     return {
       button: need("#voice-button", HTMLButtonElement),
@@ -87,7 +93,7 @@ function controls(form: HTMLElement) {
       leave: need("#voice-switch", HTMLDialogElement),
     };
   } catch {
-    // A composer without a session to talk to: the new-session page.
+    // Incomplete markup cannot safely control a call.
     return null;
   }
 }
@@ -135,7 +141,7 @@ function live(active: Call): boolean {
 }
 
 function stateLabel(active: Call): string {
-  if (active.speech) return "Speaking";
+  if (active.speeches.length) return "Speaking";
   if (!live(active)) return "Connecting…";
   if (active.phase === "working") return "Agent working";
   if (active.phase === "transcribing") return "Transcribing…";
@@ -162,9 +168,10 @@ function paint(): void {
     view.mute.disabled = !live(active);
     setText(view.mute, active.muted ? "Unmute" : "Mute");
     view.mute.setAttribute("aria-pressed", String(active.muted));
-    view.caption.hidden = !active.speech;
+    const speech = active.speeches[0];
+    view.caption.hidden = !speech;
     // A long summary keeps its newest words in view.
-    if (active.speech && setText(view.captionText, active.speech.caption))
+    if (setText(view.captionText, speech?.caption ?? "") && speech)
       view.captionText.scrollTop = view.captionText.scrollHeight;
   }
 
@@ -200,7 +207,7 @@ function keepFocus(change: () => void): void {
   change();
   if (!ours || !view) return;
   const next = !view.strip.hidden
-    ? view.end
+    ? view.strip
     : !view.paused.hidden && !view.resume.hidden
       ? view.resume
       : view.button;
@@ -240,11 +247,21 @@ async function openMic(active: Call): Promise<void> {
   paint();
 }
 
-/** A speech the reader is still meant to hear, as the one on screen. */
-function speechFor(active: Call, id: string): { caption: string } | undefined {
-  if (active.silenced.has(id)) return undefined;
-  if (active.speech?.id !== id) active.speech = { id, caption: "" };
-  return active.speech;
+/** Schedule only the audible clip. Generation can run ahead of playback;
+ * skipping must not leave the next clip waiting on the old audio clock. */
+function playHead(active: Call): void {
+  const speech = active.speeches[0];
+  if (!speech) return;
+  for (const pcm of speech.pending) active.audio.play(pcm);
+  speech.pending.length = 0;
+  if (speech.done) {
+    active.audio.finish(() => {
+      if (call !== active || active.speeches[0] !== speech) return;
+      active.speeches.shift();
+      playHead(active);
+      paint();
+    });
+  }
 }
 
 function receive(active: Call, event: VoiceEvent): void {
@@ -265,8 +282,7 @@ function receive(active: Call, event: VoiceEvent): void {
     case "hearing":
       // The reader spoke: whatever was playing gives way at once.
       active.phase = "hearing";
-      if (active.speech) active.silenced.add(active.speech.id);
-      delete active.speech;
+      active.speeches.length = 0;
       active.audio.stop();
       break;
     case "transcribing":
@@ -275,26 +291,34 @@ function receive(active: Call, event: VoiceEvent): void {
       active.phase = event.type;
       break;
     case "speaking":
-      speechFor(active, event.id);
-      break;
-    case "audio":
-      if (speechFor(active, event.id))
-        active.audio.play(event.id, decodePcm(event.audio));
-      break;
-    case "caption": {
-      const speech = speechFor(active, event.id);
-      if (speech) speech.caption += event.delta;
-      break;
-    }
-    case "done":
-      if (active.silenced.has(event.id)) break;
-      // Generation ended; what is already queued still plays out.
-      active.audio.finish(event.id, () => {
-        if (call !== active || active.speech?.id !== event.id) return;
-        delete active.speech;
-        paint();
+      if (active.speeches.length >= 5) {
+        finish({
+          message: "Voice playback fell behind · Mic off",
+          action: "Resume",
+        });
+        return;
+      }
+      active.speeches.push({
+        id: event.id,
+        caption: "",
+        pending: [],
+        done: false,
       });
       break;
+    case "audio":
+    case "caption":
+    case "done": {
+      // Only speaking opens a clip. Late events after skip or hearing do nothing.
+      const speech = active.speeches.find((clip) => clip.id === event.id);
+      if (!speech || speech.done) break;
+      if (event.type === "caption") speech.caption += event.delta;
+      else {
+        if (event.type === "audio") speech.pending.push(decodePcm(event.audio));
+        else speech.done = true;
+        if (speech === active.speeches[0]) playHead(active);
+      }
+      break;
+    }
     case "error":
     case "ping":
       break;
@@ -302,6 +326,29 @@ function receive(active: Call, event: VoiceEvent): void {
 }
 
 async function run(active: Call): Promise<void> {
+  // Allow the backend's runtime open (30s) and provider startup (15s).
+  // Pings cannot keep an unanswered permission prompt open indefinitely.
+  const startup = setTimeout(() => {
+    if (call === active && !live(active))
+      finish({ message: "Voice startup timed out · Mic off", action: "Retry" });
+  }, 50_000);
+  let downlink: ReturnType<typeof setTimeout> | undefined;
+  const heartbeat = () => {
+    // The backend pings every 10s even when muted. Successful input POSTs
+    // do not prove that the response stream is still reaching the browser.
+    clearTimeout(downlink);
+    downlink = setTimeout(() => {
+      if (call === active) finish(DISCONNECTED);
+    }, 25_000);
+  };
+  active.controller.signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(startup);
+      clearTimeout(downlink);
+    },
+    { once: true },
+  );
   try {
     const response = await startVoiceCall(
       active.sessionId,
@@ -317,6 +364,7 @@ async function run(active: Call): Promise<void> {
       return;
     }
     // Only now: a server that refuses voice never costs a permission prompt.
+    heartbeat();
     void openMic(active);
     for await (const event of voiceEvents(response.body)) {
       if (call !== active) return;
@@ -324,6 +372,7 @@ async function run(active: Call): Promise<void> {
         finish({ message: event.message, action: "Resume" });
         return;
       }
+      heartbeat();
       receive(active, event);
       paint();
     }
@@ -361,7 +410,7 @@ function connect(sessionId: string): void {
     phase: "listening",
     micOpen: false,
     muted: false,
-    silenced: new Set(),
+    speeches: [],
   };
   call = active;
   paused = undefined;
@@ -391,11 +440,10 @@ function toggleMute(): void {
 
 function skip(): void {
   const active = call;
-  const speech = active?.speech;
+  const speech = active?.speeches.shift();
   if (!active || !speech) return;
-  active.silenced.add(speech.id);
-  active.audio.stop(speech.id);
-  delete active.speech;
+  active.audio.stop();
+  playHead(active);
   active.inputs?.control({ type: "skip", id: speech.id });
   keepFocus(paint);
 }

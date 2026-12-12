@@ -378,6 +378,10 @@ and recovery guidance.
 
 ### Foreground voice
 
+Saved and live `SessionView` projections carry the backend's `voiceEnabled`
+flag, derived from the presence of the provider. Only a configured session
+composer renders voice controls; no browser probe or credential is needed.
+
 `Workspace.subscribeVoice` reserves one backend call before its first await,
 checks the same writable-session and folder policy as Send, and attaches to that
 specific live runtime. A timed-out open cannot attach later. The call checks
@@ -420,7 +424,9 @@ resumable voice history is involved.
   ten-second `ping` have only a `type`. `speaking` starts a clip with `id`;
   `audio` carries that `id` and `audio` (base64 PCM), `caption` that `id` and
   `delta` (spoken text). `done` with that `id` ends generation, not local
-  playback. `error` carries `message`. Cancelling the response ends the call.
+  playback. `error` carries `message`. Cancelling the response ends the call. If
+  cancellation races an explicit End, the backend acknowledges one matching late
+  End until the next call starts; it does not accept other late inputs.
 - `POST /sessions/:id/voice/input` adds `X-Web-Pi-Voice-Token: <token>` and
   `Content-Type: application/json`. Send in order and do not replay uncertain
   requests. Each accepts one `{type: "audio", audio: string}`,
@@ -428,6 +434,12 @@ resumable voice history is involved.
   `{type: "end"}` and returns 204. Both audio directions use little-endian PCM16
   mono at 24,000 Hz; send about 80–120 ms per batch, at most 500 ms. Skip
   affects only the named clip.
+
+The browser allows 50 seconds for startup including microphone access. Once
+headers arrive, 25 seconds without a valid stream event ends the call even if
+input POSTs still succeed. Playback schedules only the head clip, buffering at
+most four more. Its caption and Skip target advance together on drain or skip;
+`hearing` discards the whole queue. A new call requires user action.
 
 See [Deployment](deployment.md#foreground-voice) for opt-in, limits and proxy
 requirements.

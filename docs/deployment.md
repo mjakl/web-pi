@@ -212,11 +212,12 @@ server. Do not expose web-pi publicly without access control.
 
 Voice calls are off by default. Set **both** `WEB_PI_VOICE=1` and a nonblank
 `OPENAI_API_KEY` in the backend (or standalone) process environment. A key for
-Dictate alone does not turn calls on. Use a private secret source as described
-[above](#voice-dictation). The web role does not need the key. Restart the
-backend for changes; upgrading from a backend without the voice RPC operations
-requires a compatible backend and web release, not just a web restart. A web
-restart ends calls but does not stop Pi.
+Dictate alone does not turn calls on. Without both settings the waveform and
+voice controls are absent; reload the session after changing configuration. Use
+a private secret source as described [above](#voice-dictation). The web role
+does not need the key. Restart the backend for changes; upgrading from a backend
+without the voice RPC operations requires a compatible backend and web release,
+not just a web restart. A web restart ends calls but does not stop Pi.
 
 Calls require paid OpenAI Realtime and transcription access in addition to Pi’s
 own model access. The backend connects to `wss://api.openai.com/v1/realtime`

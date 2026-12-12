@@ -132,13 +132,14 @@ upgrade and restart limits.
 
 ### Foreground voice
 
-In a writable session, start a voice call to speak **directly to Pi**. Unlike
-**Dictate**, this sends instructions automatically after a pause. There is no
-review step. Background speech or a recognition error can trigger real work with
-the session’s usual tools, extensions and trust restrictions. Use Dictate or
-type instead when you need to check the text first. Requires microphone
-permission, HTTPS or localhost and
-[backend opt-in](deployment.md#foreground-voice).
+When enabled, the waveform just left of **Dictate** in a writable session starts
+a foreground call. The first time, web-pi asks for confirmation and remembers
+your choice in this browser. You speak **directly to Pi**. Unlike **Dictate**,
+this sends instructions automatically after a pause. There is no review step.
+Background speech or a recognition error can trigger real work with the
+session’s usual tools, extensions and trust restrictions. Use Dictate or type
+instead when you need to check the text first. Requires microphone permission,
+HTTPS or localhost and [backend opt-in](deployment.md#foreground-voice).
 
 - Final transcriptions become normal user messages, steering when Pi is busy.
   Slash commands, skill commands, prompt templates and `!` shell syntax are
@@ -152,6 +153,13 @@ permission, HTTPS or localhost and
   but lets you hear new replies. Ending the call or losing the connection does
   not cancel Pi or recall queued messages. Check the conversation before
   repeating a request after a disconnect.
+- Your draft and attachments stay separate. You can type and send during the
+  call, but must end voice to use Dictate. The strip shows the current spoken
+  summary, not the next one waiting to play.
+- Switching sessions asks you to end voice first. Hiding or leaving the page,
+  losing microphone access or a stalled connection releases the microphone and
+  playback. Returning to the page never restarts a call or replays audio. Use
+  **Resume** or **Retry** to start a new call.
 - Only one call can run on a backend at a time. Calls end after **20 minutes**
   at most or when the session stops. Start another call explicitly to resume.
 

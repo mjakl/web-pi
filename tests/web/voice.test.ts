@@ -17,14 +17,36 @@ function demo(
 }
 
 it.each([
+  {},
   { WEB_PI_VOICE: "true", OPENAI_API_KEY: "dummy-key" },
   { WEB_PI_VOICE: "1" },
   { OPENAI_API_KEY: "dummy-key" },
 ])("requires explicit opt-in and credentials: %o", async (env) => {
-  const res = await demo(env).request(url, { method: "POST", headers });
+  const app = demo(env);
+  const page = await (await app.request("/sessions/demo-report")).text();
+  expect(page).toContain('id="dictation-button"');
+  expect(page).not.toContain('id="voice-');
+  const res = await app.request(url, { method: "POST", headers });
   expect(res.status).toBe(503);
   expect(res.headers.get("Cache-Control")).toBe("no-store");
   expect(await res.text()).toMatch(/WEB_PI_VOICE=1 and OPENAI_API_KEY/);
+});
+
+it("renders voice only on configured session composers, before and after runtime attachment", async () => {
+  const app = demo();
+  const checkSession = async () => {
+    const page = await (await app.request("/sessions/demo-report")).text();
+    expect(page).toContain('id="voice-button"');
+    expect(page).toContain('id="voice-strip"');
+    expect(page).toContain('id="voice-consent"');
+    expect(page).not.toContain("dummy-key");
+  };
+  expect(await (await app.request("/new")).text()).not.toContain('id="voice-');
+  await checkSession();
+  const call = await app.request(url, { method: "POST", headers });
+  expect(call.status).toBe(200);
+  await call.body?.cancel();
+  await checkSession();
 });
 
 it("requires the custom header and same origin on both endpoints, including behind TLS termination", async () => {

@@ -2,6 +2,8 @@
 // and ordered JSON posts of microphone audio and controls back. The server
 // owns transcripts and sends them into the session; nothing here does.
 
+import type { VoiceEvent, VoiceInput } from "@core/voice";
+
 const VOICE_HEADER = { "X-Web-Pi-Voice": "1" };
 
 /** One post carries at most 500 ms of 24 kHz audio. */
@@ -10,17 +12,7 @@ const MAX_BATCH_SAMPLES = 12_000;
 /** Three seconds unsent: the connection cannot carry a live conversation. */
 const MAX_BACKLOG_SAMPLES = 72_000;
 
-export type VoiceEvent =
-  | { type: "ready"; token: string }
-  | { type: "hearing" | "transcribing" | "working" | "listening" | "ping" }
-  | { type: "speaking" | "done"; id: string }
-  | { type: "audio"; id: string; audio: string }
-  | { type: "caption"; id: string; delta: string }
-  | { type: "error"; message: string };
-
-type VoiceControl =
-  | { type: "skip"; id: string }
-  | { type: "mute"; muted: boolean };
+type VoiceControl = Extract<VoiceInput, { type: "skip" | "mute" }>;
 
 export type VoiceInputs = {
   /** Queues one microphone frame behind everything already waiting. */
@@ -113,7 +105,7 @@ export async function* voiceEvents(
 function post(
   sessionId: string,
   token: string,
-  input: object,
+  input: VoiceInput,
   init: RequestInit,
 ): Promise<Response> {
   return fetch(`/sessions/${sessionId}/voice/input`, {
@@ -182,7 +174,7 @@ export function openVoiceInputs(
     try {
       while (queue.length > 0 && !signal.aborted) {
         const head = queue.shift();
-        let input: object | undefined = head;
+        let input: VoiceInput;
         if (head instanceof Int16Array) {
           const frames = [head];
           let samples = head.length;
@@ -199,8 +191,8 @@ export function openVoiceInputs(
           }
           backlog -= samples;
           input = { type: "audio", audio: encodePcm(frames) };
-        }
-        if (!input) continue;
+        } else if (head) input = head;
+        else continue;
         const response = await post(sessionId, token, input, { signal });
         if (!response.ok) {
           const message = await voiceError(response, "");

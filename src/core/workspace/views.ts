@@ -48,6 +48,8 @@ export type SavedSessionUpdate =
   | { kind: "changed"; view: SessionView };
 
 export type SessionView = {
+  /** Backend capability only; the call still checks session access. */
+  voiceEnabled?: boolean;
   /** Pending completion observed before this transcript was read. */
   activityVersion?: string;
   /** Cursor for saved-only observation; absent on runtime-owned branches. */

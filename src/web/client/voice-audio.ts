@@ -72,11 +72,11 @@ export type VoiceAudio = {
   /** Muting stops capture here; playback is unaffected. */
   setMuted(muted: boolean): void;
   /** Queues PCM16 for one speech, after whatever is already scheduled. */
-  play(id: string, pcm: Int16Array): void;
+  play(pcm: Int16Array): void;
   /** No more audio follows for this speech: `drained` runs once it has played. */
-  finish(id: string, drained: () => void): void;
-  /** Silences one speech now, or everything. Later speech still plays. */
-  stop(id?: string): void;
+  finish(drained: () => void): void;
+  /** Silences playback now, without calling drained. */
+  stop(): void;
   /** Releases the microphone, playback and the context. */
   close(): void;
 };
@@ -126,8 +126,6 @@ function release(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop();
 }
 
-type Speech = { nodes: Set<AudioBufferSourceNode>; drained?: () => void };
-
 /**
  * Call inside the gesture that starts the conversation: creating and resuming
  * the context there is what lets Safari play audio after the awaits to come.
@@ -138,7 +136,8 @@ export function openVoiceAudio(
   setRoute("play-and-record");
   const context = new AudioContext({ latencyHint: "interactive" });
   const unlocked = context.resume().catch(() => {});
-  const speeches = new Map<string, Speech>();
+  const nodes = new Set<AudioBufferSourceNode>();
+  let drained: (() => void) | undefined;
   let stream: MediaStream | undefined;
   let mic: AudioWorkletNode | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
@@ -157,26 +156,18 @@ export function openVoiceAudio(
     for (const track of stream?.getAudioTracks() ?? []) track.enabled = !muted;
   };
 
-  const settle = (id: string, speech: Speech): void => {
-    if (speeches.get(id) !== speech || speech.nodes.size > 0 || !speech.drained)
-      return;
-    speeches.delete(id);
-    speech.drained();
+  const settle = (): void => {
+    if (nodes.size || !drained) return;
+    const done = drained;
+    drained = undefined;
+    done();
   };
 
-  const stop = (id?: string): void => {
-    for (const [key, speech] of speeches) {
-      if (id !== undefined && key !== id) continue;
-      speeches.delete(key);
-      for (const node of speech.nodes) {
-        try {
-          node.stop();
-        } catch {
-          // Already ended.
-        }
-      }
-    }
-    if (speeches.size === 0) scheduled = 0;
+  const stop = (): void => {
+    drained = undefined;
+    for (const node of nodes) node.stop();
+    nodes.clear();
+    scheduled = 0;
   };
 
   return {
@@ -217,7 +208,7 @@ export function openVoiceAudio(
       // Drop the partial frame, so unmuting never sends stale audio.
       if (muted) mic?.port.postMessage("reset");
     },
-    play(id, pcm) {
+    play(pcm) {
       if (closed || pcm.length === 0) return;
       const buffer = context.createBuffer(1, pcm.length, VOICE_SAMPLE_RATE);
       const channel = buffer.getChannelData(0);
@@ -226,26 +217,18 @@ export function openVoiceAudio(
       const node = context.createBufferSource();
       node.buffer = buffer;
       node.connect(context.destination);
-      const speech = speeches.get(id) ?? { nodes: new Set() };
-      speeches.set(id, speech);
-      speech.nodes.add(node);
       node.addEventListener("ended", () => {
-        speech.nodes.delete(node);
-        settle(id, speech);
+        if (nodes.delete(node)) settle();
       });
       // A short lead absorbs network jitter between chunks.
       scheduled = Math.max(scheduled, context.currentTime + 0.035);
       node.start(scheduled);
+      nodes.add(node);
       scheduled += pcm.length / VOICE_SAMPLE_RATE;
     },
-    finish(id, drained) {
-      const speech = speeches.get(id);
-      if (!speech) {
-        drained();
-        return;
-      }
-      speech.drained = drained;
-      settle(id, speech);
+    finish(done) {
+      drained = done;
+      settle();
     },
     stop,
     close() {

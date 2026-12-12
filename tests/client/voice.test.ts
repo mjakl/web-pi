@@ -197,7 +197,13 @@ beforeEach(() => {
 });
 
 function sessionMarkup(id: string): string {
-  return `<main data-session-id="${id}" data-cwd="/repo">${render(Composer({ sessionId: id, cwd: "/repo" }))}</main>`;
+  const view = {
+    summary: { id },
+    models: [],
+    status: null,
+    voiceEnabled: true,
+  };
+  return `<main data-session-id="${id}" data-cwd="/repo">${render(Composer({ sessionId: id, cwd: "/repo", view }))}</main>`;
 }
 
 async function page(options: { consent?: boolean } = {}): Promise<void> {
@@ -270,6 +276,18 @@ async function converse(): Promise<void> {
   await settle();
   stream().send({ type: "ready", token: "secret" }, { type: "listening" });
   await settle();
+}
+
+async function queueReplies(...ids: string[]): Promise<void> {
+  for (const id of ids) {
+    stream().send(
+      { type: "speaking", id },
+      { type: "caption", id, delta: `Reply ${id}` },
+      { type: "audio", id, audio: pcm(2400) },
+      { type: "done", id },
+    );
+    await settle();
+  }
 }
 
 function expectReleased(): void {
@@ -357,7 +375,9 @@ describe("starting a voice conversation", () => {
   it("opens the stream, then the microphone, and streams ordered audio with the call token", async () => {
     await page();
     type(area(), "typed draft");
+    voiceButton().focus();
     click(voiceButton());
+    expect(document.activeElement).toBe(strip());
     expect(state()).toBe("Connecting…");
     expect(voiceButton().hidden).toBe(true);
     expect((query(".voice-mute") as HTMLButtonElement).disabled).toBe(true);
@@ -407,6 +427,53 @@ describe("starting a voice conversation", () => {
     expect(
       requests.some((request) => /\/(prompt|abort)$/.test(request.url)),
     ).toBe(false);
+  });
+
+  it("times out a stalled open before asking for the microphone", async () => {
+    await page();
+    const pending = Promise.withResolvers<Response>();
+    vi.mocked(fetch).mockReturnValueOnce(pending.promise);
+    click(voiceButton());
+    const signal = vi.mocked(fetch).mock.calls[0]?.[1]?.signal;
+    vi.advanceTimersByTime(50_000);
+    expect(signal?.aborted).toBe(true);
+    expect(context().close).toHaveBeenCalled();
+    expect(pausedText()).toContain("timed out");
+    expect(query(".voice-resume").textContent).toBe("Retry");
+    pending.resolve(new Response("late"));
+    await settle();
+    expect(permission).not.toHaveBeenCalled();
+  });
+
+  it("releases a microphone while waiting for a missing ready event", async () => {
+    await page();
+    click(voiceButton());
+    await settle();
+    vi.advanceTimersByTime(25_000);
+    expectReleased();
+    expect(inputs()).toEqual([]);
+    expect(query(".voice-resume").textContent).toBe("Resume");
+  });
+
+  it("cannot stay in microphone setup on server pings alone", async () => {
+    await page();
+    const grant = Promise.withResolvers<MediaStream>();
+    permission.mockReturnValue(grant.promise);
+    click(voiceButton());
+    await settle();
+    stream().send({ type: "ready", token: "secret" });
+    await settle();
+    for (let i = 0; i < 4; i++) {
+      vi.advanceTimersByTime(10_000);
+      stream().send({ type: "ping" });
+      await settle();
+    }
+    vi.advanceTimersByTime(10_000);
+    grant.resolve(media);
+    await settle();
+    expectReleased();
+    expect(pausedText()).toContain("timed out");
+    expect(inputs()).toEqual([{ type: "end" }]);
   });
 
   it("shows the server's refusal without asking for the microphone", async () => {
@@ -571,6 +638,47 @@ describe("during a voice conversation", () => {
     expect(state()).toBe("Speaking");
     expect(query(".voice-caption-text").textContent).toBe("Next reply");
     expect(strip().hidden).toBe(false);
+  });
+
+  it("tracks the audible clip through queued generations, skip and drain", async () => {
+    await converse();
+    await queueReplies("a", "b", "c");
+    const caption = query(".voice-caption-text");
+    expect(caption.textContent).toBe("Reply a");
+    expect(context().sources).toHaveLength(1);
+    click(query(".voice-skip"));
+    expect(inputs()).toEqual([{ type: "skip", id: "a" }]);
+    expect(context().sources[0]?.stopped).toBe(true);
+    expect(context().sources[1]?.startedAt).toBeCloseTo(0.035);
+    context().sources[0]?.end();
+    expect(caption.textContent).toBe("Reply b");
+    context().sources[1]?.end();
+    expect(caption.textContent).toBe("Reply c");
+    context().sources[2]?.end();
+    expect(state()).toBe("Listening");
+  });
+
+  it.each(["hearing", "end"])(
+    "drops current and queued clips on %s",
+    async (stop) => {
+      await converse();
+      await queueReplies("a", "b");
+      if (stop === "end") click(query(".voice-end"));
+      else stream().send({ type: "hearing" });
+      await settle();
+      expect(context().sources[0]?.stopped).toBe(true);
+      context().sources[0]?.end();
+      expect(context().sources).toHaveLength(1);
+      if (stop === "end") expectReleased();
+      else expect(state()).toBe("Listening");
+    },
+  );
+
+  it("bounds local playback even if the server generation queue is empty", async () => {
+    await converse();
+    await queueReplies("a", "b", "c", "d", "e", "f");
+    expectReleased();
+    expect(pausedText()).toContain("fell behind");
   });
 
   it("gives way at once when the reader starts speaking", async () => {
@@ -795,6 +903,33 @@ describe("losing the foreground or the connection", () => {
       expect(state()).toBe("Connecting…");
     },
   );
+
+  it("trusts downlink events, not successful input, and requires explicit resume after a stall", async () => {
+    await converse();
+    type(area(), "draft survives");
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(10_000);
+      stream().send({ type: "ping" });
+      await settle();
+    }
+    await queueReplies("a", "b");
+    vi.advanceTimersByTime(24_999);
+    speak();
+    await settle();
+    expect(state()).toBe("Speaking");
+    vi.advanceTimersByTime(1);
+    expectReleased();
+    expect(context().sources[0]?.stopped).toBe(true);
+    expect(inputs().map(({ type }) => type)).toEqual(["audio", "end"]);
+    expect(area().value).toBe("draft survives");
+    expect(query(".voice-resume").textContent).toBe("Resume");
+    vi.advanceTimersByTime(60_000);
+    expect(starts()).toHaveLength(1);
+    click(query(".voice-resume"));
+    await settle();
+    expect(starts()).toHaveLength(2);
+    expect(context().sources).toHaveLength(0);
+  });
 
   it("reports a refused input once and stops", async () => {
     await converse();

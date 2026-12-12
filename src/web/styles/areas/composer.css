@@ -246,7 +246,7 @@
   font-weight: 600;
 }
 .voice-caption-text {
-  max-height: min(7.5rem, 22vh);
+  max-height: round(down, min(7.5rem, 22vh), 1lh);
   margin: var(--space-1) 0 0;
   overflow: auto;
   font-size: 14px;
@@ -1260,7 +1260,7 @@ button.extension-widget-trigger:focus-visible {
     min-width: 44px;
   }
   .model-selector.is-composer {
-    max-width: max(96px, calc(100% - 314px));
+    max-width: max(96px, calc(100% - 270px));
   }
   .voice-action,
   .voice-dismiss {
@@ -1274,15 +1274,24 @@ button.extension-widget-trigger:focus-visible {
   }
 }
 
-/* The voice control is one more button than a narrow phone's row had room
-   for: narrower targets of the same height keep the toolbar on one line. */
-@media (max-width: 420px) {
-  .composer-toolbar > button,
-  .composer-dictation-actions > button {
-    min-width: 36px;
+/* Let the model name truncate rather than wrapping the actions when the
+   extension shelf or a running turn adds the More control. */
+@media (min-width: 320px) and (max-width: 640px) {
+  .composer-toolbar:has(.composer-voice) {
+    flex-wrap: nowrap;
   }
-  .composer-dictation-actions {
-    gap: 0;
+}
+
+/* The extra button needs narrower targets, but keep the touch height. */
+@media (max-width: 420px) {
+  .composer-toolbar:has(.composer-voice) {
+    > button,
+    .composer-dictation-actions > button {
+      min-width: 36px;
+    }
+    .composer-dictation-actions {
+      gap: 0;
+    }
   }
 }
 

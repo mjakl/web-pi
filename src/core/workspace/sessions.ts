@@ -67,6 +67,7 @@ export function sessionUseCases({
   cwdOf,
   serialised,
 }: Shared) {
+  const voiceEnabled = deps.voice !== undefined;
   const activity = sessionActivity(deps.activity);
   deps.runtime.subscribeAll((event) => {
     if (event.type === "finished" && !event.stopping)
@@ -127,6 +128,7 @@ export function sessionUseCases({
     ]);
     return {
       summary,
+      voiceEnabled,
       title: sessionTitle(summary, rowMetadata(snapshot.entries, summary)),
       liveRecovery: {
         leaf: leafId,
@@ -201,6 +203,7 @@ export function sessionUseCases({
         : undefined;
     return {
       summary,
+      voiceEnabled,
       title: sessionTitle(summary, rowMetadata(stored.entries, summary)),
       ...(summary.live
         ? {

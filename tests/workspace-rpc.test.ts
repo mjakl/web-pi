@@ -293,6 +293,9 @@ it("owns voice on the backend, forwards controls and ordered speech, releases on
   });
   const headers = { "X-Web-Pi-Voice": "1", Origin: "http://localhost" };
   const url = "/sessions/rpc-session/voice";
+  expect(await (await app.request("/sessions/rpc-session")).text()).toContain(
+    'id="voice-button"',
+  );
   const abort = new AbortController();
   const res = await app.request(url, {
     method: "POST",

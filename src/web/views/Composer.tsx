@@ -236,6 +236,13 @@ export type ModelPick = {
   disabled?: boolean;
 };
 
+type ComposerView = Pick<
+  SessionView,
+  "status" | "models" | "model" | "thinking" | "voiceEnabled"
+> & {
+  summary: Pick<SessionView["summary"], "id">;
+};
+
 /** How many models it takes before the menu needs a filter box (pi-web: >8). */
 const FILTER_FROM = 8;
 
@@ -244,7 +251,7 @@ const FILTER_FROM = 8;
  * the client while a turn runs: the stream only re-sends this subtree when
  * the model or its levels change, not on every frame of a turn.
  */
-export function modelPick(view: SessionView): ModelPick {
+export function modelPick(view: ComposerView): ModelPick {
   const { status } = view;
   const current = status?.model ?? view.model ?? null;
   return {
@@ -577,6 +584,7 @@ function VoiceConversation() {
       <section
         id="voice-strip"
         class="voice-strip"
+        tabindex={-1}
         aria-label="Voice conversation"
         hidden
       >
@@ -712,12 +720,13 @@ export function Composer({
   skills?: SkillSelection[];
   images?: ImageAttachment[];
   /** The session this composer belongs to: its models and running state. */
-  view?: SessionView;
+  view?: ComposerView;
   /** Set on the new-session page: the model to start in this folder with. */
   start?: NewSessionView;
   /** The banners and queue panel, so the first render matches the stream's. */
   status?: unknown;
 }) {
+  const voice = sessionId !== undefined && view?.voiceEnabled;
   const pick: ModelPick | undefined = view
     ? modelPick(view)
     : start
@@ -773,7 +782,7 @@ export function Composer({
           aria-label="Submissions to recover"
           hidden
         />
-        {sessionId === undefined ? null : <VoiceConversation />}
+        {voice ? <VoiceConversation /> : null}
         <div class="composer-input-host">
           <div
             id="slash-menu"
@@ -814,7 +823,7 @@ export function Composer({
               {pick === undefined ? null : <ModelSelector pick={pick} />}
               <SkillsSelector sessionId={sessionId} cwd={cwd} skills={skills} />
               <div class="composer-dictation-actions">
-                {sessionId === undefined ? null : (
+                {voice ? (
                   <button
                     type="button"
                     id="voice-button"
@@ -825,7 +834,7 @@ export function Composer({
                   >
                     <WaveformIcon />
                   </button>
-                )}
+                ) : null}
                 <button
                   type="button"
                   id="dictation-button"

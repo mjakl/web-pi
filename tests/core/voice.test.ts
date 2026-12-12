@@ -129,6 +129,24 @@ it("releases only the voice resources on disconnect; Pi finishes a running turn"
   expect(link.speak).not.toHaveBeenCalled();
 });
 
+it("acknowledges a matching End that races stream cancellation, but no other input", async () => {
+  const { open, link } = fixture();
+  const input = await open();
+  abort.abort();
+  expect(() => {
+    input({ type: "audio", audio: "AAA=" });
+  }).toThrow("not active");
+  expect(() => {
+    input({ type: "mute", muted: true });
+  }).toThrow("not active");
+  input({ type: "end" });
+  expect(() => {
+    input({ type: "end" });
+  }).toThrow("not active");
+  expect(link.close).toHaveBeenCalledOnce();
+  expect(link.audio).not.toHaveBeenCalled();
+});
+
 it("keeps the transport alive, bounds capture rate and closes after twenty minutes", async () => {
   vi.useFakeTimers();
   const { open, events, link } = fixture();

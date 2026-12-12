@@ -40,6 +40,9 @@ export function voiceUseCases(shared: Shared) {
     control?: (input: VoiceInput) => void;
   };
   let active: Owner | undefined;
+  // Stream cancellation and the browser's keepalive End can arrive in either
+  // order. Acknowledge one matching late End, never late audio or controls.
+  let disconnected: Pick<Owner, "id" | "token"> | undefined;
   return {
     async subscribeVoice(
       id: string,
@@ -60,9 +63,13 @@ export function voiceUseCases(shared: Shared) {
       if (!starts(1))
         throw new VoiceError("Too many voice calls. Try again shortly.", 429);
       const owner: Owner = { id, token: crypto.randomUUID() };
+      disconnected = undefined;
       active = owner;
       const release = () => {
-        if (active === owner) active = undefined;
+        if (active !== owner) return;
+        active = undefined;
+        if (signal.aborted && owner.control)
+          disconnected = { id, token: owner.token };
       };
       // Extensions can delay runtime startup indefinitely. Release our slot
       // without trying to cancel a shared runtime open or attaching late.
@@ -103,6 +110,14 @@ export function voiceUseCases(shared: Shared) {
       }
     },
     voiceInput(id: string, token: string, value: unknown): void {
+      if (
+        disconnected?.id === id &&
+        disconnected.token === token &&
+        parseVoiceInput(value).type === "end"
+      ) {
+        disconnected = undefined;
+        return;
+      }
       if (!active?.control || id !== active.id || token !== active.token)
         throw new VoiceError("This voice call is not active.", 403);
       active.control(parseVoiceInput(value));

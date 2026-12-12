@@ -53,6 +53,7 @@ describe("dialogs", () => {
     const { openDialog } = await load('<div id="dialogs"></div>');
     openDialog("/sessions/s1/processes");
     expect(htmx().ajax).toHaveBeenCalledWith("GET", "/sessions/s1/processes", {
+      source: "#dialogs",
       target: "#dialogs",
       swap: "innerHTML",
     });

@@ -145,6 +145,11 @@ function trimmedDiff(
   return { node: <SplitDiff files={trimmed.files} />, cut: trimmed.cut };
 }
 
+function toolFailed(call: ToolCallView): boolean {
+  // pi-processes can report a failed action without throwing a tool error.
+  return call.result?.isError === true || call.process?.success === false;
+}
+
 /**
  * The body fetched by a completed card, whether stored or in the live turn.
  * Ordinary output is budgeted with a button for the rest; subagents retain
@@ -171,7 +176,7 @@ export function ToolBody({
     result && budgeted
       ? `/sessions/${actions.sessionId}/entries/${result.entryId}/tool-result/${encodeURIComponent(call.id)}?full=1`
       : undefined;
-  const failed = result?.isError === true;
+  const failed = toolFailed(call);
   const showInput =
     call.partialArguments !== undefined || !isEditToolName(call.name);
   const input = showInput
@@ -249,7 +254,7 @@ export function ToolCard({
   }
   const exa = call.exa ? exaHeader(call.exa) : undefined;
   const preview = call.process ? processPreview(call.process) : exa?.preview;
-  const failed = call.result?.isError === true;
+  const failed = toolFailed(call);
   const filePath = toolFilePath(call, actions?.cwd ?? "");
   const deferred = toolResultUrl(call, actions);
   return (

@@ -454,7 +454,7 @@ describe("local built-ins", () => {
               [
                 "GET",
                 "/sessions/s1/processes",
-                { target: "#dialogs", swap: "innerHTML" },
+                { source: "#dialogs", target: "#dialogs", swap: "innerHTML" },
               ],
             ]
           : [],

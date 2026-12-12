@@ -38,6 +38,8 @@ export function upgradeDialogs(root: ParentNode | Element = document): void {
 /** Opens a dialog the server renders, as a control with `hx-get` would. */
 export function openDialog(url: string): void {
   void (globalThis as { htmx?: Htmx }).htmx?.ajax("GET", url, {
+    // A source inside main lets navigation reject a late response.
+    source: "#dialogs",
     target: "#dialogs",
     swap: "innerHTML",
   });

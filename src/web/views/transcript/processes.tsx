@@ -11,24 +11,15 @@ import { raw } from "hono/html";
 // read from the transcript, so it is history: only the extension's own status
 // text says what is running now.
 
-type Recorded = {
-  status: string;
-  exitCode: number | null;
-  success: boolean | null;
-};
+type Recorded = Pick<SessionProcess, "status" | "exitCode" | "success">;
 
-/**
- * What a record can honestly say. A process last recorded as running may
- * have ended since, and an exit nobody reported the result of is not a
- * failure.
- */
 function recorded({ status, exitCode, success }: Recorded): [string, string] {
+  if (status === "unknown") return ["neutral", "last seen running"];
   if (status === "killed") return ["warn", "terminated"];
-  if (status === "running") return ["neutral", "last seen running"];
-  if (status !== "exited") return ["neutral", "unknown"];
   if (success === true) return ["ok", "completed"];
   if (success === false)
     return ["error", `exited (${String(exitCode ?? "?")})`];
+  // The process ended, but no outcome was recorded.
   return [
     "neutral",
     exitCode === null ? "exited" : `exited (${String(exitCode)})`,

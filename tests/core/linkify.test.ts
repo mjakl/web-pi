@@ -38,6 +38,12 @@ describe("linkifyPlainText", () => {
     expect(linked).not.toContain('data-file-path="/path/to/page.html"');
   });
 
+  it("does not link the absolute-looking suffix of a home-relative path", () => {
+    expect(linkifyPlainText("~/tmp/foo", { filePaths: true })).toBe(
+      "~/tmp/foo",
+    );
+  });
+
   it("preserves balanced parentheses inside Wikipedia-style URLs", () => {
     const html = linkifyPlainText(
       "(see https://en.wikipedia.org/wiki/Type_(biology))",

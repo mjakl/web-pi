@@ -4,7 +4,7 @@ import { escapeHtml } from "./html.ts";
 // paths. A single scan keeps large logs with many links linear.
 const URL_PATTERN = /https?:\/\/[^\s<>"`]+/gi;
 const FILE_PATTERN =
-  /(?<![A-Za-z0-9_:@.-])\/(?:tmp|var|private|home|Users|opt|etc|usr|srv|mnt|Volumes|workspace|app|root|data|projects|repo|agent)\/[A-Za-z0-9._~+@%/-]*[A-Za-z0-9._~+-]/;
+  /(?<![A-Za-z0-9_:@.~-])\/(?:tmp|var|private|home|Users|opt|etc|usr|srv|mnt|Volumes|workspace|app|root|data|projects|repo|agent)\/[A-Za-z0-9._~+@%/-]*[A-Za-z0-9._~+-]/;
 const URL_OR_FILE = new RegExp(
   `${URL_PATTERN.source}|${FILE_PATTERN.source}`,
   "gi",

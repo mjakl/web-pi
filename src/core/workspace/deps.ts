@@ -459,8 +459,9 @@ export function createShared(deps: WorkspaceDeps) {
     mode: "cached" | "prepare" = "cached",
   ): Promise<EnabledIntegrations> {
     if (status) return status.integrations;
+    const inspection = mode === "prepare" && isSubagentSession(summary);
     return deps.resources
-      .integrations(summary.cwd, isSubagentSession(summary) ? "cached" : mode)
+      .integrations(summary.cwd, inspection ? "current" : mode)
       .catch(() => NO_INTEGRATIONS);
   }
 

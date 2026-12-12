@@ -16,6 +16,7 @@ import {
   ExtensionRunner,
   getAgentDir,
   ModelRegistry,
+  ProjectTrustStore,
   SessionManager,
   SettingsManager,
   type AgentSessionServices,
@@ -23,7 +24,7 @@ import {
   type InlineExtension,
   type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import {
@@ -61,8 +62,8 @@ function authStamp(agentDir: string): string {
 }
 
 // Model preferences are reprojected, not a reason to execute factories again.
-function resourceSettingsStamp(agentDir: string): string {
-  const path = join(agentDir, "settings.json");
+function resourceSettingsStamp(dir: string): string {
+  const path = join(dir, "settings.json");
   try {
     const settings = JSON.parse(readFileSync(path, "utf8")) as Record<
       string,
@@ -82,8 +83,23 @@ function resourceSettingsStamp(agentDir: string): string {
         ),
       ),
     );
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "{}";
     return fileStamp(path);
+  }
+}
+
+function remember<T>(
+  entries: Map<string, T>,
+  folder: string,
+  value: T,
+  limit: number,
+) {
+  entries.delete(folder);
+  entries.set(folder, value);
+  if (entries.size > limit) {
+    const oldest = entries.keys().next().value;
+    if (oldest !== undefined) entries.delete(oldest);
   }
 }
 
@@ -158,6 +174,11 @@ export function createPiServicePreparations(options: {
     integrations?: EnabledIntegrations;
   };
   const cache = new Map<string, Preparation>();
+  const presentations = new Map<
+    string,
+    { stamp: string; integrations: EnabledIntegrations }
+  >();
+  const trustStore = new ProjectTrustStore(options.agentDir);
   async function load(cwd: string): Promise<PreparedSession> {
     // Capture once: even resource reloads keep this runtime's addition stable.
     const addition =
@@ -246,22 +267,40 @@ export function createPiServicePreparations(options: {
 
     return { services, queuedImages };
   }
-  function stampFor(folder: string) {
+  function presentationStamp(folder: string) {
+    const project = join(folder, ".pi");
+    const trust = fileStamp(join(options.agentDir, "trust.json"));
+    const settings =
+      trust !== "-" &&
+      existsSync(join(project, "settings.json")) &&
+      trustStore.get(folder) === true
+        ? resourceSettingsStamp(project)
+        : "{}";
+    const inputs = [trust, resourceSettingsStamp(options.agentDir), settings];
+    return createHash("sha256").update(JSON.stringify(inputs)).digest("hex");
+  }
+  function activeStamp(
+    folder: string,
+    presentation = presentationStamp(folder),
+  ) {
     return [
       authStamp(options.agentDir),
       fileStamp(join(options.agentDir, "models.json")),
-      fileStamp(join(options.agentDir, "trust.json")),
-      resourceSettingsStamp(options.agentDir),
       fileStamp(join(folder, ".pi", "settings.json")),
+      presentation,
       options.webSettings?.get().systemPromptAddition,
     ].join(":");
   }
-  function stateFor(cwd: string) {
-    const folder = resolve(cwd || options.agentDir);
-    const stamp = stampFor(folder);
-    const hit = cache.get(folder);
-    // Active discovery must pick up external additions the stamps cannot see.
-    if (hit?.stamp === stamp && Date.now() < hit.expiresAt) return hit.state;
+  function current(folder: string, stamp?: string) {
+    const entry = cache.get(folder);
+    if (!entry || Date.now() >= entry.expiresAt) return undefined;
+    return entry.stamp === (stamp ?? activeStamp(folder)) ? entry : undefined;
+  }
+  function stateFor(folder: string) {
+    const fingerprint = presentationStamp(folder);
+    const stamp = activeStamp(folder, fingerprint);
+    const hit = current(folder, stamp);
+    if (hit) return hit.state;
     // The ten seconds start once the load settles: a load that installs a
     // missing package can take longer, and a second one would install it again.
     const entry: Preparation = {
@@ -269,28 +308,50 @@ export function createPiServicePreparations(options: {
       expiresAt: Number.POSITIVE_INFINITY,
       state: load(folder),
     };
-    cache.delete(folder);
-    cache.set(folder, entry);
-    if (cache.size > 4) {
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
-    }
+    remember(cache, folder, entry, 4);
+    // Each load writes only its own slot. Invalidation or a newer load detaches
+    // it, but a claim or loader eviction need not erase the last known flags.
+    const previous = presentations.get(folder);
+    const snapshot = {
+      stamp: fingerprint,
+      integrations:
+        previous?.stamp === fingerprint
+          ? previous.integrations
+          : NO_INTEGRATIONS,
+    };
+    remember(presentations, folder, snapshot, 64);
     void entry.state.then(
       ({ services }) => {
         entry.expiresAt = Date.now() + 10_000;
         entry.integrations = enabledIntegrations(services.resourceLoader);
+        snapshot.integrations = entry.integrations;
       },
       () => {
+        snapshot.integrations = NO_INTEGRATIONS;
         if (cache.get(folder) === entry) cache.delete(folder);
       },
     );
     return entry.state;
   }
+  function drop(folder: string) {
+    cache.delete(folder);
+    presentations.delete(folder);
+  }
+  async function prepare(cwd: string) {
+    const folder = resolve(cwd || options.agentDir);
+    const state = stateFor(folder);
+    const prepared = await state;
+    if (current(folder)?.state !== state)
+      throw new Error(
+        "Folder preparation changed during discovery. Try again.",
+      );
+    return prepared;
+  }
   return {
-    prepare: stateFor,
+    prepare,
     /** The menu a session started in `cwd` would offer, without one. */
     async commands(cwd: string): Promise<SlashCommand[]> {
-      const { services } = await stateFor(cwd);
+      const { services } = await prepare(cwd);
       const { extensions, runtime } = services.resourceLoader.getExtensions();
       // Never bound: only here for Pi's naming of duplicate commands.
       const runner = new ExtensionRunner(
@@ -304,25 +365,31 @@ export function createPiServicePreparations(options: {
     },
     async integrations(
       cwd: string,
-      mode: "prepare" | "cached",
+      mode: "prepare" | "current" | "cached",
     ): Promise<EnabledIntegrations> {
       const folder = resolve(cwd || options.agentDir);
+      if (mode === "cached") {
+        const snapshot = presentations.get(folder);
+        if (!snapshot) return NO_INTEGRATIONS;
+        if (snapshot.stamp === presentationStamp(folder))
+          return { ...snapshot.integrations };
+        drop(folder);
+        return NO_INTEGRATIONS;
+      }
       if (mode === "prepare") await stateFor(folder);
-      // History can reuse presentation flags past expiry, never the services.
-      // Read only the current entry, not one since claimed or invalidated.
-      const entry = cache.get(folder);
-      return entry?.integrations && entry.stamp === stampFor(folder)
-        ? entry.integrations
-        : NO_INTEGRATIONS;
+      return current(folder)?.integrations ?? NO_INTEGRATIONS;
     },
     claim(cwd: string) {
-      const state = stateFor(cwd);
-      cache.delete(resolve(cwd || options.agentDir));
+      const folder = resolve(cwd || options.agentDir);
+      const state = stateFor(folder);
+      cache.delete(folder);
       return state;
     },
     invalidate(cwd?: string) {
-      if (cwd === undefined) cache.clear();
-      else cache.delete(resolve(cwd || options.agentDir));
+      if (cwd === undefined) {
+        cache.clear();
+        presentations.clear();
+      } else drop(resolve(cwd || options.agentDir));
     },
   };
 }

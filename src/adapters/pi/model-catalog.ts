@@ -123,13 +123,14 @@ export function createPiModelCatalog(options: {
 }): ModelCatalog {
   const preparations =
     options.preparations ?? createPiServicePreparations(options);
-  async function stateFor(cwd: string, sessionId?: string) {
+  async function stateFor(cwd: string, sessionId?: string, refresh = false) {
     const owned =
       sessionId === undefined
         ? undefined
         : options.sessionServices?.(sessionId);
     if (!owned && !cwd)
       throw new Error("Choose a folder before loading Models.");
+    if (!owned && refresh) preparations.invalidate(cwd);
     const services = owned ?? (await preparations.prepare(cwd)).services;
     const settings = await loadModelSettings(services.cwd, options.agentDir);
     return {
@@ -150,7 +151,7 @@ export function createPiModelCatalog(options: {
   }
   return {
     async refresh(cwd, signal, sessionId) {
-      const state = await stateFor(cwd, sessionId);
+      const state = await stateFor(cwd, sessionId, true);
       const offline = process.env["PI_OFFLINE"] !== undefined;
       const result = await state.runtime.refresh({
         allowNetwork: !offline,

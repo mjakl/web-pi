@@ -184,7 +184,10 @@ export function sessionUseCases({
     options: ViewOptions,
     enrichModels = true,
   ): Promise<SessionView> {
-    const readOnly = isSubagentSession(summary) || !enrichModels;
+    const readOnly =
+      isSubagentSession(summary) ||
+      options.before !== undefined ||
+      !enrichModels;
     const listing = readOnly
       ? { models: [], warnings: [] }
       : await modelsFor(stored.summary.cwd, stored.summary.id);

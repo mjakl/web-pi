@@ -489,10 +489,10 @@ export type ModelCatalog = {
  */
 export type ProjectResources = {
   commands(cwd: string): Promise<SlashCommand[]>;
-  /** Cached reads must not load extension factories or wait for them. */
+  /** Only prepare may load or wait. Current requires valid services; cached is display-only. */
   integrations(
     cwd: string,
-    mode: "prepare" | "cached",
+    mode: "prepare" | "current" | "cached",
   ): Promise<EnabledIntegrations>;
 };
 

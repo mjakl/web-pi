@@ -406,12 +406,20 @@ changes and explicit reloads drop the preparations they affect, which for a
 skill toggle, a global skill or a user-scope package is all of them. None of
 this restarts a running session.
 
-For saved sessions, deferred tool bodies, file observations and inspection-only
-views never start or wait for discovery. They can still read the last
-presentation flags on the same preparation after expiry, without extending its
-lifetime. A stamp mismatch (including trust), replacement, eviction,
-invalidation or claim makes the old flags unavailable. Without matching flags,
-history uses ordinary cards.
+Saved history uses a separate snapshot for each of the last 64 folders prepared:
+three presentation flags and a fingerprint of trust and non-model settings
+(global and trusted project), never services or credentials. A claim, loader
+eviction, expiry, OAuth token rotation or model preference change does not
+remove the flags. Earlier pages, deferred tool bodies, saved-file observations
+and inspection-only views never start or wait for discovery, so they cannot
+install packages. Without a matching snapshot they use ordinary cards.
+
+Each load writes only its own snapshot, so a late result cannot undo a newer
+load or invalidation. Resource invalidation and reload drop both caches for the
+affected folders. Explicit folder catalog refresh prepares afresh; a live
+refresh stays with its owner. Snapshots never enable actions: models and `/ps`
+require current services or the named live session. An inspection-only process
+history lookup can use an existing valid preparation but cannot create one.
 
 Every preparation registers Pi's `codemode`, `tool-search` and `mcp` as
 replaceable built-in extensions and replaces the agent's `bash` tool with one

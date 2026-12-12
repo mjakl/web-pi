@@ -471,7 +471,7 @@ it.each([false, true])(
     expect(await workspace.sessionProcesses("s")).toBeUndefined();
     expect(lookup).toHaveBeenLastCalledWith(
       "/repo",
-      inspection ? "cached" : "prepare",
+      inspection ? "current" : "prepare",
     );
   },
 );

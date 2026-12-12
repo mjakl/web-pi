@@ -42,22 +42,134 @@ function roundIds(count: number): string[] {
   );
 }
 
+async function nextRender(next: () => Promise<string>) {
+  for (;;) {
+    const frame = await next();
+    if (renderStart(frame)) return frame;
+  }
+}
+
+it("omits only identical status and recovery on ordinary live-tail updates", async () => {
+  const f = await streamingFixture();
+  f.agentRun([]);
+  const next = await rawFrames(f);
+  const first = await next();
+  expect(first).toContain('id="model-selector"');
+  f.agentRun([], 100);
+  f.emit("activity");
+  const tail = await nextRender(next);
+  expect(tail).toContain('hx-target="#turn-live"');
+  expect(tail).toContain("p".repeat(100));
+  expect(tail).not.toContain('hx-target="#status"');
+  expect(tail).not.toContain("data-live-recovery");
+  expect(tail).not.toContain('id="model-selector"');
+
+  // A changed pick alone still needs the status swap to mirror the lock.
+  const model = { ...required(f.snapshot.status.model), name: "Another model" };
+  f.update({ status: { ...f.snapshot.status, model } }, "activity");
+  const pick = await nextRender(next);
+  expect(pick).toContain('hx-target="#status"');
+  expect(pick).toContain("Another model");
+  expect(pick).not.toContain("data-live-recovery");
+
+  // A receipt can change even when no visible text does.
+  const viewSession = f.workspace.viewSession;
+  f.workspace.viewSession = async (...args) => ({
+    ...required(await viewSession(...args)),
+    activityVersion: "new-receipt",
+  });
+  f.emit("activity");
+  const receipt = parseHtml(await nextRender(next));
+  expect(
+    receipt
+      .querySelector("#session-activity")
+      ?.getAttribute("data-activity-version"),
+  ).toBe("new-receipt");
+  expect(
+    receipt.querySelector('hx-partial[hx-target="#status"]'),
+  ).not.toBeNull();
+
+  // A delayed settlement can see exactly the same still-running snapshot.
+  f.emit("turn_done");
+  f.emit("completed");
+  const settlement = parseHtml(await nextRender(next));
+  expect(
+    settlement.querySelector('hx-partial[hx-target="#status"]'),
+  ).not.toBeNull();
+  expect(
+    settlement.querySelector("template[data-live-recovery]"),
+  ).not.toBeNull();
+  expect(await next()).toContain("event: settled");
+  expect(await next()).toContain("event: done");
+});
+
+it("keeps unchanged controls in place through a morph and applies later status changes", async () => {
+  const f = await streamingFixture();
+  f.agentRun([]);
+  const { document, firstFrame } = await open(f);
+  await firstFrame;
+  const state = required(document.querySelector("#session-state"));
+  const recovery = required(
+    document.querySelector("template[data-live-recovery]"),
+  );
+  const selector = required(document.querySelector("#model-selector"));
+  f.update(
+    {
+      partial: {
+        ...required(f.snapshot.partial),
+        content: [{ type: "text", text: "more text" }],
+      },
+    },
+    "activity",
+  );
+  await expect
+    .poll(() => document.querySelector("#turn-live")?.textContent)
+    .toContain("more text");
+  expect(document.querySelector("#session-state")).toBe(state);
+  expect(document.querySelector("template[data-live-recovery]")).toBe(recovery);
+  expect(
+    document.querySelector("#model-trigger")?.hasAttribute("disabled"),
+  ).toBe(true);
+
+  f.update(
+    {
+      status: {
+        ...f.snapshot.status,
+        title: "Working",
+        queue: [{ text: "a < b", behavior: "steer" }],
+      },
+    },
+    "activity",
+  );
+  await expect.poll(() => document.title).toBe("Working");
+  expect(
+    document.querySelector("#status .composer-queue")?.textContent,
+  ).toContain("a < b");
+  expect(document.querySelector("#model-selector")).toBe(selector);
+  expect(document.querySelector("template[data-live-recovery]")).toBe(recovery);
+
+  f.agentRun([100]);
+  f.emit("activity");
+  await expect
+    .poll(() => document.querySelector("#stats-trigger")?.getAttribute("title"))
+    .toContain("in: 90");
+  const fresh = required(
+    document.querySelector<HTMLTemplateElement>("template[data-live-recovery]"),
+  );
+  expect(fresh.getAttribute("data-content-leaf")).toBe("result-0000");
+  expect(fresh.innerHTML).toContain("in: 90");
+});
+
 it("keeps a live update the same size however many messages the run finished", async () => {
   const f = await streamingFixture();
   f.agentRun([]);
   const next = await rawFrames(f);
-  const nextRender = async () => {
-    for (;;) {
-      const frame = await next();
-      if (renderStart(frame)) return frame;
-    }
-  };
-  await nextRender();
+  await nextRender(next);
   const updates: string[] = [];
   for (let count = 1; count <= 30; count += 1) {
     f.agentRun(rounds(count, 2_000));
     f.emit("activity");
-    updates.push(await nextRender());
+    updates.push(await nextRender(next));
   }
   // Cumulative counts can gain digits in both the live and stop-recovery
   // headers. Everything else must stay constant rather than resend history.
@@ -92,6 +204,8 @@ it("starts every connection with the whole run, a reconnection too", async () =>
     await rawFrames(f, "", { headers: { "Last-Event-ID": "settled=" } })
   )();
   for (const frame of [first, reconnection]) {
+    expect(frame).toContain("data-live-recovery");
+    expect(frame).toContain('id="model-selector"');
     expect(frame).toContain(
       '<hx-partial hx-target="#turn" hx-swap="innerMorph">',
     );
@@ -146,15 +260,9 @@ it("sends a message that failed with its tool call unanswered once", async () =>
   const branch = [...f.snapshot.branch, failed];
   f.update({ branch, entries: branch });
   const next = await rawFrames(f);
-  const nextRender = async () => {
-    for (;;) {
-      const frame = await next();
-      if (renderStart(frame)) return frame;
-    }
-  };
-  expect(await nextRender()).toContain("Half an answer");
+  expect(await nextRender(next)).toContain("Half an answer");
   f.emit("activity");
-  const update = await nextRender();
+  const update = await nextRender(next);
   expect(update).toContain('hx-target="#turn-live"');
   expect(update).not.toContain("Half an answer");
 });

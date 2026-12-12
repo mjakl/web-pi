@@ -141,6 +141,14 @@ with `id: settled=<cursor>`:
   menu. The mobile header title also follows session frames, saved updates and
   active-row renames.
 
+On ordinary `activity` frames targeting `#turn-live`, the connection omits
+unchanged status updates (including the header, activity receipt, stats and
+compact button) and the `#live-recovery` template independently. It compares the
+complete rendered HTML, not a selection of fields. A changed model selector also
+sends status so the composer applies its lock. Whole-turn frames (including
+connection, handoff and reset) and `turn_done` always refresh both, clearing
+recovery when ownership ends.
+
 Then, each only when it changed, because each may hold what the reader is doing:
 `#shelf` (the extension status line and widgets, `outerHTML`),
 `#extension-dialog` (the dialog an extension waits on), `#custom-ui` (the panel
@@ -205,9 +213,11 @@ frame morphs its whole loaded window: an append-only cursor cannot account for a
 tool result added to an existing card. When the runtime stops, or a connection
 finds no runtime (a first connection or a reconnect that missed the stop), the
 stream sends `web-pi:saved` and closes, and the page returns to saved checks
-from the branch it rendered, not the file's current one. Live frames carry that
-branch tip and content entry, with a template that clears status and extension
-UI when a stop was missed. Inspection-only sessions never hand off.
+from the branch it rendered, not the file's current one. The `#live-recovery`
+template holds that branch tip and content entry and clears status and extension
+UI when a stop was missed. It lives inside `#turn` but outside `#turn-live`, so
+a tail morph can leave it in place or replace it (`outerHTML`) in the same
+frame. Inspection-only sessions never hand off.
 
 ### The sidebar
 

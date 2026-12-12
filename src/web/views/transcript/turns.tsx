@@ -217,23 +217,20 @@ export function finishedItems(
 /**
  * The running turn: its messages flat, plus the line that says what the
  * session is doing while nothing has streamed yet. While it runs, the
- * finished messages come first and everything that can still change sits in
- * `#turn-live`, after `children`, so a stream can send the finished ones once
- * and morph only that element. `from` leaves out the finished messages a
- * stream already sent.
+ * finished messages precede `#turn-live`, so a stream can send them once and
+ * morph only that element. `from` leaves out the finished messages a stream
+ * already sent.
  */
 export function TurnFragment({
   items,
   actions,
   status,
   from = 0,
-  children,
 }: {
   items: TranscriptItem[];
   actions: ItemActions;
   status: LiveStatus | null;
   from?: number;
-  children?: unknown;
 }) {
   const compacting = status?.compacting === true;
   const onlyTool = status?.tools.length === 1 ? status.tools[0] : undefined;
@@ -288,7 +285,6 @@ export function TurnFragment({
   if (!finished)
     return (
       <>
-        {children}
         <Items items={items} actions={turnActions} />
         {activity}
       </>
@@ -304,7 +300,6 @@ export function TurnFragment({
         </div>
       ) : null}
       <div id="turn-live">
-        {children}
         <Items items={items.slice(finished.length)} actions={turnActions} />
         {activity}
       </div>

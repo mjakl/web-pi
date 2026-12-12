@@ -1,6 +1,7 @@
 import { contextUsage } from "@core/context-usage";
 import { isSubagentSession } from "@core/sessions";
 import type { SessionView } from "@core/workspace";
+import type { Child } from "hono/jsx";
 import {
   type ItemActions,
   Items,
@@ -63,6 +64,7 @@ export function LiveRecovery({ view }: { view: SessionView }) {
   };
   return (
     <template
+      id="live-recovery"
       data-live-recovery
       data-leaf={view.liveRecovery.leaf ?? ""}
       data-content-leaf={view.liveRecovery.contentLeaf ?? ""}
@@ -82,7 +84,14 @@ export function LiveRecovery({ view }: { view: SessionView }) {
 }
 
 /** Initial pages and canonical rewrites share the transcript and rail owner. */
-export function Transcript({ view }: { view: SessionView }) {
+export function Transcript({
+  view,
+  recovery = <LiveRecovery view={view} />,
+}: {
+  view: SessionView;
+  /** A stream reset already rendered the template for its change check. */
+  recovery?: Child;
+}) {
   const { summary } = view;
   const inspectionOnly = isSubagentSession(summary);
   const actions = itemActions(view);
@@ -111,13 +120,12 @@ export function Transcript({ view }: { view: SessionView }) {
               <SavedMessages view={view} />
             </div>
             <div id="turn">
+              {recovery}
               <TurnFragment
                 items={view.turn}
                 actions={actions}
                 status={inspectionOnly ? null : view.status}
-              >
-                <LiveRecovery view={view} />
-              </TurnFragment>
+              />
             </div>
           </div>
         </div>

@@ -439,6 +439,7 @@ describe("the processes dialog", () => {
       "exited (7)",
     ],
     ["kill", 'Terminated "checks" (proc_1)', "warn", "terminated"],
+    ["kill", 'Process "checks" (proc_1) already killed', "warn", "terminated"],
     ["kill", 'Process "checks" (proc_1) already exited', "neutral", "exited"],
   ])(
     "uses explicit %s results without an automatic notice: %s",

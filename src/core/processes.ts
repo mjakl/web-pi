@@ -171,13 +171,7 @@ export function processResult(
       return;
     }
     case "kill":
-      if (
-        /^(?:Terminated ".*" \(proc_\d+\)|Process ".*" \(proc_\d+\) already exited)$/.test(
-          message,
-        )
-      )
-        return result;
-      return;
+      return result;
   }
 }
 

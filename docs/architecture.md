@@ -583,9 +583,9 @@ forget it.
 Transcript cards follow the recorded calls, results and notices, not the
 extensions installed today. `src/core/transcript.ts` pairs calls with results;
 `src/core/processes.ts` decodes process records for both cards and active-branch
-history. Earlier pages, deferred bodies, saved observations and inspection-only
-views need no model or extension discovery. Ordinary saved pages still load
-models for the composer.
+history. Earlier pages of saved history, deferred bodies, saved observations and
+inspection-only views need no model or extension discovery. Ordinary saved pages
+still load models for the composer.
 
 Only actions depend on registration. `slashCommands` marks the bare `ps` command
 when its owner also registers the `pi-processes:update` renderer. Pi's numbered

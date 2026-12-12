@@ -251,8 +251,16 @@ describe("pi-processes history", () => {
     expect(extractSessionProcesses([...records, ...already])).toMatchObject([
       { status: "exited", success: null },
     ]);
+    const confirmed = tool("k4", kill, {
+      action: "kill",
+      success: true,
+      message: "ok",
+    });
+    expect(extractSessionProcesses([...records, ...confirmed])).toMatchObject([
+      { status: "killed", success: null },
+    ]);
     expect(
-      extractSessionProcesses([...records, update(), ...already]),
+      extractSessionProcesses([...records, update(), ...confirmed]),
     ).toMatchObject([
       { status: "exited", runtime: "12s", success: true, exitCode: 0 },
     ]);
@@ -315,7 +323,7 @@ it("requires a process call and a matching structured result, not just a tool na
     tool("other", args, killed, { name: "other" }),
     tool("other", { action: "kill" }, killed),
     tool("other", args, { ...killed, action: "start" }),
-    tool("other", args, { ...killed, message: "ok" }),
+    tool("other", args, { ...killed, message: "   " }),
     tool(
       "other",
       { action: "start", name: "test", command: "test" },

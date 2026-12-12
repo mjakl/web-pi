@@ -37,6 +37,42 @@ function open(path: string, theme: string, width: number, height = 844) {
   settle();
 }
 
+// Exercise the same completed process in its transcript note and /ps row.
+function checkProcessHeader(owner: string) {
+  const selector = `${owner} .note-header:has(> .tool-badge.is-ok)`;
+  browser("wait", selector);
+  settle();
+  evaluate(`(() => {
+    const header = document.querySelector(${JSON.stringify(selector)});
+    const title = header.querySelector('.note-type');
+    const runtime = header.querySelector('.tool-meta');
+    const chevron = header.querySelector('.card-chevron');
+    const range = document.createRange();
+    const lines = element => {
+      range.selectNodeContents(element);
+      return range.getClientRects().length;
+    };
+    const right = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
+    const metadata = header.querySelectorAll('.tool-meta, .tool-badge, .note-time');
+    for (const [name, duration] of [
+      ['Build', runtime.textContent],
+      ['Check current production version and deployment target', '2s'],
+      ['Run release checks and summarize the results for review', '5m 16s'],
+    ]) {
+      title.textContent = name;
+      runtime.textContent = duration;
+      for (const item of metadata) {
+        if (lines(item) !== 1 || item.scrollWidth > item.clientWidth) throw new Error('Process metadata wraps or clips: ' + item.textContent);
+      }
+      if (name === 'Build' && lines(title) !== 1) throw new Error('Short process name wrapped');
+      if (innerWidth <= 440 && name !== 'Build' && lines(title) < 2) throw new Error('Long process name did not wrap');
+      if (header.scrollWidth > header.clientWidth || Math.abs(chevron.getBoundingClientRect().right - right) > 1) throw new Error('Process header overflows or loses trailing alignment: ' + name);
+    }
+    header.scrollIntoView({block: 'center'});
+    return true;
+  })()`);
+}
+
 try {
   for (const theme of ["light", "dark"]) {
     for (const width of [390, 1440]) {
@@ -96,6 +132,27 @@ try {
     settle();
     reachable("#mobile-toolbar-more");
     capture(`${theme}-390-toolbar`);
+    // The optional integrations fixture includes process history in both
+    // modes, but only offers the dialog when integrations are enabled.
+    if (
+      evaluate("!!document.querySelector('#row-processes')").trim() === "true"
+    ) {
+      for (const width of [320, 440, 1440]) {
+        open("/sessions/processes", theme, width);
+        browser("click", ".process-details > summary");
+        checkProcessHeader(".transcript-note");
+        capture(`${theme}-${String(width)}-process-note`);
+        const opened = evaluate(`(() => {
+          const button = document.querySelector('#processes-open');
+          button?.click();
+          return !!button;
+        })()`);
+        if (opened.trim() === "true") {
+          checkProcessHeader(".process-list");
+          capture(`${theme}-${String(width)}-process-dialog`);
+        }
+      }
+    }
     // The moved directory picker must leave Custom path reachable even when
     // its session-derived menu is long. The fixture has only one repository;
     // repeat that rendered group to exercise overflow, not a second menu view.

@@ -70,6 +70,11 @@ themes. The directory-menu check repeats the fixture's rendered folder group to
 fill the list and checks that Custom path stays reachable at 1440×1000, 390×844
 and 320×320, without inventing a separate rendering of the menu.
 
+Start the fixture with `WEB_PI_FIXTURE_INTEGRATIONS=on just screenshots` to also
+check process update notes and `/ps` rows at 320, 440 and 1440px. The check
+varies the rendered name and duration to verify that the name wraps, the runtime
+stays on one line and the chevron stays at the trailing edge.
+
 Each surface starts in a fresh browser to avoid carrying drafts, panel state or
 streams into the next scenario. Resize checks reuse the page within a surface.
 These checks do not claim coverage of a long chain of full-page navigations.

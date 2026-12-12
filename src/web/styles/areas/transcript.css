@@ -2154,7 +2154,8 @@ button.tool-output-link {
   overflow-wrap: anywhere;
 }
 .note-header > .tool-meta {
-  flex: 1;
+  /* Reserve the runtime before wrapping the name; fill spare space after it. */
+  flex: 1 0 auto;
 }
 .tool-meta > .tool-badge,
 .extension-dialog-title > .tool-badge {

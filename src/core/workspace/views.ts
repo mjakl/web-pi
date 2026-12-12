@@ -71,7 +71,7 @@ export type SessionView = {
   settledCursor: string;
   /** The delivered cursor left the canonical branch; replace, do not append. */
   resetTranscript: boolean;
-  status: LiveStatus | null;
+  status: (LiveStatus & { processBadge?: string }) | null;
   usage: ContextUsage;
   /** Cumulative token totals of the whole session, for the top-bar readout. */
   tokens: SessionStats["tokens"];

@@ -1,6 +1,7 @@
 // Switching sessions through the sidebar, links and native history: owners,
 // URLs and selection stay aligned however requests race.
 
+import { PROCESS_COMMAND } from "@adapters/fake/extension-history";
 import type { HTMLElement, HTMLFormElement } from "happy-dom";
 import { expect, it, vi } from "vitest";
 import { requestFinished } from "#/web/helpers";
@@ -50,7 +51,7 @@ it("discards a late /ps dialog as soon as another navigation starts", async () =
     if (url.pathname === "/sessions/s2") await navigation.promise;
     return transport(request);
   });
-  b.world.setIntegrations({ processes: true });
+  vi.spyOn(b.world.resources, "commands").mockResolvedValue([PROCESS_COMMAND]);
   const finished = requestFinished(b.document, path);
   draft(b, "/ps");
   b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();

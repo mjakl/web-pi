@@ -1,5 +1,4 @@
 import { assistantEntry, bashEntry, userEntry } from "@adapters/fake/index";
-import { NO_INTEGRATIONS } from "@core/ports";
 import { conversationRail } from "@core/conversation-rail";
 import {
   assistantItem,
@@ -329,15 +328,10 @@ describe("projectTranscript", () => {
         { agent: "writer", exitCode: 2, messages: [], stderr: "boom" },
       ],
     };
-    const integrations = { ...NO_INTEGRATIONS, subagent: true };
-    const entries = [
+    const paired = projectTranscript([
       assistantWith("a1", null, [calls]),
       toolResult("t1", "a1", { toolCallId: "call-2", details }),
-    ];
-    expect(projectTranscript(entries).items[0]).not.toHaveProperty(
-      "blocks.0.call.subagent",
-    );
-    const paired = projectTranscript(entries, { integrations });
+    ]);
     const item = paired.items[0];
     if (item?.kind !== "assistant") throw new Error("expected an assistant");
     const block = item.blocks[0];
@@ -361,16 +355,13 @@ describe("projectTranscript", () => {
       },
     ]);
 
-    const wrong = projectTranscript(
-      [
-        assistantWith("a1", null, [calls]),
-        toolResult("t1", "a1", {
-          toolCallId: "call-2",
-          details: { kind: "pi-subagent", results: [{ agent: "nope" }] },
-        }),
-      ],
-      { integrations },
-    );
+    const wrong = projectTranscript([
+      assistantWith("a1", null, [calls]),
+      toolResult("t1", "a1", {
+        toolCallId: "call-2",
+        details: { kind: "pi-subagent", results: [{ agent: "nope" }] },
+      }),
+    ]);
     const other = wrong.items[0];
     if (other?.kind !== "assistant") throw new Error("expected an assistant");
     const raw = other.blocks[0];

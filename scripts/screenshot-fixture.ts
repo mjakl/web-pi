@@ -1,5 +1,6 @@
 import {
   extensionHistory,
+  PROCESS_COMMAND,
   processStart,
   type ProcessNotice,
   type ToolExample,
@@ -628,24 +629,11 @@ function integrationScript(prompt: string): ScriptedStep[] {
 }
 const world = createFakeWorld({
   sessions,
-  ...(examples
-    ? {
-        script: integrationScript,
-        integrations: { processes: enabled, exa: enabled },
-      }
-    : {}),
+  ...(examples ? { script: integrationScript } : {}),
   files: ["README.md", "src/release.ts"],
   commands: [
     ...FAKE_COMMANDS,
-    ...(enabled
-      ? [
-          {
-            name: "ps",
-            description: "Open the process overlay",
-            source: "extension" as const,
-          },
-        ]
-      : []),
+    ...(enabled ? [PROCESS_COMMAND] : []),
     ...[
       "dependency-maintenance",
       "documentation-review",

@@ -1,4 +1,9 @@
-import { attachmentLimitError, type SlashCommand } from "@core/composer";
+import { extractSessionProcesses, processBadge } from "@core/processes";
+import {
+  attachmentLimitError,
+  hasProcessDialog,
+  type SlashCommand,
+} from "@core/composer";
 import type { DialogAnswer } from "@core/extension-ui";
 import type { StartupChoice } from "@core/models";
 import { FileAccessError, isBashOutputPath } from "@core/path-access";
@@ -43,7 +48,6 @@ export function liveUseCases({
   deps,
   entriesOf,
   folderAvailable,
-  integrationsFor,
   openRuntime,
   refreshRoots,
   requireFolder,
@@ -186,6 +190,23 @@ export function liveUseCases({
         live ? undefined : await deps.sessions.folder(id),
         live,
       );
+    },
+
+    /** Only the owning session can report current activity. Rows are history. */
+    async sessionProcesses(id: string) {
+      await requireWritableSession(id);
+      const live = deps.runtime.get(id);
+      const snapshot = live?.snapshot();
+      const stored = snapshot ?? (await deps.sessions.read(id));
+      if (!stored || isSubagentSession(stored.summary)) return;
+      const commands =
+        live?.commands() ?? (await slashMenu("ps", stored.summary.cwd));
+      if (!hasProcessDialog(commands)) return;
+      return {
+        cwd: stored.summary.cwd,
+        processes: extractSessionProcesses(stored.branch),
+        count: snapshot && processBadge(snapshot.status),
+      };
     },
 
     async compact(id: string, instructions?: string): Promise<void> {
@@ -342,8 +363,7 @@ export function liveUseCases({
       const branch = stored.branch.some((entry) => entry.id === targetId)
         ? stored.branch
         : branchTo(stored.entries, targetId);
-      const integrations = await integrationsFor(stored);
-      for (const item of projectTranscript(branch, { integrations }).items) {
+      for (const item of projectTranscript(branch).items) {
         if (item.kind !== "assistant") continue;
         for (const block of item.blocks) {
           if (block.kind !== "tool" || block.call.id !== callId) continue;

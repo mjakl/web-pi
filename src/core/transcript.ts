@@ -8,22 +8,12 @@ import {
   type ProcessUpdateView,
 } from "./processes.ts";
 import { isSafeHttpUrl } from "./linkify.ts";
-import {
-  NO_INTEGRATIONS,
-  type EnabledIntegrations,
-  type SkillSelection,
-} from "./ports.ts";
+import type { SkillSelection } from "./ports.ts";
 import {
   displaySkillPrompt,
   recoverSkillPrompt,
   skillCommand,
 } from "./skill-prompt.ts";
-
-export type {
-  ProcessPreviewView,
-  ProcessToolView,
-  ProcessUpdateView,
-} from "./processes.ts";
 
 // The conversation as the UI shows it: one item per visible entry on the
 // active branch, each carrying the blocks it renders. Tool results are folded
@@ -567,36 +557,22 @@ function numberOf(value: unknown): number | undefined {
     : undefined;
 }
 
-function stringListOf(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const items = value.filter(
-    (item): item is string => typeof item === "string",
-  );
-  return items.length > 0 ? items : undefined;
-}
-
-function exaCall(name: string, argumentsValue: unknown): ExaView | undefined {
+function exaCall(name: string, args: unknown): ExaView | undefined {
+  if ((name !== "pi_exa_search" && name !== "pi_exa_fetch") || !isRecord(args))
+    return;
+  const search = name === "pi_exa_search";
+  const values = args[search ? "queries" : "urls"] ?? [
+    args[search ? "query" : "url"],
+  ];
   if (
-    (name !== "pi_exa_search" && name !== "pi_exa_fetch") ||
-    !isRecord(argumentsValue)
-  ) {
-    return undefined;
-  }
-  const tool = name === "pi_exa_search" ? "search" : "fetch";
-  const singleQuery = stringOf(argumentsValue["query"]);
-  const queries =
-    stringListOf(argumentsValue["queries"]) ??
-    (singleQuery ? [singleQuery] : undefined);
-  const singleUrl = stringOf(argumentsValue["url"]);
-  const urls =
-    stringListOf(argumentsValue["urls"]) ??
-    (singleUrl ? [singleUrl] : undefined);
-  return {
-    tool,
-    ...optional("queries", queries),
-    ...optional("urls", urls),
-    sources: [],
-  };
+    !Array.isArray(values) ||
+    !values.length ||
+    !values.every((value) => typeof value === "string" && value.trim())
+  )
+    return;
+  return search
+    ? { tool: "search", queries: values, sources: [] }
+    : { tool: "fetch", urls: values, sources: [] };
 }
 
 /** Decode `pi-exa` version-1 structured `details`; returns `undefined` for older sessions. */
@@ -647,6 +623,7 @@ function attachExaDetails(
       ...optional("requestId", stringOf(raw["requestId"])),
     });
   }
+  if (!sources.length && details["sources"].length && !errors.length) return;
   return {
     ...base,
     sources,
@@ -681,11 +658,8 @@ export function assistantItem(
     previousMs?: number;
     /** Arguments still streaming in, by index in the message's content. */
     partialArguments?: Record<string, string>;
-    /** Optional extensions currently enabled; disabled ones stay plain tool cards. */
-    integrations?: EnabledIntegrations;
   } = {},
 ): AssistantItem {
-  const integrations = options.integrations ?? NO_INTEGRATIONS;
   const blocks: AssistantBlock[] = [];
   let thinkingCount = 0;
   let imageCount = 0;
@@ -721,15 +695,7 @@ export function assistantItem(
           name: string;
           arguments: unknown;
         };
-        const calls = integrations.subagent
-          ? subagentCalls(call.name, call.arguments)
-          : null;
-        const process = integrations.processes
-          ? processCall(call.name, call.arguments)
-          : undefined;
-        const exa = integrations.exa
-          ? exaCall(call.name, call.arguments)
-          : undefined;
+        const calls = subagentCalls(call.name, call.arguments);
         const streaming = options.partialArguments?.[String(index)];
         blocks.push({
           kind: "tool",
@@ -742,8 +708,8 @@ export function assistantItem(
             ...(calls
               ? { subagent: { calls, runs: null, failed: false } }
               : {}),
-            ...(process ? { process } : {}),
-            ...(exa ? { exa } : {}),
+            ...optional("process", processCall(call.name, call.arguments)),
+            ...optional("exa", exaCall(call.name, call.arguments)),
           },
         });
         break;
@@ -813,14 +779,12 @@ function attachResult(
           message.details["failed"] === true),
     };
   }
-  if (call.process && !message.isError) {
-    call.process = processResult(call.process, message.details);
-  }
-  if (call.exa) {
-    const structured = attachExaDetails(call.exa, message.details);
-    if (structured) call.exa = structured;
-    else delete call.exa;
-  }
+  const details = message.toolName === call.name ? message.details : undefined;
+  if (call.process)
+    call.process = message.isError
+      ? undefined
+      : processResult(call.process, details);
+  if (call.exa) call.exa = attachExaDetails(call.exa, details);
 }
 
 /**
@@ -838,11 +802,7 @@ function entryMs(timestamp: string): number | undefined {
  * Entries with no visible representation (model changes, labels, hidden
  * custom messages) are skipped.
  */
-export function projectTranscript(
-  branch: readonly SessionEntry[],
-  options: { integrations?: EnabledIntegrations } = {},
-): Transcript {
-  const integrations = options.integrations ?? NO_INTEGRATIONS;
+export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
   const items: TranscriptItem[] = [];
   const openCalls = new Map<string, ToolCallView>();
   const requestedAt = new Map<string, number>();
@@ -881,7 +841,6 @@ export function projectTranscript(
           const item = assistantItem(entry.id, message, {
             timestamp: entry.timestamp,
             ...(previousMs === undefined ? {} : { previousMs }),
-            integrations,
           });
           for (const block of item.blocks) {
             if (block.kind !== "tool") continue;
@@ -960,9 +919,6 @@ export function projectTranscript(
         if (entry.display) {
           contentLeaf = entry.id;
           const text = contentText(entry.content);
-          const update = integrations.processes
-            ? processUpdate(entry.customType, entry.details)
-            : undefined;
           items.push({
             kind: "note",
             entryId: entry.id,
@@ -976,7 +932,10 @@ export function projectTranscript(
                 ? undefined
                 : JSON.stringify(entry.details, null, 2),
             ),
-            ...optional("processUpdate", update),
+            ...optional(
+              "processUpdate",
+              processUpdate(entry.customType, entry.details),
+            ),
             timestamp: entry.timestamp,
           });
         }

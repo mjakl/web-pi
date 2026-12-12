@@ -1,10 +1,10 @@
 import {
-  assistantEntry,
-  createFakeWorld,
-  userEntry,
-} from "@adapters/fake/index";
-import { NO_INTEGRATIONS } from "@core/ports";
-import { extractSessionProcesses } from "@core/session-entries";
+  extensionHistory,
+  processStart,
+  PROCESS_COMMAND,
+} from "@adapters/fake/extension-history";
+import { createFakeWorld } from "@adapters/fake/index";
+import { extractSessionProcesses } from "@core/processes";
 import { projectTranscript } from "@core/transcript";
 import { createWorkspace } from "@core/workspace";
 import type { JsonObject, JsonValue } from "@earendil-works/pi-ai";
@@ -12,7 +12,6 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 
 const TS = "2026-12-12T10:00:00.000Z";
-const integrations = { processes: true, exa: true, subagent: true };
 
 function tool(
   id: string,
@@ -24,30 +23,18 @@ function tool(
     error?: boolean;
   } = {},
 ): [SessionEntry, SessionEntry] {
-  const name = options.name ?? "process";
-  const call = assistantEntry(id, null, "", 20);
-  if (call.type !== "message" || call.message.role !== "assistant")
-    throw new Error("Expected assistant");
-  call.message.content = [{ type: "toolCall", id, name, arguments: args }];
-  call.message.stopReason = "toolUse";
-  return [
-    call,
+  const [call, result] = extensionHistory(id, null, [
     {
-      type: "message",
-      id: `${id}-result`,
-      parentId: id,
-      timestamp: TS,
-      message: {
-        role: "toolResult",
-        toolName: name,
-        toolCallId: id,
-        content: [{ type: "text", text: options.text ?? "result" }],
-        details,
-        isError: options.error ?? false,
-        timestamp: Date.parse(TS),
-      },
+      id,
+      name: options.name ?? "process",
+      arguments: args,
+      text: options.text ?? "result",
+      details,
+      isError: options.error,
     },
-  ];
+  ]);
+  if (!call || !result) throw new Error("Expected tool pair");
+  return [call, result];
 }
 
 function start(
@@ -56,34 +43,21 @@ function start(
   command = "pnpm build",
   completionSummaryFile?: string,
 ) {
-  return tool(
-    `start-${String(n)}`,
-    {
-      action: "start",
+  const id = `start-${String(n)}`;
+  return extensionHistory(id, null, [
+    processStart(id, {
+      id: `proc_${String(n)}`,
       name,
       command,
-      ...(completionSummaryFile ? { completionSummaryFile } : {}),
-    },
-    {
-      action: "start",
-      success: true,
-      message: `Started "${name}" (proc_${String(n)}, PID: 4242)`,
-      process: {
-        id: `proc_${String(n)}`,
-        name,
-        pid: 4242,
-        command: command.slice(0, 192),
-        startTime: 1000,
-        endTime: null,
-        status: "running",
-        exitCode: null,
-        success: null,
-      },
-    },
-  );
+      completionSummaryFile,
+      pid: 4242,
+      startTime: 1000,
+      log: "/tmp/process.log",
+    }),
+  ]);
 }
 
-function update(): SessionEntry {
+function update() {
   return {
     type: "custom_message",
     id: "notice",
@@ -101,7 +75,7 @@ function update(): SessionEntry {
       success: true,
       runtime: "12s",
     },
-  };
+  } satisfies SessionEntry;
 }
 
 function wait(reason: string, message: string) {
@@ -121,8 +95,8 @@ function wait(reason: string, message: string) {
   );
 }
 
-function projected(entries: SessionEntry[], enabled = true) {
-  const { items } = projectTranscript(entries, enabled ? { integrations } : {});
+function projected(entries: SessionEntry[]) {
+  const { items } = projectTranscript(entries);
   const first = items[0];
   const block = first?.kind === "assistant" && first.blocks[0];
   if (!block || block.kind !== "tool") throw new Error("Expected tool call");
@@ -290,7 +264,12 @@ describe("pi-processes history", () => {
       ...tool(
         "output",
         { action: "output", id: "proc_1" },
-        { action: "output", success: true, output: ["old"] },
+        {
+          action: "output",
+          success: true,
+          message: '"build" (proc_1) [running]',
+          output: ["old"],
+        },
       ),
       update(),
       ...start(2, "tests"),
@@ -320,15 +299,69 @@ describe("pi-processes history", () => {
   });
 });
 
-it("gates process cards and completion notices", () => {
-  const entries = [...start(), update()];
-  expect(projected(entries, false).process).toBeUndefined();
-  expect(projectTranscript(entries).items[1]).not.toHaveProperty(
-    "processUpdate",
-  );
-  expect(projectTranscript(entries, { integrations }).items[1]).toMatchObject({
+it("requires a process call and a matching structured result, not just a tool name", () => {
+  const args = { action: "kill", id: "proc_1" };
+  const killed = {
+    action: "kill",
+    success: true,
+    message: 'Terminated "build" (proc_1)',
+  };
+  const [call, result] = tool("other", args, killed);
+  if (result.type !== "message" || result.message.role !== "toolResult")
+    throw new Error("Expected result");
+  result.message.toolName = "other";
+  for (const entries of [
+    [call, result],
+    tool("other", args, killed, { name: "other" }),
+    tool("other", { action: "kill" }, killed),
+    tool("other", args, { ...killed, action: "start" }),
+    tool("other", args, { ...killed, message: "ok" }),
+    tool(
+      "other",
+      { action: "start", name: "test", command: "test" },
+      { action: "start", success: true, message: "ok", process: {} },
+    ),
+    tool(
+      "other",
+      { action: "output", id: "proc_1" },
+      { action: "output", success: true, message: "ok", output: [42] },
+    ),
+    tool(
+      "other",
+      { action: "wait", id: "proc_1" },
+      { action: "wait", success: true, message: "ok" },
+    ),
+  ]) {
+    const generic = projected(entries);
+    expect(generic.process).toBeUndefined();
+    expect(generic.result?.text).toBe("result");
+    expect(extractSessionProcesses([...start(), ...entries])).toMatchObject([
+      { status: "unknown" },
+    ]);
+  }
+});
+
+it("requires both the namespaced update type and valid completion fields", () => {
+  const notice = update();
+  expect(projectTranscript([notice]).items[0]).toMatchObject({
     processUpdate: { processId: "proc_1", runtime: "12s", success: true },
   });
+  for (const invalid of [
+    { ...notice, customType: "other" },
+    {
+      ...notice,
+      details: { ...notice.details, exitCode: "0" },
+    },
+    {
+      ...notice,
+      details: { ...notice.details, status: "running" },
+    },
+  ]) {
+    expect(projectTranscript([invalid]).items[0]).not.toHaveProperty(
+      "processUpdate",
+    );
+    expect(extractSessionProcesses([invalid])).toEqual([]);
+  }
 });
 
 it("projects only matching Exa v1 evidence with safe source links", () => {
@@ -373,16 +406,21 @@ it("projects only matching Exa v1 evidence with safe source links", () => {
     sources: [{ ...source, domain: "example.org" }],
     errors: [error, { code: "timeout" }],
   });
-  expect(projected(entries, false).exa).toBeUndefined();
+  expect(
+    projected(search({ version: 2, kind: "search", sources: [source] })).exa,
+  ).toBeUndefined();
+  expect(
+    projected(search({ version: 1, kind: "search", sources: [{}] })).exa,
+  ).toBeUndefined();
   expect(projected(search()).exa).toBeUndefined();
   expect(
     projected(search({ version: 1, kind: "fetch", sources: [] })).exa,
   ).toBeUndefined();
 });
 
-function fixture(inspectionOnly = false) {
+it("renders alternate and current branches without registrations but limits /ps to active history", async () => {
   const world = createFakeWorld({
-    integrations,
+    commands: [],
     sessions: [
       {
         summary: {
@@ -391,87 +429,32 @@ function fixture(inspectionOnly = false) {
           createdAt: TS,
           modifiedAt: TS,
           fileSize: 1024,
-          inspectionOnly,
         },
         entries: [...start(), ...start(2, "tests", "just test", "result.md")],
         leafId: "start-2-result",
       },
     ],
   });
-  return { world, workspace: createWorkspace(world) };
-}
-
-it("uses the live owner's capabilities on all branches, but only active-branch process history", async () => {
-  const { world, workspace } = fixture();
+  const workspace = createWorkspace(world);
   const live = await world.runtime.open({ sessionId: "s" });
-  world.setIntegrations(NO_INTEGRATIONS);
-  const lookup = vi.spyOn(world.resources, "integrations");
-  const snapshot = live.snapshot();
-  snapshot.status.statuses["processes"] = "\x1b[32m1 procs\x1b[0m";
-  vi.spyOn(live, "snapshot").mockReturnValue(snapshot);
-  const resolve = vi.spyOn(world.projects, "resolve");
+  const folder = vi.spyOn(world.resources, "commands");
+  const commands = vi.spyOn(live, "commands");
+  const card = { blocks: [{ call: { process: { action: "start" } } }] };
+  expect((await workspace.viewSession("s"))?.items).toMatchObject([card]);
+  expect(
+    (await workspace.viewSession("s", { leaf: "start-1-result" }))?.items,
+  ).toMatchObject([card]);
+  expect(
+    (await workspace.toolCall("s", "start-1-result", "start-1"))?.process?.name,
+  ).toBe("build");
+  expect(commands).not.toHaveBeenCalled();
+  expect(await workspace.sessionProcesses("s")).toBeUndefined();
+  commands.mockReturnValue([PROCESS_COMMAND]);
   expect(await workspace.sessionProcesses("s")).toMatchObject({
-    summary: { cwd: "/repo" },
-    live: true,
-    statusBadge: "1 procs",
+    cwd: "/repo",
     processes: [
       { id: "proc_2", status: "unknown", completionSummaryFile: "result.md" },
     ],
   });
-  expect(resolve).not.toHaveBeenCalled();
-  expect((await workspace.viewSession("s"))?.items).toMatchObject([
-    { blocks: [{ call: { process: { action: "start" } } }] },
-  ]);
-  const alternate = await workspace.viewSession("s", {
-    leaf: "start-1-result",
-  });
-  expect(alternate?.items).toMatchObject([
-    { blocks: [{ call: { process: { action: "start" } } }] },
-  ]);
-  expect(
-    (await workspace.toolCall("s", "start-1-result", "start-1"))?.process
-      ?.action,
-  ).toBe("start");
-  expect(lookup).not.toHaveBeenCalled();
+  expect(folder).not.toHaveBeenCalled();
 });
-
-it.each([false, true])(
-  "observation and deferred reads use only cached capabilities (inspection: %s)",
-  async (inspection) => {
-    const { world, workspace } = fixture(inspection);
-    const lookup = vi.spyOn(world.resources, "integrations");
-    const view = await workspace.viewSession("s");
-    if (!view?.savedObservation) throw new Error("Expected saved session");
-    const card = { blocks: [{ call: { process: { action: "start" } } }] };
-    expect(view.items[0]).toMatchObject(card);
-    world.store
-      .get("s")
-      ?.entries.push(userEntry("new", "start-2-result", "next"));
-    const update = await workspace.observeSavedSession(
-      "s",
-      view.savedObservation,
-    );
-    expect(update).toMatchObject({
-      kind: "changed",
-      view: { items: [card, { kind: "user" }] },
-    });
-    expect(
-      await workspace.toolCall("s", "start-2-result", "start-2"),
-    ).toMatchObject({
-      process: { action: "start" },
-    });
-    if (inspection)
-      expect(await workspace.sessionProcesses("s")).toMatchObject({
-        summary: { cwd: "/repo" },
-        live: false,
-        processes: [{ id: "proc_2", status: "unknown" }],
-      });
-    expect(lookup).not.toHaveBeenCalledWith("/repo", "prepare");
-    world.setIntegrations(NO_INTEGRATIONS);
-    expect(await workspace.sessionProcesses("s")).toBeUndefined();
-    expect(lookup).toHaveBeenLastCalledWith(
-      "/repo",
-      inspection ? "current" : "prepare",
-    );
-  },
-);

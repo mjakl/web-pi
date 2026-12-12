@@ -257,19 +257,6 @@ export type ExtensionWidget = {
   placement: "aboveEditor" | "belowEditor";
 };
 
-/** Optional presentations inferred from registered Pi extension capabilities. */
-export type EnabledIntegrations = {
-  processes: boolean;
-  exa: boolean;
-  subagent: boolean;
-};
-
-export const NO_INTEGRATIONS: EnabledIntegrations = {
-  processes: false,
-  exa: false,
-  subagent: false,
-};
-
 export type LiveStatus = {
   running: boolean;
   compacting: boolean;
@@ -310,8 +297,6 @@ export type LiveStatus = {
   editorText: string[];
   /** Notices raised by extensions or failures since the last take. */
   notices: Notice[];
-  /** Optional Pi extensions currently loaded in this session. */
-  integrations: EnabledIntegrations;
 };
 
 export type LiveSnapshot = {
@@ -489,11 +474,6 @@ export type ModelCatalog = {
  */
 export type ProjectResources = {
   commands(cwd: string): Promise<SlashCommand[]>;
-  /** Only prepare may load or wait. Current requires valid services; cached is display-only. */
-  integrations(
-    cwd: string,
-    mode: "prepare" | "current" | "cached",
-  ): Promise<EnabledIntegrations>;
 };
 
 export type DirEntry = { name: string; isDir: boolean };

@@ -1,7 +1,15 @@
+import type { SlashCommand } from "@core/composer";
 import type { ProcessUpdateView } from "@core/processes";
 import type { JsonObject, JsonValue } from "@earendil-works/pi-ai";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { assistantEntry } from "./index.ts";
+
+export const PROCESS_COMMAND: SlashCommand = {
+  name: "ps",
+  description: "Open the process overlay",
+  source: "extension",
+  processDialog: true,
+};
 
 // Stored extension examples shared by the screenshot fixture and web tests.
 export type ToolExample = {
@@ -18,7 +26,7 @@ export type ProcessNotice = ProcessUpdateView & { content: string };
 /** One assistant call block, its results and any automatic completion notices. */
 export function extensionHistory(
   id: string,
-  parentId: string,
+  parentId: string | null,
   tools: ToolExample[],
   notices: ProcessNotice[] = [],
 ): SessionEntry[] {

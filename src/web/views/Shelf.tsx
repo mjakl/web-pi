@@ -1,5 +1,6 @@
 import { ansiToHtml, statusLine, stripAnsi } from "@core/ansi";
-import type { ExtensionWidget, LiveStatus } from "@core/ports";
+import type { ExtensionWidget } from "@core/ports";
+import type { SessionView } from "@core/workspace";
 import { raw } from "hono/html";
 import { ProcessesIcon, WidgetPlacementIcon } from "./icons.tsx";
 
@@ -76,21 +77,13 @@ export function ShelfBody({
   sessionId,
   updated,
 }: {
-  status: LiveStatus | null;
+  status: SessionView["status"];
   sessionId?: string | undefined;
   updated?: readonly string[];
 }) {
-  const { processes: running = "", ...statuses } = status?.statuses ?? {};
-  // pi-processes reports its running count as a status. With the integration
-  // on, that text is the button for the dialog `/ps` opens; otherwise it is
-  // one more status.
-  const processes =
-    status?.integrations.processes === true && sessionId !== undefined
-      ? stripAnsi(running).trim()
-      : "";
-  const line = statusLine(
-    processes === "" ? (status?.statuses ?? {}) : statuses,
-  );
+  const { processes: _running, ...statuses } = status?.statuses ?? {};
+  const processes = sessionId && status?.processBadge;
+  const line = statusLine(processes ? statuses : (status?.statuses ?? {}));
   const label = [processes, stripAnsi(line)].filter(Boolean).join(" · ");
   const widgets = status?.widgets ?? [];
   if (label === "" && widgets.length === 0) {
@@ -151,7 +144,7 @@ export function ShelfBody({
           title={label}
           aria-label={label}
         >
-          {processes === "" ? null : (
+          {!processes ? null : (
             // The id lets focus find the button again after the stream
             // replaces the shelf.
             <button
@@ -179,19 +172,15 @@ export function ShelfBody({
 }
 
 /** What the shelf currently shows, so the stream only re-sends real changes. */
-export function shelfSignature(status: LiveStatus | null): string {
+export function shelfSignature(status: SessionView["status"]): string {
   if (!status) return "";
-  return JSON.stringify([
-    status.statuses,
-    status.widgets,
-    status.integrations.processes,
-  ]);
+  return JSON.stringify([status.statuses, status.widgets, status.processBadge]);
 }
 
 /** Widget keys whose lines differ from the previous render. */
 export function changedWidgets(
   previous: Map<string, string>,
-  status: LiveStatus | null,
+  status: SessionView["status"],
 ): string[] {
   const changed: string[] = [];
   for (const widget of status?.widgets ?? []) {
@@ -206,14 +195,4 @@ export function changedWidgets(
     if (!keys.has(key)) previous.delete(key);
   }
   return changed;
-}
-
-export function Shelf({
-  status,
-  sessionId,
-}: {
-  status: LiveStatus | null;
-  sessionId?: string | undefined;
-}) {
-  return <ShelfBody status={status} sessionId={sessionId} />;
 }

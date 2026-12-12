@@ -11,12 +11,10 @@ import {
   referencesPath,
   withinAny,
 } from "@core/path-access";
-import { NO_INTEGRATIONS } from "@core/ports";
 import type {
   AgentRuntime,
   AudioTranscriber,
   DirectoryBrowser,
-  EnabledIntegrations,
   Files,
   FileStat,
   Git,
@@ -24,7 +22,6 @@ import type {
   ModelListing,
   LiveSession,
   LiveSnapshot,
-  LiveStatus,
   Packages,
   ProjectResolver,
   ProjectResources,
@@ -66,9 +63,6 @@ export type WorkspaceDeps = {
   /** os.tmpdir(); shell captures may live nowhere else. */
   tmpdir: string;
 };
-
-/** Keep capabilities and entries from the same owner, including for deferred cards. */
-export type SessionSource = SessionRead & { status?: LiveStatus };
 
 export type Shared = ReturnType<typeof createShared>;
 
@@ -236,14 +230,13 @@ export function createShared(deps: WorkspaceDeps) {
   }
 
   /** Whichever of the two writers owns this session right now. */
-  async function entriesOf(id: string): Promise<SessionSource | undefined> {
+  async function entriesOf(id: string): Promise<SessionRead | undefined> {
     const live = await ownedRuntime(id);
     if (live) {
       const snapshot = live.snapshot();
       return {
         summary: snapshot.summary,
         branch: snapshot.branch,
-        status: snapshot.status,
         entries: snapshot.entries,
         leafId: snapshot.branch.at(-1)?.id ?? null,
       };
@@ -454,22 +447,10 @@ export function createShared(deps: WorkspaceDeps) {
     throw new FileAccessError("Access denied", 403);
   }
 
-  async function integrationsFor(
-    { summary, status }: SessionSource,
-    mode: "cached" | "prepare" = "cached",
-  ): Promise<EnabledIntegrations> {
-    if (status) return status.integrations;
-    const inspection = mode === "prepare" && isSubagentSession(summary);
-    return deps.resources
-      .integrations(summary.cwd, inspection ? "current" : mode)
-      .catch(() => NO_INTEGRATIONS);
-  }
-
   return {
     deps,
     validatedRoots,
     modelsFor,
-    integrationsFor,
     decorate,
     requireFolder,
     heldRuntime,

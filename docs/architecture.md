@@ -406,21 +406,6 @@ changes and explicit reloads drop the preparations they affect, which for a
 skill toggle, a global skill or a user-scope package is all of them. None of
 this restarts a running session.
 
-Saved history uses a separate snapshot for each of the last 64 folders prepared:
-three presentation flags and a fingerprint of trust and non-model settings
-(global and trusted project), never services or credentials. A claim, loader
-eviction, expiry, OAuth token rotation or model preference change does not
-remove the flags. Earlier pages, deferred tool bodies, saved-file observations
-and inspection-only views never start or wait for discovery, so they cannot
-install packages. Without a matching snapshot they use ordinary cards.
-
-Each load writes only its own snapshot, so a late result cannot undo a newer
-load or invalidation. Resource invalidation and reload drop both caches for the
-affected folders. Explicit folder catalog refresh prepares afresh; a live
-refresh stays with its owner. Snapshots never enable actions: models and `/ps`
-require current services or the named live session. An inspection-only process
-history lookup can use an existing valid preparation but cannot create one.
-
 Every preparation registers Pi's `codemode`, `tool-search` and `mcp` as
 replaceable built-in extensions and replaces the agent's `bash` tool with one
 that runs in the project's environment
@@ -595,15 +580,20 @@ forget it.
 
 ## Extensions
 
-Optional cards follow registrations, not package names or tool names in a log.
-`enabledIntegrations` looks for the `subagent` tool, either `pi_exa_search` or
-`pi_exa_fetch`, and, for processes, both the `ps` command and the
-`pi-processes:update` renderer on one extension. The process tool itself may
-register only at session start. Live reads use the owning session's
-registrations, even for another branch; saved reads use
-[folder preparations](#folder-preparations). `src/core/processes.ts` decodes
-calls and notices for both cards and active-branch history. Only the live
-extension supplies the process status badge.
+Transcript cards follow the recorded calls, results and notices, not the
+extensions installed today. `src/core/transcript.ts` pairs calls with results;
+`src/core/processes.ts` decodes process records for both cards and active-branch
+history. Earlier pages, deferred bodies, saved observations and inspection-only
+views need no model or extension discovery. Ordinary saved pages still load
+models for the composer.
+
+Only actions depend on registration. `slashCommands` marks the bare `ps` command
+when its owner also registers the `pi-processes:update` renderer. Pi's numbered
+duplicate aliases do not qualify. The live shelf, `/ps` and the dialog use the
+named session's commands. For an ordinary stopped session, an explicit request
+uses the same [trust-gated preparation](#folder-preparations) as the slash menu.
+Inspection-only sessions offer neither action. The live status line alone
+supplies the count; recorded starts never do.
 
 An extension dialog is a pending request, not a message.
 `src/core/extension-ui.ts` holds both state machines: unanswered dialogs with

@@ -27,7 +27,6 @@ import type { ProjectInfo } from "@core/workspaces";
 import type {
   AgentRuntime,
   DirectoryBrowser,
-  EnabledIntegrations,
   ExtensionWidget,
   Files,
   Git,
@@ -387,7 +386,6 @@ class FakeLiveSession implements LiveSession {
   private readonly script: (prompt: string) => ScriptedStep[];
   private readonly delayMs: number;
   private readonly slashCommands: SlashCommand[];
-  private readonly integrations: EnabledIntegrations;
   private readonly onStop: () => void;
   private readonly onHistoryChange: () => void;
 
@@ -396,7 +394,6 @@ class FakeLiveSession implements LiveSession {
     script: (prompt: string) => ScriptedStep[],
     delayMs: number,
     slashCommands: SlashCommand[],
-    integrations: EnabledIntegrations,
     onStop: () => void,
     onHistoryChange: () => void,
   ) {
@@ -404,7 +401,6 @@ class FakeLiveSession implements LiveSession {
     this.script = script;
     this.delayMs = delayMs;
     this.slashCommands = slashCommands;
-    this.integrations = integrations;
     this.onStop = onStop;
     this.onHistoryChange = onHistoryChange;
     this.id = stored.summary.id;
@@ -482,7 +478,6 @@ class FakeLiveSession implements LiveSession {
         title: this.title,
         editorText: [...this.editorText],
         notices: [...this.notices],
-        integrations: { ...this.integrations },
       },
     };
   }
@@ -965,7 +960,6 @@ export type FakeWorld = {
   activity: import("@core/session-activity").SessionActivityStore;
   tmpdir: string;
   store: Map<string, FakeStoredSession>;
-  setIntegrations(patch: Partial<EnabledIntegrations>): void;
 };
 
 export function createFakeWorld(
@@ -979,8 +973,6 @@ export function createFakeWorld(
     models?: ModelOption[];
     /** What the slash menu offers, `FAKE_COMMANDS` by default. */
     commands?: SlashCommand[];
-    /** Which optional Pi extension integrations are enabled in this fake world. */
-    integrations?: Partial<EnabledIntegrations>;
     /** Which repository a folder belongs to: how sessions group by project. */
     projects?: (cwd: string) => ProjectInfo;
     /** Folders whose project resources are gated behind trust. */
@@ -1035,18 +1027,12 @@ export function createFakeWorld(
     for (const watcher of watchers) watcher(event);
   }
 
-  const integrations: EnabledIntegrations = {
-    processes: options.integrations?.processes ?? false,
-    exa: options.integrations?.exa ?? false,
-    subagent: options.integrations?.subagent ?? true,
-  };
   function open(stored: FakeStoredSession): FakeLiveSession {
     const session = new FakeLiveSession(
       stored,
       script,
       delayMs,
       commands,
-      { ...integrations },
       () => {
         live.delete(stored.summary.id);
         announce({ type: "stopped", sessionId: stored.summary.id });
@@ -1425,7 +1411,6 @@ export function createFakeWorld(
       // A stopped session lists extension commands too: the real loader reads
       // them off disk, gated by project trust, rather than resuming an agent.
       commands: () => Promise.resolve(commands),
-      integrations: () => Promise.resolve({ ...integrations }),
     },
     files: {
       index: () =>
@@ -1524,8 +1509,5 @@ export function createFakeWorld(
       },
     },
     tmpdir: "/tmp",
-    setIntegrations(patch) {
-      Object.assign(integrations, patch);
-    },
   };
 }

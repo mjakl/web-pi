@@ -49,7 +49,6 @@ const status: LiveStatus = {
   title: null,
   editorText: [],
   notices: [],
-  integrations: { processes: false, exa: false, subagent: true },
 };
 
 const runningSubagentCall: ToolCallView = {

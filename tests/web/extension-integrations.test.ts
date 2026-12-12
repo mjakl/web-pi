@@ -1,5 +1,6 @@
 import {
   extensionHistory,
+  PROCESS_COMMAND,
   processStart,
   type ProcessNotice,
   type ToolExample,
@@ -7,7 +8,7 @@ import {
 import { userEntry, type ScriptedStep } from "@adapters/fake/index";
 import { COMPOSER_RECEIPTS } from "@web/composer-submission";
 import type { Document, Element } from "happy-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { until } from "#/adapters/pi-harness";
 import { storedSession, testApp } from "#/web/fixtures/test-app";
 import { parseHtml, required } from "#/web/helpers";
@@ -26,23 +27,30 @@ const live: ScriptedStep[] = [
 
 function setUp(
   tools: ToolExample[],
-  options: { enabled?: boolean; notices?: ProcessNotice[] } = {},
+  options: {
+    enabled?: boolean;
+    inspectionOnly?: boolean;
+    notices?: ProcessNotice[];
+  } = {},
 ) {
-  const { enabled = true, notices } = options;
+  const { enabled = false, notices, inspectionOnly = false } = options;
   const entries = [
     userEntry("u1", null, "run it"),
     ...extensionHistory("a1", "u1", tools, notices),
   ];
   const { app, world, workspace } = testApp({
     delayMs: 1,
-    integrations: { processes: enabled, exa: enabled },
+    commands: enabled ? [PROCESS_COMMAND] : [],
     script: () => live,
-    sessions: [storedSession({ cwd: CWD }, entries)],
+    sessions: [storedSession({ cwd: CWD, inspectionOnly }, entries)],
   });
   const get = async (path: string) =>
     parseHtml(await (await app.request(path)).text());
   return {
     app,
+    world,
+    workspace,
+    get,
     dialog: () => get(DIALOG),
     /** One scripted turn, which leaves the session live with its statuses. */
     turn: async () => {
@@ -220,7 +228,7 @@ describe("pi-processes in the transcript", () => {
   });
 
   it.each([true, false])(
-    "marks a structured failure only on enhanced cards (enabled: %s)",
+    "marks a structured failure independently of /ps (enabled: %s)",
     async (enabled) => {
       const { page, body } = setUp([failedKill], { enabled });
       const card = required((await page()).querySelector("#tool-kill"));
@@ -228,7 +236,7 @@ describe("pi-processes in the transcript", () => {
       const result = await body(failedKill);
       const output = required(result.querySelector(".tool-output"));
       for (const element of [card, pending, output]) {
-        expect(element.classList.contains("is-error")).toBe(enabled);
+        expect(element.classList.contains("is-error")).toBe(true);
       }
       expect(text(result, ".tool-output-text")).toBe(failedKill.text);
     },
@@ -324,6 +332,29 @@ describe("pi-exa in the transcript", () => {
     );
   });
 
+  it("keeps fetch outcomes and structured errors even when the tool failed", async () => {
+    const url = "https://example.org/archived";
+    const fetch: ToolExample = {
+      id: "fetch",
+      name: "pi_exa_fetch",
+      arguments: { urls: [url] },
+      text: "Fetch failed",
+      isError: true,
+      details: {
+        version: 1,
+        kind: "fetch",
+        sources: [{ url, status: "error" }],
+        errors: [{ code: "timeout" }],
+      },
+    };
+    const { page, body } = setUp([fetch]);
+    expect(text(await page(), "#tool-fetch .tool-name")).toBe("exa fetch");
+    const doc = await body(fetch);
+    expect(text(doc, ".exa-error")).toBe("timeout");
+    expect(text(doc, ".exa-source .tool-badge")).toBe("failed");
+    expect(text(doc, ".tool-output-text")).toBe(fetch.text);
+  });
+
   it("leaves a result without structured details the plain card", async () => {
     const { page, body } = setUp([legacySearch]);
     const header = required(
@@ -374,7 +405,9 @@ describe("a long result of an integrated tool", () => {
 
 describe("the processes dialog", () => {
   it("shows the saved command, relative summary and only details.output for a last-seen start", async () => {
-    const doc = await setUp([start, output, wait, failedKill]).dialog();
+    const doc = await setUp([start, output, wait, failedKill], {
+      enabled: true,
+    }).dialog();
     expect(text(doc, "h2")).toBe("Background processes");
     const row = required(doc.querySelector("details"));
     expect(row.hasAttribute("open")).toBe(false);
@@ -424,7 +457,7 @@ describe("the processes dialog", () => {
             : {}),
         },
       };
-      const { page, dialog } = setUp([start, result]);
+      const { page, dialog } = setUp([start, result], { enabled: true });
       const doc = await dialog();
       expect(text(doc, `summary .tool-badge.is-${tone}`)).toBe(label);
       if (action === "wait") expect(text(doc, "summary .tool-meta")).toBe("3s");
@@ -435,7 +468,7 @@ describe("the processes dialog", () => {
   );
 
   it("closes natively and refreshes its panel in place even with empty history", async () => {
-    const doc = await setUp([search]).dialog();
+    const doc = await setUp([search], { enabled: true }).dialog();
     expect(text(doc, ".extension-dialog-body")).toBe(
       "No background processes are recorded in this conversation.",
     );
@@ -465,7 +498,10 @@ describe("the processes dialog", () => {
 
 describe("/ps and the shelf button", () => {
   it("opens the same dialog from the command and from the shelf, without a turn", async () => {
-    const { turn, page, dialog, submit, prompts } = setUp([start]);
+    const { turn, page, dialog, submit, prompts, workspace } = setUp([start], {
+      enabled: true,
+    });
+    const history = vi.spyOn(workspace, "sessionProcesses");
     await turn();
     const sent = prompts();
 
@@ -490,7 +526,9 @@ describe("/ps and the shelf button", () => {
     expect(await receipt.json()).toEqual({ accepted: true, dialog: DIALOG });
     expect(prompts()).toBe(sent);
 
+    expect(history).not.toHaveBeenCalled();
     const doc = await dialog();
+    expect(history).toHaveBeenCalledOnce();
     // The extension's own count, and the folder its paths are relative to.
     expect(text(doc, "h2 .tool-badge")).toBe("Live: 2 procs");
     expect(text(doc, ".extension-dialog-heading p")).toBe(
@@ -502,7 +540,8 @@ describe("/ps and the shelf button", () => {
   });
 
   it("answers a page without receipts with the dialog itself", async () => {
-    const { submit, prompts } = setUp([start]);
+    const { submit, prompts, workspace } = setUp([start], { enabled: true });
+    const history = vi.spyOn(workspace, "sessionProcesses");
     const response = await submit("/ps", { "HX-Request": "true" });
     expect(response.headers.get("X-Web-Pi-Submission")).toBe("accepted");
     expect(response.headers.get("HX-Retarget")).toBe("#dialogs");
@@ -511,10 +550,11 @@ describe("/ps and the shelf button", () => {
       parseHtml(await response.text()).querySelector("dialog #processes-panel"),
     ).not.toBeNull();
     expect(prompts()).toBe(1);
+    expect(history).toHaveBeenCalledOnce();
   });
 
   it("leaves the command to the agent when it is more than the bare command", async () => {
-    const { submit, prompts } = setUp([start]);
+    const { submit, prompts } = setUp([start], { enabled: true });
     const receipt = await submit("/ps now");
     expect(await receipt.text()).toBe('{"accepted":true}\n');
     expect(prompts()).toBe(2);
@@ -522,20 +562,21 @@ describe("/ps and the shelf button", () => {
 });
 
 describe("without the extensions loaded", () => {
-  it("renders plain cards and notes, and offers no dialog", async () => {
+  it("keeps rich history in a live session but offers no dialog", async () => {
     const { turn, app, page, body, submit, prompts } = setUp([start, search], {
       enabled: false,
       notices: [passed],
     });
     await turn();
     const doc = await page();
-    expect(text(doc, "#tool-search .tool-name")).toBe("pi_exa_search");
-    expect(doc.querySelector(".tool-badge")).toBeNull();
-    expect(text(doc, "#entry-update-proc_1 .note-type")).toBe(
-      "pi-processes:update",
+    expect(text(doc, "#tool-search .tool-name")).toBe("exa search");
+    expect(text(doc, "#entry-update-proc_1 .note-type")).toBe("checks");
+    expect(filePath(await body(start), ".tool-extension button")).toBe(
+      `${CWD}/reports/summary.md`,
     );
-    expect((await body(start)).querySelector(".tool-extension")).toBeNull();
-    expect((await body(search)).querySelector(".tool-extension")).toBeNull();
+    expect((await body(search)).querySelectorAll(".exa-source")).toHaveLength(
+      2,
+    );
     // The status is one more status, not a button.
     const line = required(doc.querySelector("#shelf .extension-status-line"));
     expect(line.querySelector("button")).toBeNull();
@@ -555,4 +596,120 @@ describe("without the extensions loaded", () => {
       "Background processes are not available here.",
     );
   });
+});
+
+it("projects completed and partial calls in the live tail without command discovery", async () => {
+  const { world, workspace } = setUp([start, search], { notices: [passed] });
+  const session = await world.runtime.open({ sessionId: "s1" });
+  const commands = vi.spyOn(session, "commands");
+  const [partial] = extensionHistory("pending", "update-proc_1", [
+    wait,
+    search,
+  ]);
+  if (partial?.type !== "message" || partial.message.role !== "assistant")
+    throw new Error("Expected assistant");
+  vi.spyOn(session, "snapshot").mockReturnValue({
+    ...session.snapshot(),
+    turnStart: 1,
+    partial: partial.message,
+    partialArguments: { "1": '{"queries":' },
+  });
+  expect((await workspace.viewSession("s1"))?.turn).toMatchObject([
+    {
+      blocks: [
+        { call: { process: { action: "start" } } },
+        { call: { exa: { truncated: true } } },
+      ],
+    },
+    { processUpdate: { processName: "checks" } },
+    {
+      entryId: "partial",
+      blocks: [
+        { call: { process: { action: "wait" } } },
+        { call: { exa: { tool: "search" }, partialArguments: '{"queries":' } },
+      ],
+    },
+  ]);
+  expect(commands).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  "renders cold saved history, earlier pages, observations and deferred bodies without discovery (inspection: %s)",
+  async (inspectionOnly) => {
+    const child: ToolExample = {
+      id: "child",
+      name: "subagent",
+      arguments: { calls: [{ agent: "reader", prompt: "Check" }] },
+      text: "raw child response",
+      details: {
+        kind: "pi-subagent",
+        results: [
+          {
+            agent: "reader",
+            exitCode: 0,
+            messages: [
+              {
+                role: "assistant",
+                content: [{ type: "text", text: "child answer" }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const { app, page, body, get, world } = setUp([start, search, child], {
+      inspectionOnly,
+      notices: [passed],
+    });
+    const commands = vi.spyOn(world.resources, "commands");
+    const models = vi.spyOn(world.models, "list");
+    const available = vi.spyOn(world.models, "listAvailable");
+    const open = vi.spyOn(world.runtime, "open");
+    const check = (doc: Document) => {
+      expect(text(doc, "#tool-search .tool-name")).toBe("exa search");
+      expect(text(doc, "#tool-start .tool-preview")).toBe('start "checks"');
+      expect(text(doc, "#tool-child .subagent-name")).toContain("reader");
+      expect(text(doc, "#entry-update-proc_1 .note-type")).toBe("checks");
+      expect(doc.querySelector("#processes-open")).toBeNull();
+    };
+    if (inspectionOnly) {
+      const doc = await page();
+      check(doc);
+      expect(doc.querySelector("#composer-processes")).toBeNull();
+      expect((await app.request(DIALOG)).status).toBe(403);
+    }
+    for (const full of [false, true]) {
+      expect(text(await body(child, full), ".subagent-body")).toContain(
+        "child answer",
+      );
+      expect(filePath(await body(start, full), ".tool-extension button")).toBe(
+        `${CWD}/reports/summary.md`,
+      );
+      expect(
+        (await body(search, full)).querySelectorAll(".exa-source"),
+      ).toHaveLength(2);
+    }
+    required(world.store.get("s1")).entries.push(
+      userEntry("next", "update-proc_1", "continue"),
+    );
+    check(await get("/sessions/s1/earlier?before=next"));
+    check(await get("/sessions/s1/saved?revision=old&leaf=u1&contentLeaf=u1"));
+    expect(commands).not.toHaveBeenCalled();
+    expect(models).not.toHaveBeenCalled();
+    expect(available).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  },
+);
+
+it("does not claim another extension's /ps or a duplicate alias", async () => {
+  const { world, submit, prompts, app } = setUp([start]);
+  vi.spyOn(world.resources, "commands").mockResolvedValue([
+    { name: "ps", source: "extension", description: "Other" },
+    { name: "ps:2", source: "extension", description: "Processes" },
+  ]);
+  expect(await (await app.request(DIALOG)).text()).not.toContain(
+    "processes-panel",
+  );
+  expect(await (await submit("/ps")).json()).toEqual({ accepted: true });
+  expect(prompts()).toBe(2);
 });

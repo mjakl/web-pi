@@ -58,6 +58,7 @@ const mutations: [
         thinkingLevel: "high",
       }),
   ],
+  ["process dialog", (workspace, id) => workspace.sessionProcesses(id)],
   ["commands", (workspace, id) => workspace.commands(id, "")],
   ["tools", (workspace, id) => workspace.toolDefinitions(id)],
   ["system prompt", (workspace, id) => workspace.systemPrompt(id)],

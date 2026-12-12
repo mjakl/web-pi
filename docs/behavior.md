@@ -44,15 +44,15 @@ then reactivates the session without sending the recalled request. Rail branch
 selection changes the session's active leaf and can return a prompt for editing;
 it is not read-only historical browsing.
 
-Tool cards load their settled bodies on first opening. Ordinary cards show the
-first **16,384 characters** of arguments and output and the first **200 rows**
-of diffs, with a control to fetch the rest. Some
-[extension cards](#extensions-and-notifications) show structured results
-instead. Older thinking blocks are also deferred. Tool arguments are visible
-while streaming. Assistant headers show the model, and a finished message its
-token usage; there are no live token counts or tokens-per-second figures. The
-session info panel shows the session's token totals, context usage and active
-time.
+Tool cards load their settled bodies on first opening. Except for subagent
+calls, cards show the first **16,384 characters** of arguments and output and
+the first **200 rows** of diffs, with a control to fetch the rest.
+[Exa and process cards](#extensions-and-notifications) keep that output
+alongside their structured summaries. Older thinking blocks are also deferred.
+Tool arguments are visible while streaming. Assistant headers show the model,
+and a finished message its token usage; there are no live token counts or
+tokens-per-second figures. The session info panel shows the session's token
+totals, context usage and active time.
 
 The context readout becomes critical at **75%** of the model's context window.
 Below that it warns once the context reaches General's token threshold; no
@@ -214,32 +214,34 @@ resetting web-owned storage.
 
 ## Extensions and notifications
 
-Pi extensions can register capabilities that give recognized calls special
-cards:
+Recognized extension records keep their cards even if the extension is no longer
+installed or enabled. Older or unrecognized formats use ordinary cards and
+notices:
 
 - Subagent results separate the answer, original prompt, run details and raw
   output.
 - `pi-exa` search and fetch cards show sources, excerpts and errors from
-  structured v1 results. Older results use ordinary cards. A partial preview can
-  omit evidence; a report link appears if the extension supplied a path.
+  structured v1 results. A partial preview can omit evidence; a report link
+  appears if the extension supplied a path.
 - `pi-processes` cards show process calls and completion notices. In an existing
-  conversation, send `/ps` by itself, without attachments or selected skills, or
-  click the live process badge on the shelf below the composer. Both open
-  read-only history for the active branch, not a process manager. A saved start
-  does not prove a job is still running, even after resuming the session. Only
-  the live extension's badge reports current activity.
+  conversation with `pi-processes` enabled, send `/ps` by itself, without
+  attachments or selected skills, or click the live process badge on the shelf
+  below the composer. Both open read-only history for the active branch, not a
+  process manager. A saved start does not prove a job is still running, even
+  after resuming the session. Only the live extension's badge reports current
+  activity.
 
 Raw tool output is text, not HTML. Only HTTP(S) URLs without embedded
 credentials become web links. Recognized absolute paths, evidence reports and
 completion summaries open through the file panel's usual
 [access checks](#files-and-git); the files may no longer exist.
 
-After changing extensions, use `/reload` in an idle live session to reload its
-registrations. Disabled or unavailable integrations fall back to ordinary cards
-and notices. Without the process integration, web-pi does not intercept `/ps`.
-Opening a saved result or checking for saved updates never loads extensions just
-to format history; see
-[folder preparations](architecture.md#folder-preparations).
+Without `pi-processes` owning `/ps`, web-pi leaves the command to Pi and shows
+any process status as ordinary text. After changing extensions, use `/reload` in
+an idle live session to reload its commands. In a stopped session, `/ps` checks
+the folder's [trusted resources](architecture.md#folder-preparations) without
+starting an agent. Inspection-only sessions show history but offer no process
+actions.
 
 Extension dialogs are request-ID-keyed pending operations, not transcript
 messages. Only the newest is shown; cancellation returns the SDK default. Custom

@@ -1,6 +1,13 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { stripAnsi } from "./ansi.ts";
+import type { LiveStatus } from "./ports.ts";
 
-export type ProcessPreviewView = {
+/** Never infer a live count from recorded starts or exits. */
+export function processBadge(status: LiveStatus): string | undefined {
+  return stripAnsi(status.statuses["processes"] ?? "").trim() || undefined;
+}
+
+type ProcessPreviewView = {
   id: string;
   name: string;
   pid: number;
@@ -11,7 +18,7 @@ export type ProcessPreviewView = {
 };
 
 export type ProcessToolView = {
-  action: string;
+  action: "start" | "wait" | "output" | "kill";
   name?: string;
   command?: string;
   id?: string;
@@ -24,7 +31,6 @@ export type ProcessToolView = {
   wait?: {
     reason: string;
     waitedSeconds: number;
-    line?: string;
   };
 };
 
@@ -56,8 +62,21 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function numberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+function parsedExitCode(value: string | undefined): number | null {
+  const code = Number(value);
+  return Number.isSafeInteger(code) ? code : null;
+}
+
+function text(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isProcessId(value: unknown): value is string {
+  return typeof value === "string" && /^proc_\d+$/.test(value);
+}
+
+function isExitCode(value: unknown): value is number | null {
+  return value === null || Number.isSafeInteger(value);
 }
 
 export function processCall(
@@ -65,93 +84,101 @@ export function processCall(
   args: unknown,
 ): ProcessToolView | undefined {
   if (name !== "process" || !record(args)) return;
-  const { action } = args;
-  if (
-    action !== "start" &&
-    action !== "wait" &&
-    action !== "output" &&
-    action !== "kill"
-  )
-    return;
-  const call: ProcessToolView = { action };
-  for (const key of [
-    "name",
-    "command",
-    "id",
-    "until",
-    "completionSummaryFile",
-  ] as const) {
-    if (typeof args[key] === "string") call[key] = args[key];
+  const { action, command, id, until, completionSummaryFile } = args;
+  if (action === "start") {
+    if (
+      !text(args["name"]) ||
+      !text(command) ||
+      (completionSummaryFile !== undefined && !text(completionSummaryFile))
+    )
+      return;
+    return {
+      action,
+      name: args["name"].trim(),
+      command,
+      ...(completionSummaryFile ? { completionSummaryFile } : {}),
+    };
   }
-  return call;
-}
-
-function preview(value: unknown): ProcessPreviewView | undefined {
-  if (!record(value)) return;
-  const { id, name, pid, command, startTime, status, success } = value;
+  if (!text(id)) return;
+  if (action === "kill" || action === "output") return { action, id };
   if (
-    typeof id !== "string" ||
-    !id ||
-    typeof name !== "string" ||
-    !name ||
-    typeof pid !== "number" ||
-    !Number.isFinite(pid) ||
-    typeof command !== "string" ||
-    typeof startTime !== "number" ||
-    !Number.isFinite(startTime) ||
-    (status !== "running" && status !== "exited" && status !== "killed")
+    action !== "wait" ||
+    (until !== undefined && until !== "exit" && until !== "output")
   )
     return;
-  return {
-    id,
-    name,
-    pid,
-    command,
-    status,
-    exitCode: numberOrNull(value["exitCode"]),
-    success: typeof success === "boolean" ? success : null,
-  };
+  return { action, id, ...(until ? { until } : {}) };
 }
 
 /** Tool success is not process success. Only start returns a process preview. */
 export function processResult(
   call: ProcessToolView,
   details: unknown,
-): ProcessToolView {
-  if (!record(details) || details["action"] !== call.action) return call;
-  const { success, message, output, wait } = details;
-  const result = { ...call };
-  if (typeof success === "boolean") result.success = success;
-  if (typeof message === "string") result.message = message;
-  if (call.action === "start" && success === true) {
-    const proc = preview(details["process"]);
-    // The extension truncates and sanitizes its preview, not the arguments.
-    if (proc)
-      result.process = {
-        ...proc,
-        command: call.command ?? proc.command,
-        name: call.name?.trim() ?? proc.name,
-      };
-  }
-  if (call.action === "output" && Array.isArray(output))
-    result.output = output.filter(
-      (line): line is string => typeof line === "string",
-    );
-  if (call.action === "wait" && record(wait)) {
-    const { reason, waitedSeconds, line } = wait;
-    if (
-      typeof reason === "string" &&
-      typeof waitedSeconds === "number" &&
-      Number.isFinite(waitedSeconds)
-    ) {
-      result.wait = {
-        reason,
-        waitedSeconds,
-        ...(typeof line === "string" ? { line } : {}),
+): ProcessToolView | undefined {
+  if (!record(details) || details["action"] !== call.action) return;
+  const { success, message, process, output, wait } = details;
+  if (typeof success !== "boolean" || !text(message)) return;
+  const result = { ...call, success, message };
+  if (!success) return result;
+  switch (call.action) {
+    case "start": {
+      if (!record(process)) return;
+      const { id, name, pid, command, startTime, status, success, exitCode } =
+        process;
+      if (
+        !isProcessId(id) ||
+        !text(name) ||
+        !text(command) ||
+        typeof pid !== "number" ||
+        !Number.isSafeInteger(pid) ||
+        pid <= 0 ||
+        !Number.isFinite(startTime) ||
+        !isExitCode(exitCode) ||
+        (success !== null && typeof success !== "boolean") ||
+        (status !== "running" && status !== "exited" && status !== "killed")
+      )
+        return;
+      // The extension truncates and sanitizes its preview, not the arguments.
+      return {
+        ...result,
+        process: {
+          id,
+          name: call.name ?? name,
+          pid,
+          command: call.command ?? command,
+          status,
+          success,
+          exitCode,
+        },
       };
     }
+    case "output":
+      if (
+        Array.isArray(output) &&
+        output.every((line) => typeof line === "string")
+      )
+        return { ...result, output };
+      return;
+    case "wait": {
+      if (!record(wait)) return;
+      const { reason, waitedSeconds } = wait;
+      if (
+        (reason === "exited" || reason === "timeout" || reason === "matched") &&
+        typeof waitedSeconds === "number" &&
+        Number.isFinite(waitedSeconds) &&
+        waitedSeconds >= 0
+      )
+        return { ...result, wait: { reason, waitedSeconds } };
+      return;
+    }
+    case "kill":
+      if (
+        /^(?:Terminated ".*" \(proc_\d+\)|Process ".*" \(proc_\d+\) already exited)$/.test(
+          message,
+        )
+      )
+        return result;
+      return;
   }
-  return result;
 }
 
 export function processUpdate(
@@ -159,16 +186,23 @@ export function processUpdate(
   details: unknown,
 ): ProcessUpdateView | undefined {
   if (customType !== "pi-processes:update" || !record(details)) return;
-  const { processId, processName, command, status, success, runtime } = details;
+  const {
+    processId,
+    processName,
+    command,
+    status,
+    success,
+    runtime,
+    exitCode,
+  } = details;
   if (
-    typeof processId !== "string" ||
-    !processId ||
-    typeof processName !== "string" ||
-    !processName ||
-    typeof command !== "string" ||
+    !isProcessId(processId) ||
+    !text(processName) ||
+    !text(command) ||
     (status !== "exited" && status !== "killed") ||
     typeof success !== "boolean" ||
-    typeof runtime !== "string"
+    !text(runtime) ||
+    !isExitCode(exitCode)
   )
     return;
   return {
@@ -178,7 +212,7 @@ export function processUpdate(
     status,
     success,
     runtime,
-    exitCode: numberOrNull(details["exitCode"]),
+    exitCode,
   };
 }
 
@@ -195,7 +229,7 @@ function applyResult(proc: SessionProcess, result: ProcessToolView): void {
     if (!status) return;
     if (proc.status === "unknown")
       proc.status = status[1] === "killed" ? "killed" : "exited";
-    const code = numberOrNull(Number(status[2]));
+    const code = parsedExitCode(status[2]);
     if (proc.status === "exited" && proc.exitCode === null && code !== null) {
       proc.exitCode = code;
       proc.success = code === 0;
@@ -218,7 +252,7 @@ function applyResult(proc: SessionProcess, result: ProcessToolView): void {
     proc.runtime = runtime;
     proc.status = ending === "was terminated" ? "killed" : "exited";
     proc.success = ending === "completed successfully";
-    proc.exitCode = proc.success ? 0 : numberOrNull(Number(code));
+    proc.exitCode = proc.success ? 0 : parsedExitCode(code);
   }
 }
 
@@ -255,19 +289,19 @@ export function extractSessionProcesses(
         if (part?.type !== "toolCall" || typeof part.id !== "string") continue;
         const call = processCall(part.name, part.arguments);
         if (call) calls.set(part.id, call);
+        else calls.delete(part.id);
       }
       continue;
     }
-    if (message.role !== "toolResult" || message.toolName !== "process")
-      continue;
+    if (message.role !== "toolResult") continue;
     const call = calls.get(message.toolCallId);
     calls.delete(message.toolCallId);
-    if (!call || message.isError) continue;
+    if (!call || message.toolName !== "process" || message.isError) continue;
     const result = processResult(call, message.details);
-    if (!result.success) continue;
+    if (!result?.success) continue;
     if (result.process) {
       const proc = result.process;
-      const n = Number(/^proc_(\d+)$/.exec(proc.id)?.[1]);
+      const n = Number(proc.id.slice("proc_".length));
       // Preserve previous runs for display, not as lookup candidates.
       if (n <= lastNumber || byId.has(proc.id)) {
         byId.clear();

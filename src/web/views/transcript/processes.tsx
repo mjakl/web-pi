@@ -1,7 +1,10 @@
 import { linkifyPlainText } from "@core/linkify";
 import { resolveUnder } from "@core/path-access";
-import type { SessionProcess } from "@core/session-entries";
-import type { ProcessToolView, ProcessUpdateView } from "@core/transcript";
+import type {
+  SessionProcess,
+  ProcessToolView,
+  ProcessUpdateView,
+} from "@core/processes";
 import { ConfigButton } from "@web/views/ConfigControls";
 import { CardChevronIcon, FileIcon } from "@web/views/icons";
 import { raw } from "hono/html";

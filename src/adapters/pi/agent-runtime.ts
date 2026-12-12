@@ -46,7 +46,6 @@ import { createExtensionUi } from "./extension-ui.ts";
 import { createPiModelCatalog, startupModel } from "./model-catalog.ts";
 import {
   createPiServicePreparations,
-  enabledIntegrations,
   slashCommands,
 } from "./session-services.ts";
 import { defaultSessionDir, type PiSessionCatalog } from "./session-catalog.ts";
@@ -261,11 +260,7 @@ class PiLiveSession implements LiveSession {
         break;
       case "tool_execution_update": {
         const progress = toolProgress(event.partialResult);
-        const subagent =
-          event.toolName === "subagent" &&
-          enabledIntegrations(this.inner.resourceLoader).subagent
-            ? toolSubagentLive(event.partialResult)
-            : undefined;
+        const subagent = toolSubagentLive(event.partialResult);
         this.tools.set(event.toolCallId, {
           id: event.toolCallId,
           name: event.toolName,
@@ -477,7 +472,6 @@ class PiLiveSession implements LiveSession {
       title: this.title,
       editorText: [...this.editorText],
       notices: [...this.notices],
-      integrations: enabledIntegrations(this.inner.resourceLoader),
     };
   }
 
@@ -1212,10 +1206,7 @@ export function createPiAgentRuntime(options: {
     }),
     // The preparation a session started there would claim, so the menu
     // matches before and after the start.
-    resources: {
-      commands: (cwd) => preparations.commands(cwd),
-      integrations: (cwd, mode) => preparations.integrations(cwd, mode),
-    },
+    resources: { commands: (cwd) => preparations.commands(cwd) },
     get(sessionId) {
       const session = live.get(sessionId);
       // A stopping session takes no new work; open() may resume its transcript.

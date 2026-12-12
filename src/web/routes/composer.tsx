@@ -3,6 +3,7 @@
 // composer area owns this module.
 
 import {
+  hasProcessDialog,
   MAX_ATTACHMENT_REQUEST_BYTES,
   submissionCommand,
 } from "@core/composer";
@@ -109,18 +110,9 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     submit(c, c.req.param("id")),
   );
 
-  const processesUrl = (id: string) => `/sessions/${id}/processes`;
-  /** The dialog `/ps` and the shelf button open; nothing without pi-processes. */
   async function processesDialog(id: string) {
     const found = await deps.workspace.sessionProcesses(id);
-    return found === undefined ? undefined : (
-      <ProcessesDialog
-        sessionId={id}
-        cwd={found.summary.cwd}
-        processes={found.processes}
-        count={found.statusBadge}
-      />
-    );
+    return found && <ProcessesDialog sessionId={id} {...found} />;
   }
   app.get("/sessions/:id/processes", async (c) => {
     const id = c.req.param("id");
@@ -185,6 +177,23 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
       // Open the live view (and its dialogs) before a first prompt that may wait for UI.
       if (existingId === undefined) receipt?.({ created: id });
       const result: Accepted = { accepted: true };
+      // Receipts direct the browser to GET the dialog. Only project history
+      // here for older clients that need the dialog in this response.
+      if (
+        existingId !== undefined &&
+        text.trim() === "/ps" &&
+        images.length + files.length + skills.length === 0
+      ) {
+        if (receipt) {
+          if (hasProcessDialog(await deps.workspace.commands(id, "ps"))) {
+            result.dialog = `/sessions/${id}/processes`;
+            return { id, result };
+          }
+        } else {
+          const dialog = await processesDialog(id);
+          if (dialog) return { id, result, dialog };
+        }
+      }
       switch (builtin?.name) {
         case "compact":
           await deps.workspace.compact(id, builtin.argument || undefined);
@@ -203,15 +212,6 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
         default:
           if (shell)
             await deps.workspace.runBash(id, shell.command, shell.excluded);
-          // pi-processes draws `/ps` in the terminal only. With it loaded,
-          // the command opens the dialog here and never reaches the agent.
-          else if (
-            existingId !== undefined &&
-            text.trim() === "/ps" &&
-            images.length + files.length + skills.length === 0 &&
-            (await deps.workspace.sessionProcesses(id)) !== undefined
-          )
-            result.dialog = processesUrl(id);
           else
             await deps.workspace.send(id, text, {
               images,
@@ -240,16 +240,11 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     }
     // Older pages and HTMX callers still receive a terminal acknowledgement.
     return guard(c, async () => {
-      const { id, result } = await dispatch();
+      const { id, result, dialog } = await dispatch();
       c.header("X-Web-Pi-Submission", "accepted");
       if (result.notice) toastHeader(c, result.notice, "info");
       if (existingId !== undefined) {
-        const dialog =
-          result.dialog !== undefined && c.req.header("HX-Request") === "true"
-            ? await processesDialog(id)
-            : undefined;
-        if (dialog !== undefined) {
-          // No client reads a receipt here, so the dialog travels itself.
+        if (dialog && c.req.header("HX-Request") === "true") {
           c.header("HX-Retarget", "#dialogs");
           c.header("HX-Reswap", "innerHTML");
           return c.html(dialog);

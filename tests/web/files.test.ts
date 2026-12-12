@@ -617,7 +617,9 @@ describe("raw bytes", () => {
     for (const download of [false, true]) {
       const res = await app.request(
         `${largeUrl}${download ? "&download=1" : ""}`,
+        { headers: { "Accept-Encoding": "gzip" } },
       );
+      expect(res.headers.has("content-encoding")).toBe(false);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe(
         download ? "application/octet-stream" : "image/png",
@@ -841,7 +843,10 @@ describe("watching", () => {
         await writeFile(path, revision);
         const started = watches;
         const stopped = stoppedWatches;
-        const res = await app.request(`/files/watch?${query}`);
+        const res = await app.request(`/files/watch?${query}`, {
+          headers: { "Accept-Encoding": "gzip" },
+        });
+        expect(res.headers.has("content-encoding")).toBe(false);
         expect(res.headers.get("content-type")).toContain("text/event-stream");
         const reader = res.body?.getReader();
         if (!reader) throw new Error("No stream");

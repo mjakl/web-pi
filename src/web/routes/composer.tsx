@@ -49,6 +49,7 @@ import {
 } from "@web/views/Transcript";
 import { type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { raw } from "hono/html";
 import { stream, streamSSE } from "hono/streaming";
 import {
   type RouteContext,
@@ -599,6 +600,15 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
           !reconciled
             ? delivered.length
             : undefined;
+        // Only ordinary same-turn updates may omit identical markup. Compare
+        // the complete rendered fragments, including the activity receipt and
+        // both recovery leaves. The selector has its own signature above.
+        const incremental = sent !== undefined && kind === "activity";
+        const statusHtml = await html(<Status view={view} oob />);
+        const recoveryHtml = await html(<LiveRecovery view={view} />);
+        const sendStatus =
+          changed("status", statusHtml) || !incremental || modelChanged;
+        const sendRecovery = changed("recovery", recoveryHtml) || !incremental;
         // One snapshot and one frame: never clear a missed answer without its
         // canonical replacement, or clear a newer turn on a delayed turn_done.
         await stream.writeSSE({
@@ -607,7 +617,7 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
             <>
               {replaced ? (
                 <Partial target=".chat-body" swap="outerHTML">
-                  <Transcript view={view} />
+                  <Transcript view={view} recovery={raw(recoveryHtml)} />
                 </Partial>
               ) : (
                 <>
@@ -625,15 +635,19 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
                       ? { target: "#turn", swap: "innerMorph" }
                       : { target: "#turn-live", swap: "outerMorph" })}
                   >
+                    {sent === undefined ? raw(recoveryHtml) : null}
                     <TurnFragment
                       items={view.turn}
                       actions={actions}
                       status={view.status}
                       from={sent ?? 0}
-                    >
-                      <LiveRecovery view={view} />
-                    </TurnFragment>
+                    />
                   </Partial>
+                  {sent !== undefined && sendRecovery ? (
+                    <Partial target="#live-recovery" swap="outerHTML">
+                      {raw(recoveryHtml)}
+                    </Partial>
+                  ) : null}
                 </>
               )}
               {railChanged &&
@@ -641,7 +655,8 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
               (!view.resetTranscript || savedHandoff) ? (
                 <Rail view={view} oob />
               ) : null}
-              <Status view={view} model={modelChanged} oob />
+              {sendStatus ? raw(statusHtml) : null}
+              {modelChanged ? <ModelSelector pick={pick} oob /> : null}
             </>,
           ),
         });

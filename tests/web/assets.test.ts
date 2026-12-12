@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { transformSync } from "esbuild";
+import { inflateSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -62,6 +63,35 @@ describe("static asset caching", () => {
     });
     return app.request(path);
   }
+
+  it.each(["app.css", "client.js"])(
+    "compresses %s without changing cache lifetimes or byte ranges",
+    async (asset) => {
+      const source = "/* example asset */\n".repeat(100);
+      const app = createWebApp({
+        workspace: createWorkspace(createFakeWorld()),
+        staticRoot: staticRoot(source, source),
+        defaultCwd: "/repo",
+      });
+      const path = `/static/${asset}?v=0123abcd`;
+      const headers = { "Accept-Encoding": "gzip;q=0, deflate" };
+      const response = await app.request(path, { headers });
+      expect(response.headers.get("content-encoding")).toBe("deflate");
+      expect(response.headers.get("vary")).toBe("Accept-Encoding");
+      expect(response.headers.get("cache-control")).toBe(
+        "public, max-age=31536000, immutable",
+      );
+      expect(response.headers.has("content-length")).toBe(false);
+      expect(inflateSync(await response.arrayBuffer()).toString()).toBe(source);
+      const range = await app.request(path, {
+        headers: { ...headers, Range: "bytes=0-1023" },
+      });
+      expect(range.status).toBe(206);
+      expect(range.headers.has("content-encoding")).toBe(false);
+      expect(range.headers.get("content-length")).toBe("1024");
+      expect(await range.text()).toBe(source.slice(0, 1024));
+    },
+  );
 
   it.each(["app.css", "client.js", "icon.svg"])(
     "lets the browser keep hashed %s forever",

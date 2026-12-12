@@ -644,7 +644,9 @@ it.each(["initial", "reconnect"])(
         },
       );
       running = true;
-      await live.navigateTree("live-meta");
+      await live.navigateTree(
+        connection === "initial" ? "live-meta" : "live-tool",
+      );
     };
     if (connection === "initial") await advance();
     const connect = Promise.withResolvers<undefined>();
@@ -682,6 +684,16 @@ it.each(["initial", "reconnect"])(
       await expect
         .poll(() => document.querySelector("#turn")?.textContent)
         .toContain("Unsettled live tail");
+      // The tool result and metadata arrive in a same-turn tail morph. A
+      // missed stop must use these newer leaves, not the whole turn's pair.
+      const recovery = () =>
+        document.querySelector("template[data-live-recovery]");
+      expect(recovery()?.getAttribute("data-leaf")).toBe("live-tool");
+      await live.navigateTree("live-meta");
+      await browser.advanceTime(100);
+      await expect
+        .poll(() => recovery()?.getAttribute("data-leaf"))
+        .toBe("live-meta");
     }
     expect(document.querySelector("#turn")?.textContent).toContain(
       "Unsettled live tail",

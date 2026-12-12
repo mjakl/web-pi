@@ -117,6 +117,8 @@ export function sessionTitle(
   return summary.id.slice(0, 12);
 }
 
+const RELATIVE_TIME = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
 /**
  * Age of a sidebar row, in pi-web's long form ("8 hours ago", "3 days ago").
  * `lib/i18n/format.ts:formatRelativeTime` is what this mirrors, down to the
@@ -135,10 +137,7 @@ export function relativeTime(iso: string, now = Date.now()): string {
         : absolute < 86_400_000
           ? [3_600_000, "hour"]
           : [86_400_000, "day"];
-  return new Intl.RelativeTimeFormat("en", { numeric: "always" }).format(
-    Math.round(elapsed / size),
-    unit,
-  );
+  return RELATIVE_TIME.format(Math.round(elapsed / size), unit);
 }
 
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;

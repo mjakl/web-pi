@@ -23,7 +23,8 @@ import { SessionPage } from "@web/views/SessionPage";
 import { SessionHeaderTitle } from "@web/views/Status";
 import { SessionRow } from "@web/views/Sidebar";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { compress } from "hono/compress";
 import { jsxRenderer } from "hono/jsx-renderer";
 import { getCookie, setCookie } from "hono/cookie";
 
@@ -139,6 +140,23 @@ export function createWebApp(deps: WebDeps) {
       return c.body(null, error instanceof InspectionOnlySession ? 403 : 200);
     }
   }
+
+  // Negotiate only rendered HTML and static code. In particular, a session
+  // attachment supplies its own MIME type; it isn't a rendered document.
+  const compressHtml = compress({ contentTypeFilter: /^text\/html(?:;|$)/i });
+  const compressCode = compress({
+    contentTypeFilter:
+      /^(?:text\/(?:css|javascript)|application\/javascript)(?:;|$)/i,
+  });
+  const compressResponse: MiddlewareHandler = (c, next) => {
+    if (c.req.header("Range") !== undefined) return next();
+    const path = c.req.path;
+    if (path.startsWith("/static/")) return compressCode(c, next);
+    if (path === "/files/raw" || /\/entries\/[^/]+\/image\//.test(path))
+      return next();
+    return compressHtml(c, next);
+  };
+  app.use("*", compressResponse);
 
   // Built assets carry their content hash in ?v=, so the browser may keep
   // them for good; the rest (fonts, icons, versioned vendor files) for a day.

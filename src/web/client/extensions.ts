@@ -79,28 +79,27 @@ function setUpDialogCancel(): void {
 function setUpDialogCountdown(): void {
   const deadlines = new WeakMap<HTMLElement, number>();
   let timer: ReturnType<typeof setInterval> | undefined;
-  const lines = () =>
-    document.querySelectorAll<HTMLElement>("[data-expires-in]");
-  const tick = (): void => {
-    const shown = lines();
+  const sync = (tick: boolean): void => {
+    const shown = document.querySelectorAll<HTMLElement>("[data-expires-in]");
     for (const line of shown) {
       const deadline = deadlines.get(line);
-      if (deadline !== undefined) line.textContent = closesIn(deadline);
+      if (deadline === undefined)
+        deadlines.set(line, Date.now() + Number(line.dataset["expiresIn"]));
+      else if (tick) line.textContent = closesIn(deadline);
     }
-    if (shown.length === 0) {
+    if (shown.length > 0) {
+      timer ??= setInterval(() => {
+        sync(true);
+      }, 1000);
+    } else if (timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
     }
   };
-  const start = (): void => {
-    for (const line of lines()) {
-      if (!deadlines.has(line))
-        deadlines.set(line, Date.now() + Number(line.dataset["expiresIn"]));
-    }
-    timer ??= setInterval(tick, 1000);
-  };
-  document.body.addEventListener("htmx:after:settle", start);
-  start();
+  document.body.addEventListener("htmx:after:settle", () => {
+    sync(false);
+  });
+  sync(false);
 }
 
 /** Ctrl/Cmd+Enter saves the editor dialog, where Enter is a newline. */

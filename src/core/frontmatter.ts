@@ -38,8 +38,10 @@ function parseInlineList(text: string): string[] {
 /** No block at all yields no fields and the original text as the body. */
 export function parseFrontmatter(source: string): Frontmatter {
   const none = { fields: [], body: source, complete: false };
+  // Most messages are prose. Only split the document after an opening line.
+  const newline = source.indexOf("\n");
+  if (newline === -1 || source.slice(0, newline).trim() !== "---") return none;
   const lines = source.split(/\r?\n/);
-  if (lines[0]?.trim() !== "---") return none;
   const end = lines.findIndex(
     (line, index) => index > 0 && /^---[ \t]*$/.test(line),
   );

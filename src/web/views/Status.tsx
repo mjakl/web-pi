@@ -10,7 +10,7 @@ import { sessionTitle } from "@core/sessions";
 import type { SessionStats } from "@core/session-entries";
 import { displaySkillPrompt } from "@core/skill-prompt";
 import type { SessionView } from "@core/workspace";
-import { ModelSelector, ModelScopeWarning, modelPick } from "./Composer.tsx";
+import { ModelScopeWarning } from "./Composer.tsx";
 import {
   CacheReadIcon,
   CompactIcon,
@@ -279,19 +279,10 @@ export function SessionActivity({ view }: { view: SessionView }) {
 /**
  * Everything that changes while a session runs. `oob` renders it as a stream
  * update: the body as a `#status` partial, with the stats trigger and the
- * compact button out of band. `model` adds the toolbar's selector, which the
- * stream sends only when the model or the levels actually changed: it is a
- * whole subtree, and a turn re-renders ten times a second.
+ * compact button out of band. The stream tracks the model selector separately
+ * so a status update need not replace an open menu.
  */
-export function Status({
-  view,
-  model,
-  oob,
-}: {
-  view: SessionView;
-  model?: boolean;
-  oob?: boolean;
-}) {
+export function Status({ view, oob }: { view: SessionView; oob?: boolean }) {
   const { status, summary } = view;
   const body = (
     <>
@@ -346,7 +337,6 @@ export function Status({
         disabled={compactDisabled(view)}
         compacting={status?.compacting ?? false}
       />
-      {model === true ? <ModelSelector pick={modelPick(view)} oob /> : null}
     </>
   );
 }

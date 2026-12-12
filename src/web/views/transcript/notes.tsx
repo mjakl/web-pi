@@ -1,6 +1,9 @@
 import { formatCompactCount } from "@core/context-usage";
+import { linkifyPlainText } from "@core/linkify";
 import type { BashItem, CompactionItem, NoteItem } from "@core/transcript";
 import { CardChevronIcon, CompactIcon, SpinnerIcon } from "@web/views/icons";
+import { raw } from "hono/html";
+import { ProcessUpdateSummary } from "./processes.tsx";
 import {
   CopyButton,
   formatTimestamp,
@@ -133,10 +136,16 @@ export function Note({
     <div class="transcript-note" id={`entry-${item.entryId}`}>
       <details class="transcript-details note-card">
         <summary title="Expand" class="note-header">
-          <span class="note-type">{item.customType || "extension"}</span>
-          <span class="note-preview">
-            {item.preview === "" ? "Show extension message" : item.preview}
-          </span>
+          {item.processUpdate ? (
+            <ProcessUpdateSummary update={item.processUpdate} />
+          ) : (
+            <>
+              <span class="note-type">{item.customType || "extension"}</span>
+              <span class="note-preview">
+                {item.preview === "" ? "Show extension message" : item.preview}
+              </span>
+            </>
+          )}
           {time === "" ? null : <span class="note-time">{time}</span>}
           <span class="card-chevron">
             <CardChevronIcon />
@@ -152,6 +161,11 @@ export function Note({
           />
           {item.text === "" ? (
             <span class="note-empty">(no message)</span>
+          ) : item.processUpdate ? (
+            // The extension's report is lines of plain text and raw output.
+            <pre class="process-text">
+              {raw(linkifyPlainText(item.text, { filePaths: true }))}
+            </pre>
           ) : (
             <Markdown
               source={item.text}
@@ -217,7 +231,9 @@ export function Bash({
         </summary>
         {item.pending && item.output === "" ? null : (
           <div class={`tool-output${failed ? " is-error" : ""}`}>
-            <pre class="tool-output-text">{item.output}</pre>
+            <pre class="tool-output-text">
+              {raw(linkifyPlainText(item.output, { filePaths: true }))}
+            </pre>
           </div>
         )}
       </details>

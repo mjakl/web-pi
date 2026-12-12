@@ -1,7 +1,7 @@
 import { ansiToHtml, statusLine, stripAnsi } from "@core/ansi";
 import type { ExtensionWidget, LiveStatus } from "@core/ports";
 import { raw } from "hono/html";
-import { WidgetPlacementIcon } from "./icons.tsx";
+import { ProcessesIcon, WidgetPlacementIcon } from "./icons.tsx";
 
 // pi-web's ExtensionStatusBar and ExtensionWidgets: the strip under the
 // composer, with one status line and a 108px trigger per widget, at most one
@@ -73,14 +73,27 @@ function Trigger({
  */
 export function ShelfBody({
   status,
+  sessionId,
   updated,
 }: {
   status: LiveStatus | null;
+  sessionId?: string | undefined;
   updated?: readonly string[];
 }) {
-  const line = status ? statusLine(status.statuses) : "";
+  const { processes: running = "", ...statuses } = status?.statuses ?? {};
+  // pi-processes reports its running count as a status. With the integration
+  // on, that text is the button for the dialog `/ps` opens; otherwise it is
+  // one more status.
+  const processes =
+    status?.integrations.processes === true && sessionId !== undefined
+      ? stripAnsi(running).trim()
+      : "";
+  const line = statusLine(
+    processes === "" ? (status?.statuses ?? {}) : statuses,
+  );
+  const label = [processes, stripAnsi(line)].filter(Boolean).join(" · ");
   const widgets = status?.widgets ?? [];
-  if (line === "" && widgets.length === 0) {
+  if (label === "" && widgets.length === 0) {
     return <div id="shelf" hidden />;
   }
   const changed = new Set(updated ?? []);
@@ -94,7 +107,7 @@ export function ShelfBody({
   return (
     <div
       id="shelf"
-      class={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${line === "" ? "" : " has-status"}`}
+      class={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${label === "" ? "" : " has-status"}`}
     >
       {widgets.length === 0 ? null : (
         <>
@@ -131,14 +144,34 @@ export function ShelfBody({
           </div>
         </>
       )}
-      {line === "" ? null : (
+      {label === "" ? null : (
         <div
           class="extension-status-line"
           role="status"
-          title={stripAnsi(line)}
-          aria-label={stripAnsi(line)}
+          title={label}
+          aria-label={label}
         >
-          <span class="extension-status-text">{raw(ansiToHtml(line))}</span>
+          {processes === "" ? null : (
+            // The id lets focus find the button again after the stream
+            // replaces the shelf.
+            <button
+              type="button"
+              id="processes-open"
+              class="extension-processes-button"
+              title="Background processes"
+              aria-label={`Background processes: ${processes}`}
+              aria-haspopup="dialog"
+              hx-get={`/sessions/${sessionId ?? ""}/processes`}
+              hx-target="#dialogs"
+              hx-swap="innerHTML"
+            >
+              <ProcessesIcon size={11} />
+              {processes}
+            </button>
+          )}
+          {line === "" ? null : (
+            <span class="extension-status-text">{raw(ansiToHtml(line))}</span>
+          )}
         </div>
       )}
     </div>
@@ -148,7 +181,11 @@ export function ShelfBody({
 /** What the shelf currently shows, so the stream only re-sends real changes. */
 export function shelfSignature(status: LiveStatus | null): string {
   if (!status) return "";
-  return JSON.stringify([status.statuses, status.widgets]);
+  return JSON.stringify([
+    status.statuses,
+    status.widgets,
+    status.integrations.processes,
+  ]);
 }
 
 /** Widget keys whose lines differ from the previous render. */
@@ -171,6 +208,12 @@ export function changedWidgets(
   return changed;
 }
 
-export function Shelf({ status }: { status: LiveStatus | null }) {
-  return <ShelfBody status={status} />;
+export function Shelf({
+  status,
+  sessionId,
+}: {
+  status: LiveStatus | null;
+  sessionId?: string | undefined;
+}) {
+  return <ShelfBody status={status} sessionId={sessionId} />;
 }

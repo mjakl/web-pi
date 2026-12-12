@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { byId, click, htmxEvent, mount, query } from "./helpers.ts";
 
 // The notice shelf: at most five cards, five seconds each, paused under the
-// pointer, whether a card came from the stream or from a client failure.
+// pointer or the keyboard, whether a card came from the stream or from a
+// client failure.
 
 async function load() {
   mount('<div id="toasts"></div>');
@@ -69,6 +70,48 @@ describe("toasts", () => {
     expect(cards()).toHaveLength(0);
     showToast("Dismiss me.", "info");
     click(query(".notice-shelf-item"));
+    expect(cards()).toHaveLength(0);
+  });
+
+  it("links the addresses in a notice and keeps everything else plain text", async () => {
+    const { showToast } = await load();
+    const message =
+      "Sign in at https://example.com/device?code=1&next=2, <b>then</b> retry";
+    showToast(message, "info");
+    const link = query(".notice-shelf-text a");
+    expect(link.getAttribute("href")).toBe(
+      "https://example.com/device?code=1&next=2",
+    );
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(query(".notice-shelf-item").querySelector("b")).toBeNull();
+    expect(query(".notice-shelf-text").textContent).toBe(message);
+    // Following the link is not a request to dismiss the notice.
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+    });
+    click(link);
+    expect(cards()).toHaveLength(1);
+  });
+
+  it("waits while the keyboard is inside a card", async () => {
+    const { showToast } = await load();
+    showToast("Open https://example.com/a", "info");
+    const text = query(".notice-shelf-text");
+    const link = query(".notice-shelf-text a");
+    vi.advanceTimersByTime(4_000);
+    text.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    vi.advanceTimersByTime(10_000);
+    expect(cards()).toHaveLength(1);
+    // Tabbing on to the link inside the same card is not leaving it.
+    text.dispatchEvent(
+      new FocusEvent("focusout", { bubbles: true, relatedTarget: link }),
+    );
+    vi.advanceTimersByTime(10_000);
+    expect(cards()).toHaveLength(1);
+    link.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    vi.advanceTimersByTime(4_999);
+    expect(cards()).toHaveLength(1);
+    vi.advanceTimersByTime(1);
     expect(cards()).toHaveLength(0);
   });
 

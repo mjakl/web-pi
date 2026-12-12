@@ -523,7 +523,7 @@ export function SessionPage({
                 status={<Status view={view} />}
               />
             )}
-            <Shelf status={view.status} />
+            <Shelf status={view.status} sessionId={view.summary.id} />
           </footer>
         )}
       </section>

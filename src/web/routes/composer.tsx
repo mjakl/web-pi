@@ -39,6 +39,7 @@ import { Rail } from "@web/views/Rail";
 import { ShelfBody, changedWidgets, shelfSignature } from "@web/views/Shelf";
 import { Status } from "@web/views/Status";
 import { SkillsMenu } from "@web/views/Skills";
+import { ProcessesDialog } from "@web/views/transcript/processes";
 import {
   LiveRecovery,
   SavedMessages,
@@ -107,6 +108,30 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
   app.post("/sessions/:id/prompt", boundedUpload, (c) =>
     submit(c, c.req.param("id")),
   );
+
+  const processesUrl = (id: string) => `/sessions/${id}/processes`;
+  /** The dialog `/ps` and the shelf button open; nothing without pi-processes. */
+  async function processesDialog(id: string) {
+    const found = await deps.workspace.sessionProcesses(id);
+    return found === undefined ? undefined : (
+      <ProcessesDialog
+        sessionId={id}
+        cwd={found.summary.cwd}
+        processes={found.processes}
+        count={found.statusBadge}
+      />
+    );
+  }
+  app.get("/sessions/:id/processes", async (c) => {
+    const id = c.req.param("id");
+    return guard(c, async () => {
+      const dialog = await processesDialog(id);
+      // The page offered it while the extension was loaded; it no longer is.
+      if (dialog === undefined)
+        throw new Error("Background processes are not available here.");
+      return c.html(dialog);
+    });
+  });
 
   const usesReceipts = (c: Context) => c.req.header(COMPOSER_RECEIPTS) === "1";
   const line = (receipt: SubmissionReceipt) => `${JSON.stringify(receipt)}\n`;
@@ -178,6 +203,15 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
         default:
           if (shell)
             await deps.workspace.runBash(id, shell.command, shell.excluded);
+          // pi-processes draws `/ps` in the terminal only. With it loaded,
+          // the command opens the dialog here and never reaches the agent.
+          else if (
+            existingId !== undefined &&
+            text.trim() === "/ps" &&
+            images.length + files.length + skills.length === 0 &&
+            (await deps.workspace.sessionProcesses(id)) !== undefined
+          )
+            result.dialog = processesUrl(id);
           else
             await deps.workspace.send(id, text, {
               images,
@@ -210,6 +244,16 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
       c.header("X-Web-Pi-Submission", "accepted");
       if (result.notice) toastHeader(c, result.notice, "info");
       if (existingId !== undefined) {
+        const dialog =
+          result.dialog !== undefined && c.req.header("HX-Request") === "true"
+            ? await processesDialog(id)
+            : undefined;
+        if (dialog !== undefined) {
+          // No client reads a receipt here, so the dialog travels itself.
+          c.header("HX-Retarget", "#dialogs");
+          c.header("HX-Reswap", "innerHTML");
+          return c.html(dialog);
+        }
         if (result.location) sessionLocation(c, result.location);
         return c.body(null, result.location || result.notice ? 200 : 204);
       }
@@ -622,6 +666,7 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
           <Partial target="#shelf" swap="outerHTML">
             <ShelfBody
               status={status}
+              sessionId={id}
               updated={changedWidgets(widgetLines, status)}
             />
           </Partial>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { byId, click, flush, htmxEvent, mount } from "./helpers.ts";
+import { byId, click, flush, htmx, htmxEvent, mount } from "./helpers.ts";
 
 // Server-rendered `<dialog open>` fragments become real modals, and leave
 // the page when closed.
@@ -47,6 +47,29 @@ describe("dialogs", () => {
     await flush();
     expect(document.getElementById("a")).toBeNull();
     expect(document.getElementById("b")).not.toBeNull();
+  });
+
+  it("opens a server-rendered dialog in the dialog host", async () => {
+    const { openDialog } = await load('<div id="dialogs"></div>');
+    openDialog("/sessions/s1/processes");
+    expect(htmx().ajax).toHaveBeenCalledWith("GET", "/sessions/s1/processes", {
+      target: "#dialogs",
+      swap: "innerHTML",
+    });
+  });
+
+  it("returns focus to the opener's successor when the stream replaced it", async () => {
+    await load(
+      '<div id="shelf"><button id="opener"></button></div><div id="dialogs"></div>',
+    );
+    byId("opener").focus();
+    byId("dialogs").innerHTML = '<dialog id="d" data-modal open></dialog>';
+    htmxEvent(byId("dialogs"), "htmx:after:settle");
+    // The session stream re-renders the shelf while the dialog is open.
+    byId("shelf").innerHTML = '<button id="opener"></button>';
+    dialog("d").close();
+    await flush();
+    expect(document.activeElement).toBe(byId("opener"));
   });
 
   it("upgrades dialogs that arrive by swap, whether the target is one or holds one", async () => {

@@ -537,6 +537,21 @@ describe("opening files", () => {
     );
   });
 
+  it("closes the modal a file link sits in, so the panel is not left behind it", async () => {
+    page();
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<dialog id="modal" open><button type="button" data-file-path="/repo/one/reports/summary.md">Open</button></dialog>',
+    );
+    const { setUpFiles } = await load();
+    setUpFiles();
+    click(query("#modal button"));
+    expect(byId("modal").hasAttribute("open")).toBe(false);
+    expect(ajaxUrls()[0]).toContain(
+      "path=%2Frepo%2Fone%2Freports%2Fsummary.md",
+    );
+  });
+
   it("switches between tabs by click and closes them by button or middle click", async () => {
     page();
     const { openFile, setUpFiles } = await load();

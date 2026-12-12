@@ -965,3 +965,24 @@ export function FolderIcon() {
 export function FileIcon({ name }: { name: string }) {
   return <CatppuccinIcon name={catppuccinIcon(name)} />;
 }
+
+/** Terminal / background process badge icon for `pi-processes`. */
+export function ProcessesIcon({ size = 12 }: IconProps) {
+  return (
+    <Stroked size={size}>
+      <polyline points="4 17 10 11 4 5" />
+      <line x1="12" y1="19" x2="20" y2="19" />
+    </Stroked>
+  );
+}
+
+/** Outbound link indicator for external URLs in Exa source cards. */
+export function ExternalLinkIcon({ size = 11 }: IconProps) {
+  return (
+    <Stroked size={size}>
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    </Stroked>
+  );
+}

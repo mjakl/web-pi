@@ -10,6 +10,7 @@ import {
   field,
   flush,
   frame,
+  htmx,
   htmxEvent,
   keydown,
   keyup,
@@ -423,6 +424,44 @@ describe("local built-ins", () => {
     },
   );
 
+  it.each([
+    ["opens", true],
+    ["does not open", false],
+  ])(
+    "%s the dialog a receipt names when the reader stayed: %s",
+    async (_, stayed) => {
+      mockFetch(
+        () =>
+          new Response(
+            '{"accepted":true,"dialog":"/sessions/s1/processes"}\n',
+            { headers: { "Content-Type": "application/x-ndjson" } },
+          ),
+      );
+      page();
+      const { setUpComposer } = await load();
+      setUpComposer();
+      type(area(), "/ps");
+      primary().click();
+      if (!stayed) byId("composer").remove();
+      await flush();
+      expect(
+        htmx().ajax.mock.calls.filter(
+          ([, url]) => url === "/sessions/s1/processes",
+        ),
+      ).toEqual(
+        stayed
+          ? [
+              [
+                "GET",
+                "/sessions/s1/processes",
+                { target: "#dialogs", swap: "innerHTML" },
+              ],
+            ]
+          : [],
+      );
+    },
+  );
+
   it("sends another draft before a clipboard failure and recovers only the copy", async () => {
     const pending = Promise.withResolvers<undefined>();
     const fetch = mockFetch((url) =>
@@ -806,6 +845,33 @@ describe("the extension shelf", () => {
     '<button type="button" class="extension-widget-trigger" data-widget="b" aria-controls="widget-panel-1" aria-expanded="false">b</button>' +
     '<div class="extension-status-line"><span class="extension-status-text">Linting <b>3</b></span></div>' +
     "</div>";
+
+  it("offers the processes dialog in the menu a phone has, through the shelf's button", async () => {
+    page();
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<div id="shelf" class="extension-status-shelf has-status"><div class="extension-status-line">' +
+        '<button type="button" id="processes-open" aria-label="Background processes: 2 procs">2 procs</button>' +
+        "</div></div>",
+    );
+    const { setUpComposer } = await load();
+    setUpComposer();
+    const item = byId("composer-processes");
+    expect(item.hidden).toBe(false);
+    expect(item.textContent).toBe("Background processes: 2 procs");
+    // The count is the button, so there is no status text to copy.
+    expect(byId("composer-status-section").hidden).toBe(true);
+    const opened = vi.fn();
+    byId("processes-open").addEventListener("click", opened);
+    byId("composer-controls").showPopover();
+    click(item);
+    expect(opened).toHaveBeenCalledOnce();
+    expect(document.querySelector(":popover-open")).toBeNull();
+    // The stream takes the button away with the last process.
+    byId("shelf").innerHTML = "";
+    htmxEvent(byId("shelf"), "htmx:after:settle");
+    expect(item.hidden).toBe(true);
+  });
 
   it("opens one widget panel at a time and keeps it across re-renders", async () => {
     page();

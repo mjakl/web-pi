@@ -1,6 +1,7 @@
 // What createWebApp itself answers for, whatever the route: documents
 // against HTMX fragments, page caching, and session ids that cannot be one.
 
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { testApp } from "#/web/fixtures/test-app";
 
@@ -92,4 +93,65 @@ describe("web app", () => {
       expect(response.status).toBe(404);
     },
   );
+});
+
+describe("response compression", () => {
+  it.each([false, true])(
+    "negotiates HTML without changing its cache policy (fragment: %s)",
+    async (fragment) => {
+      const { app } = testApp({ sessions: [] }, { staticRoot: "static" });
+      const headers: Record<string, string> = fragment
+        ? { "HX-Request": "true", "HX-Target": "div#session-region" }
+        : {};
+      const plain = await app.request("/new", { headers });
+      const encoded = await app.request("/new", {
+        headers: { ...headers, "Accept-Encoding": "br, gzip, deflate" },
+      });
+      for (const response of [plain, encoded]) {
+        expect(response.headers.get("vary")).toBe("Accept-Encoding");
+        expect(response.headers.get("cache-control")).toBe("no-store");
+      }
+      expect(plain.headers.has("content-encoding")).toBe(false);
+      expect(encoded.headers.get("content-encoding")).toBe("gzip");
+      expect(encoded.headers.has("content-length")).toBe(false);
+      expect(gunzipSync(await encoded.arrayBuffer()).toString()).toBe(
+        await plain.text(),
+      );
+    },
+  );
+
+  it("respects refused encodings and existing Vary entries", async () => {
+    const { app } = testApp({}, { staticRoot: "static" });
+    app.get("/vary", (c) =>
+      c.html("<p>hello</p>", 200, { Vary: "HX-Request" }),
+    );
+    const response = await app.request("/vary", {
+      headers: { "Accept-Encoding": "br, gzip;q=0, deflate;q=0" },
+    });
+    expect(response.headers.get("vary")).toBe("HX-Request, Accept-Encoding");
+    expect(response.headers.has("content-encoding")).toBe(false);
+    expect(await response.text()).toBe("<p>hello</p>");
+  });
+
+  it.each([
+    "/events",
+    "/sessions/s1/events",
+    "/sw.js",
+    "/settings/web",
+    "/sessions/s1/entries/u1/image/0",
+  ])("keeps %s unencoded", async (path) => {
+    const { app, workspace } = testApp({}, { staticRoot: "static" });
+    workspace.entryImage = () =>
+      Promise.resolve({
+        data: "AAAA".repeat(500),
+        mimeType: "text/html",
+      });
+    const response = await app.request(path, {
+      headers: { "Accept-Encoding": "gzip" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("content-encoding")).toBe(false);
+    expect(response.headers.has("vary")).toBe(false);
+    await response.body?.cancel();
+  });
 });

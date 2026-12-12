@@ -1,0 +1,206 @@
+import { linkifyPlainText } from "@core/linkify";
+import { resolveUnder } from "@core/path-access";
+import type {
+  SessionProcess,
+  ProcessToolView,
+  ProcessUpdateView,
+} from "@core/processes";
+import { ConfigButton } from "@web/views/ConfigControls";
+import { CardChevronIcon, FileIcon } from "@web/views/icons";
+import { raw } from "hono/html";
+
+// pi-processes: what its tool card and end-of-process note add to the plain
+// ones, and the dialog behind `/ps` and the shelf button. Everything here is
+// read from the transcript, so it is history: only the extension's own status
+// text says what is running now.
+
+type Recorded = Pick<SessionProcess, "status" | "exitCode" | "success">;
+
+function recorded({ status, exitCode, success }: Recorded): [string, string] {
+  if (status === "unknown") return ["neutral", "last seen running"];
+  if (status === "killed") return ["warn", "terminated"];
+  if (success === true) return ["ok", "completed"];
+  if (success === false)
+    return ["error", `exited (${String(exitCode ?? "?")})`];
+  // The process ended, but no outcome was recorded.
+  return [
+    "neutral",
+    exitCode === null ? "exited" : `exited (${String(exitCode)})`,
+  ];
+}
+
+function ProcessStatus({ of }: { of: Recorded }) {
+  const [tone, text] = recorded(of);
+  return <span class={`tool-badge is-${tone}`}>{text}</span>;
+}
+
+/** The report a process writes when it ends, opened in the file panel. */
+function CompletionSummary({ path, cwd }: { path: string; cwd: string }) {
+  // The extension resolves a relative path against the session's folder.
+  const file = resolveUnder(cwd, path);
+  return (
+    <button
+      type="button"
+      class="written-file"
+      data-file-path={file}
+      title={file}
+    >
+      <FileIcon name={file} />
+      <span>Open completion summary</span>
+    </button>
+  );
+}
+
+/** The header of a `process` call: the action, its target and how a wait ended. */
+export function processPreview(view: ProcessToolView): string {
+  const target = view.process?.name ?? view.name ?? view.id;
+  return [
+    view.action,
+    target === undefined ? "" : `"${target}"`,
+    view.action === "wait" && view.until ? `until ${view.until}` : "",
+    view.wait
+      ? `→ ${view.wait.reason} (${String(view.wait.waitedSeconds)}s)`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Between a `process` call's arguments and its result. */
+export function ProcessToolExtension({
+  view,
+  cwd,
+}: {
+  view: ProcessToolView;
+  cwd: string;
+}) {
+  if (view.completionSummaryFile === undefined) return <></>;
+  return (
+    <div class="tool-extension">
+      <CompletionSummary path={view.completionSummaryFile} cwd={cwd} />
+    </div>
+  );
+}
+
+/** A `pi-processes:update` note's header, in place of its type and preview. */
+export function ProcessUpdateSummary({
+  update,
+}: {
+  update: ProcessUpdateView;
+}) {
+  return (
+    <>
+      <span class="note-type">{update.processName}</span>
+      <ProcessStatus of={update} />
+      <span class="tool-meta">{update.runtime}</span>
+    </>
+  );
+}
+
+function ProcessRow({ proc, cwd }: { proc: SessionProcess; cwd: string }) {
+  const output = proc.recentOutput?.join("\n") ?? "";
+  return (
+    <details class="transcript-details note-card">
+      <summary class="note-header">
+        <span class="note-type">{proc.name}</span>
+        <ProcessStatus of={proc} />
+        <span class="tool-meta">{proc.runtime}</span>
+        <span class="card-chevron">
+          <CardChevronIcon />
+        </span>
+      </summary>
+      <div class="process-record">
+        <div class="tool-meta">
+          {proc.id}
+          {proc.pid === undefined ? "" : ` · PID ${String(proc.pid)}`}
+        </div>
+        {proc.command === "" ? null : (
+          <pre class="process-text">{proc.command}</pre>
+        )}
+        {proc.completionSummaryFile === undefined ? null : (
+          <CompletionSummary path={proc.completionSummaryFile} cwd={cwd} />
+        )}
+        {output === "" ? null : (
+          <>
+            <div class="tool-meta">Recent output</div>
+            <pre class="process-text">
+              {raw(linkifyPlainText(output, { filePaths: true }))}
+            </pre>
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * The dialog `/ps` and the shelf button open. `count` is the extension's own
+ * running count, present only while the session is live; the rows never add
+ * up to one.
+ */
+export function ProcessesDialog({
+  sessionId,
+  cwd,
+  processes,
+  count,
+}: {
+  sessionId: string;
+  cwd: string;
+  processes: SessionProcess[];
+  count?: string | undefined;
+}) {
+  return (
+    <dialog
+      class="extension-dialog"
+      aria-labelledby="processes-title"
+      data-modal
+      data-backdrop-close
+      open
+    >
+      <section class="extension-dialog-panel process-panel">
+        {/* Keep the actions outside the swap so Refresh retains focus. */}
+        <div id="processes-panel" class="process-content">
+          <div class="extension-dialog-heading">
+            <h2 id="processes-title" class="extension-dialog-title">
+              Background processes{" "}
+              {count === undefined ? null : (
+                <span class="tool-badge is-accent">Live: {count}</span>
+              )}
+            </h2>
+            <p class="process-subtitle">
+              History for this conversation. Status reflects the last recorded
+              update.
+            </p>
+          </div>
+          <div class="extension-dialog-body is-scrollable">
+            {processes.length === 0 ? (
+              <div class="extension-dialog-message">
+                No background processes are recorded in this conversation.
+              </div>
+            ) : (
+              <div class="process-list">
+                {processes.map((proc) => (
+                  <ProcessRow proc={proc} cwd={cwd} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div class="dialog-actions extension-dialog-actions">
+          <form method="dialog">
+            <ConfigButton type="submit">Close</ConfigButton>
+          </form>
+          <ConfigButton
+            id="processes-refresh"
+            hx-get={`/sessions/${sessionId}/processes`}
+            hx-select="#processes-panel"
+            hx-target="#processes-panel"
+            hx-swap="outerHTML"
+          >
+            Refresh
+          </ConfigButton>
+        </div>
+      </section>
+    </dialog>
+  );
+}

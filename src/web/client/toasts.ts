@@ -1,7 +1,10 @@
+import { linkifyPlainText } from "@core/linkify";
+
 // The notice shelf. Fragments arrive from the session stream (`hx-partial`),
 // client-side failures arrive as a `web-pi:toast` HX-Trigger event, and both
 // land in the same list: at most five visible, five seconds each, paused
-// while the pointer rests on one.
+// while the pointer rests on one or the keyboard is inside it. A notice is
+// plain text; only the addresses in it become links.
 
 const VISIBLE = 5;
 const LIFETIME_MS = 5000;
@@ -11,18 +14,33 @@ function shelf(): HTMLElement | null {
 }
 
 function schedule(toast: HTMLElement): void {
-  let timer = setTimeout(() => {
-    toast.remove();
-  }, LIFETIME_MS);
-  toast.addEventListener("mouseenter", () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const held = { pointer: false, focus: false };
+  const hold = (by: keyof typeof held, on: boolean): void => {
+    held[by] = on;
     clearTimeout(timer);
-  });
-  toast.addEventListener("mouseleave", () => {
+    if (held.pointer || held.focus) return;
     timer = setTimeout(() => {
       toast.remove();
     }, LIFETIME_MS);
+  };
+  hold("pointer", false);
+  toast.addEventListener("mouseenter", () => {
+    hold("pointer", true);
   });
-  toast.addEventListener("click", () => {
+  toast.addEventListener("mouseleave", () => {
+    hold("pointer", false);
+  });
+  toast.addEventListener("focusin", () => {
+    hold("focus", true);
+  });
+  toast.addEventListener("focusout", (event) => {
+    // Moving between the text and a link inside it is not leaving.
+    hold("focus", toast.contains(event.relatedTarget as Node | null));
+  });
+  toast.addEventListener("click", (event) => {
+    // A link in the notice is followed, not a request to dismiss it.
+    if (event.target instanceof Element && event.target.closest("a")) return;
     toast.remove();
   });
 }
@@ -45,7 +63,7 @@ export function showToast(
   const text = document.createElement("span");
   text.tabIndex = 0;
   text.className = "notice-shelf-text";
-  text.textContent = message;
+  text.innerHTML = linkifyPlainText(message);
   toast.append(dot, text);
   list.append(toast);
   schedule(toast);

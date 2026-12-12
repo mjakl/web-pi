@@ -92,11 +92,21 @@ export function slashCommands(
   runner: ExtensionRunner,
   loader: ResourceLoader,
 ): SlashCommand[] {
+  const { extensions } = loader.getExtensions();
   return [
     ...runner.getRegisteredCommands().map((command): SlashCommand => ({
       name: command.invocationName,
       description: command.description ?? "",
       source: "extension",
+      // Pi renames duplicate commands (ps:1, ps:2). Neither owns /ps.
+      ...(command.invocationName === "ps" &&
+      extensions.some(
+        (ext) =>
+          ext.commands.get("ps")?.sourceInfo === command.sourceInfo &&
+          ext.messageRenderers.has("pi-processes:update"),
+      )
+        ? { processDialog: true }
+        : {}),
     })),
     ...loader.getPrompts().prompts.map((prompt): SlashCommand => ({
       name: prompt.name,

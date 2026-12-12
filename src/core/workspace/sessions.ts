@@ -1,3 +1,5 @@
+import { hasProcessDialog } from "@core/composer";
+import { processBadge } from "@core/processes";
 import { conversationRail, hasBranches } from "@core/conversation-rail";
 import { sessionActivity } from "@core/session-activity";
 import { contextUsage, type ContextUsage } from "@core/context-usage";
@@ -186,7 +188,10 @@ export function sessionUseCases({
     });
     deferThinking(page.items);
     fillCompactions(stored.summary.id, stored.entries, page.items);
-    const readOnly = isSubagentSession(summary) || !enrichModels;
+    const readOnly =
+      isSubagentSession(summary) ||
+      options.before !== undefined ||
+      !enrichModels;
     const listing = readOnly
       ? { models: [], warnings: [] }
       : await modelsFor(stored.summary.cwd, stored.summary.id);
@@ -318,12 +323,17 @@ export function sessionUseCases({
           resolved,
         );
       }
-      return liveView(
+      const view = liveView(
         snapshot,
         summary,
         await modelsFor(summary.cwd, id),
         resolved,
       );
+      const badge =
+        options.before === undefined && processBadge(snapshot.status);
+      if (badge && hasProcessDialog(live.commands()))
+        view.status = { ...snapshot.status, processBadge: badge };
+      return view;
     }
     const stored = await deps.sessions.read(id, options.leaf);
     if (!stored) return undefined;

@@ -1,8 +1,10 @@
 // Switching sessions through the sidebar, links and native history: owners,
 // URLs and selection stay aligned however requests race.
 
+import { PROCESS_COMMAND } from "@adapters/fake/extension-history";
 import type { HTMLElement, HTMLFormElement } from "happy-dom";
 import { expect, it, vi } from "vitest";
+import { requestFinished } from "#/web/helpers";
 import {
   click,
   displayed,
@@ -33,6 +35,36 @@ it("keeps same-session clicks local and preserves the shell across session switc
   click(b, "s1");
   await displayed(b, "s1");
   expect(b.document.querySelector("#file-panel")).toBe(files);
+});
+
+it("discards a late /ps dialog as soon as another navigation starts", async () => {
+  const path = "/sessions/s1/processes";
+  const requested = Promise.withResolvers<undefined>();
+  const dialog = Promise.withResolvers<undefined>();
+  const navigation = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname === path) {
+      requested.resolve(undefined);
+      await dialog.promise;
+    }
+    if (url.pathname === "/sessions/s2") await navigation.promise;
+    return transport(request);
+  });
+  vi.spyOn(b.world.resources, "commands").mockResolvedValue([PROCESS_COMMAND]);
+  const finished = requestFinished(b.document, path);
+  draft(b, "/ps");
+  b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
+  await requested.promise;
+  click(b, "s2");
+  dialog.resolve(undefined);
+  try {
+    await finished;
+    expect(b.document.querySelector("#processes-panel")).toBeNull();
+  } finally {
+    navigation.resolve(undefined);
+  }
+  await displayed(b, "s2");
 });
 
 it("renames the open session in the header without replacing the conversation", async () => {

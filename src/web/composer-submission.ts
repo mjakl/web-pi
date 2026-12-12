@@ -4,5 +4,5 @@ export const RECEIPT_TYPE = "application/x-ndjson";
 
 export type SubmissionReceipt =
   | { created: string }
-  | { accepted: true; notice?: string; location?: string }
+  | { accepted: true; notice?: string; location?: string; dialog?: string }
   | { error: string };

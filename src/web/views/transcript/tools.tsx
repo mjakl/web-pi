@@ -1,3 +1,4 @@
+import { linkifyPlainText } from "@core/linkify";
 import {
   type DiffCell,
   type DiffFile,
@@ -7,6 +8,9 @@ import {
 import type { ToolCallView } from "@core/transcript";
 import { isEditToolName, toolFilePath } from "@core/turns";
 import { CardChevronIcon } from "@web/views/icons";
+import { raw } from "hono/html";
+import { exaHeader, ExaToolExtension } from "./exa.tsx";
+import { processPreview, ProcessToolExtension } from "./processes.tsx";
 import { Images, type ItemActions } from "./shared.tsx";
 import { Subagent, SubagentContent } from "./subagent.tsx";
 import { DeferredToolBody, toolResultUrl } from "./deferred-tool.tsx";
@@ -141,10 +145,17 @@ function trimmedDiff(
   return { node: <SplitDiff files={trimmed.files} />, cut: trimmed.cut };
 }
 
+function toolFailed(call: ToolCallView): boolean {
+  // pi-processes can report a failed action without throwing a tool error.
+  return call.result?.isError === true || call.process?.success === false;
+}
+
 /**
  * The body fetched by a completed card, whether stored or in the live turn.
  * Ordinary output is budgeted with a button for the rest; subagents retain
- * their structured results, nested disclosures and raw payloads.
+ * their structured results, nested disclosures and raw payloads. A process or
+ * Exa call is an ordinary one, arguments and result included, with what its
+ * extension adds between the two.
  */
 export function ToolBody({
   call,
@@ -165,7 +176,7 @@ export function ToolBody({
     result && budgeted
       ? `/sessions/${actions.sessionId}/entries/${result.entryId}/tool-result/${encodeURIComponent(call.id)}?full=1`
       : undefined;
-  const failed = result?.isError === true;
+  const failed = toolFailed(call);
   const showInput =
     call.partialArguments !== undefined || !isEditToolName(call.name);
   const input = showInput
@@ -192,6 +203,10 @@ export function ToolBody({
           {inputCut ? input.slice(0, MAX_RESULT_CHARS) : input}
         </pre>
       ) : null}
+      {call.process ? (
+        <ProcessToolExtension view={call.process} cwd={actions?.cwd ?? ""} />
+      ) : null}
+      {call.exa ? <ExaToolExtension view={call.exa} /> : null}
       {result === undefined ? null : diff !== null ? (
         <div class="tool-patch-output">{diff.node}</div>
       ) : (
@@ -210,9 +225,12 @@ export function ToolBody({
             <pre class={`tool-output-text${empty ? " is-empty" : ""}`}>
               {empty
                 ? "(no output)"
-                : textCut
-                  ? text.slice(0, MAX_RESULT_CHARS)
-                  : text}
+                : raw(
+                    linkifyPlainText(
+                      textCut ? text.slice(0, MAX_RESULT_CHARS) : text,
+                      { filePaths: true },
+                    ),
+                  )}
             </pre>
           )}
         </div>
@@ -234,7 +252,9 @@ export function ToolCard({
   if (call.subagent) {
     return <Subagent view={call.subagent} call={call} actions={actions} />;
   }
-  const failed = call.result?.isError === true;
+  const exa = call.exa ? exaHeader(call.exa) : undefined;
+  const preview = call.process ? processPreview(call.process) : exa?.preview;
+  const failed = toolFailed(call);
   const filePath = toolFilePath(call, actions?.cwd ?? "");
   const deferred = toolResultUrl(call, actions);
   return (
@@ -244,15 +264,16 @@ export function ToolCard({
       data-tool={call.name}
     >
       <summary class="tool-header">
-        <span class="tool-name">{call.name}</span>
+        <span class="tool-name">{exa?.name ?? call.name}</span>
         {/* pi-web's preview is plain text: a click anywhere on the header
             opens the card, so a link inside it would fire both. The files a
             turn wrote are the chips under the answer instead. */}
         <span title={filePath} class="tool-preview">
           {call.partialArguments === undefined
-            ? call.preview
+            ? (preview ?? call.preview)
             : "Generating parameters..."}
         </span>
+        {exa?.badges}
         {call.result?.seconds === undefined ? null : (
           <span class="tool-duration">{String(call.result.seconds)}s</span>
         )}

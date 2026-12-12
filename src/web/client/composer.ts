@@ -715,8 +715,9 @@ function setUpDropZone(
 
 /**
  * The extension shelf: which widget panel is open, kept across the stream's
- * re-renders, and the copy of the status line a phone reads in the composer's
- * menu, because the strip's own line is sr-only there.
+ * re-renders, and what a phone finds in the composer's menu instead, because
+ * the strip's own line is sr-only there: a copy of the status text, and the
+ * way to the processes dialog.
  */
 function setUpShelf(): void {
   // The reader's choice per session; null is "all closed", and that has to
@@ -758,7 +759,21 @@ function setUpShelf(): void {
       copy.innerHTML = line?.innerHTML ?? "";
       section.hidden = line === null;
     }
+    const processes = document.getElementById("composer-processes");
+    if (processes) {
+      const label = document
+        .getElementById("processes-open")
+        ?.getAttribute("aria-label");
+      processes.hidden = !label;
+      processes.textContent = label ?? "";
+    }
   };
+  document.body.addEventListener("click", (event) => {
+    if (!(event.target as HTMLElement).closest("#composer-processes")) return;
+    // Closed first, so the dialog returns focus to the menu's own button.
+    document.getElementById("composer-controls")?.hidePopover();
+    document.getElementById("processes-open")?.click();
+  });
   document.body.addEventListener("click", (event) => {
     const trigger = (event.target as HTMLElement).closest<HTMLElement>(
       "button.extension-widget-trigger",

@@ -33,6 +33,25 @@ and compaction for the [style-scale checks](style-scale.md). Use sidebar links
 to move between them. All controls are the application's own controls, not
 screenshot-only markup.
 
+## Optional extension scenarios
+
+Leave `WEB_PI_FIXTURE_INTEGRATIONS` unset for the README fixture. Start with
+`WEB_PI_FIXTURE_INTEGRATIONS=on just screenshots` to add two conversations, or
+use `WEB_PI_FIXTURE_INTEGRATIONS=off just screenshots` for the same records
+without process actions. Both modes show the same rich history. Use the printed
+host and port for both paths:
+
+- `/sessions/processes`: open the start, wait, output and kill cards, including
+  a missing process and an unconfirmed kill. Expand the full release-checks
+  output for the retained log and open the relative completion summary. With
+  integrations on, use `/ps` or the **2 procs** shelf button (in the composer
+  menu on mobile). Compare the live count with the last recorded statuses and
+  the shorter recent output in the dialog. Try Refresh and Close. With
+  integrations off, the status is plain text and `/ps` goes to the fake agent.
+- `/sessions/research`: compare partial Exa search evidence and its full report
+  link, fetch results with a focus miss and a failed URL, a legacy plain result
+  and a timeout. Only the legacy result uses an ordinary card in either mode.
+
 ## Capture
 
 Use an already installed browser and agent-browser, or the same steps manually.

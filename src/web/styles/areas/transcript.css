@@ -2085,3 +2085,169 @@ button.tool-output-link {
 .minimap-row.is-near .minimap-compaction {
   opacity: 1;
 }
+
+/* Extension integrations: what pi-processes and pi-exa add to the plain tool
+   card and note, and the rows of the processes dialog. */
+
+/* Addresses and paths found in plain output and notices. A path is a button,
+   and has to wrap like the text around it. */
+.tool-inline-url,
+.tool-inline-file,
+.exa-source-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.tool-inline-url:hover,
+.tool-inline-file:hover,
+.exa-source-link:hover {
+  text-decoration-color: var(--accent);
+}
+.tool-inline-file {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  white-space: inherit;
+  word-break: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.tool-badge {
+  --tone: var(--text-muted);
+
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  color: var(--tone);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.tool-badge.is-ok {
+  --tone: var(--success);
+}
+.tool-badge.is-warn {
+  --tone: var(--warning);
+}
+.tool-badge.is-error {
+  --tone: var(--danger);
+}
+.tool-badge.is-accent {
+  --tone: var(--accent);
+}
+.tool-meta {
+  min-width: 0;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.note-header > .tool-meta {
+  flex: 1;
+}
+.tool-meta > .tool-badge,
+.extension-dialog-title > .tool-badge {
+  margin-left: var(--space-2);
+  vertical-align: middle;
+}
+
+/* Between a card's arguments and its result. */
+.tool-extension,
+.process-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+.tool-extension {
+  border-top: 1px solid color-mix(in srgb, var(--success) 15%, transparent);
+  background: var(--bg);
+}
+.tool-card.is-error .tool-extension {
+  border-top-color: color-mix(in srgb, var(--danger) 30%, transparent);
+}
+.exa-error {
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.exa-sources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-self: stretch;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.exa-source {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.exa-source-link {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.exa-source-link > svg {
+  display: inline;
+  margin-left: var(--space-2);
+}
+.exa-source-excerpt {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* Commands and output would otherwise set the dialog's width, and a long
+   list its height: the list scrolls, between the heading and the actions. */
+.process-panel {
+  width: 560px;
+  max-width: 100%;
+  max-height: min(760px, calc(100dvh - 40px));
+}
+.process-content {
+  display: contents;
+}
+.process-subtitle {
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+.process-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.process-text {
+  justify-self: stretch;
+  max-height: 240px;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

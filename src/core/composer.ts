@@ -14,6 +14,8 @@ export type SlashCommand = {
   name: string;
   description: string;
   source: SlashSource;
+  /** The bare /ps owned by the extension that renders pi-processes updates. */
+  processDialog?: true;
   /** A skill Pi may not invoke on its own; only a person can run it. */
   manual?: boolean;
   /** The discovered skill file identity; absent for non-skill commands. */
@@ -21,6 +23,12 @@ export type SlashCommand = {
   /** Built-ins that still work while a turn is running. */
   whileRunning?: boolean;
 };
+
+export function hasProcessDialog(commands: readonly SlashCommand[]): boolean {
+  return commands.some(
+    (command) => command.name === "ps" && command.processDialog,
+  );
+}
 
 // The descriptions are pi-web's own (lib/i18n/messages/en.ts, `chat.command*`).
 export const BUILTIN_COMMANDS: readonly SlashCommand[] = [

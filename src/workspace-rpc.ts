@@ -26,6 +26,7 @@ const calls = [
   "projects",
   "sidebar",
   "sessionStats",
+  "sessionProcesses",
   "sessionFolder",
   "rename",
   "clearStars",

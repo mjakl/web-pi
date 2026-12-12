@@ -1,3 +1,4 @@
+import type { Htmx } from "htmx.org";
 import { settledContent } from "./htmx.ts";
 // Dialogs arrive as server-rendered `<dialog open>` elements, which already
 // show without script. This upgrades them to real modals: backdrop, focus
@@ -16,9 +17,14 @@ export function upgradeDialogs(root: ParentNode | Element = document): void {
     // event which would fire after the listener below is attached and take
     // the dialog straight back out of the page.
     dialog.removeAttribute("open");
+    const opener = document.activeElement;
     dialog.showModal();
     dialog.addEventListener("close", () => {
       dialog.remove();
+      // The browser returns focus to the opener, unless the session stream
+      // re-rendered it meanwhile: then its successor, found by id, takes it.
+      if (opener?.id && !opener.isConnected)
+        document.getElementById(opener.id)?.focus();
     });
     if (dialog.dataset["backdropClose"] === undefined) continue;
     dialog.addEventListener("click", (event) => {
@@ -27,6 +33,16 @@ export function upgradeDialogs(root: ParentNode | Element = document): void {
       if (event.target === dialog) dialog.close();
     });
   }
+}
+
+/** Opens a dialog the server renders, as a control with `hx-get` would. */
+export function openDialog(url: string): void {
+  void (globalThis as { htmx?: Htmx }).htmx?.ajax("GET", url, {
+    // A source inside main lets navigation reject a late response.
+    source: "#dialogs",
+    target: "#dialogs",
+    swap: "innerHTML",
+  });
 }
 
 export function dialogOpen(): boolean {

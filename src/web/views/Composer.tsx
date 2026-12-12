@@ -1,5 +1,7 @@
 import type { SlashCommand, SlashSource } from "@core/composer";
+import { linkifyPlainText } from "@core/linkify";
 import { settingsUrl } from "@web/settings-url";
+import { raw } from "hono/html";
 import { sameModel } from "@core/model-settings";
 import type {
   ImageAttachment,
@@ -142,7 +144,7 @@ export function Toasts({ notices }: { notices: Notice[] }) {
         >
           <span class="notice-shelf-dot" />
           <span tabindex={0} class="notice-shelf-text">
-            {notice.message}
+            {raw(linkifyPlainText(notice.message))}
           </span>
         </div>
       ))}
@@ -541,6 +543,14 @@ function MoreControls({ sessionId }: { sessionId?: string }) {
             Stop agent
           </button>
         )}
+        {/* pi-processes' count is a button on the shelf, which a phone does
+            not show: the client offers the same dialog here while it exists. */}
+        <button
+          type="button"
+          id="composer-processes"
+          class="menu-item"
+          hidden
+        />
         {/* The shelf's own status line is sr-only on a phone; this is the
             visible copy. The client keeps it
             in step with the shelf, and it stays out of the accessibility tree

@@ -3,6 +3,7 @@
 // composer area owns this module.
 
 import {
+  hasProcessDialog,
   MAX_ATTACHMENT_REQUEST_BYTES,
   submissionCommand,
 } from "@core/composer";
@@ -39,6 +40,7 @@ import { Rail } from "@web/views/Rail";
 import { ShelfBody, changedWidgets, shelfSignature } from "@web/views/Shelf";
 import { Status } from "@web/views/Status";
 import { SkillsMenu } from "@web/views/Skills";
+import { ProcessesDialog } from "@web/views/transcript/processes";
 import {
   LiveRecovery,
   SavedMessages,
@@ -108,6 +110,21 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     submit(c, c.req.param("id")),
   );
 
+  async function processesDialog(id: string) {
+    const found = await deps.workspace.sessionProcesses(id);
+    return found && <ProcessesDialog sessionId={id} {...found} />;
+  }
+  app.get("/sessions/:id/processes", async (c) => {
+    const id = c.req.param("id");
+    return guard(c, async () => {
+      const dialog = await processesDialog(id);
+      // The page offered it while the extension was loaded; it no longer is.
+      if (dialog === undefined)
+        throw new Error("Background processes are not available here.");
+      return c.html(dialog);
+    });
+  });
+
   const usesReceipts = (c: Context) => c.req.header(COMPOSER_RECEIPTS) === "1";
   const line = (receipt: SubmissionReceipt) => `${JSON.stringify(receipt)}\n`;
 
@@ -160,6 +177,23 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
       // Open the live view (and its dialogs) before a first prompt that may wait for UI.
       if (existingId === undefined) receipt?.({ created: id });
       const result: Accepted = { accepted: true };
+      // Receipts direct the browser to GET the dialog. Only project history
+      // here for older clients that need the dialog in this response.
+      if (
+        existingId !== undefined &&
+        text.trim() === "/ps" &&
+        images.length + files.length + skills.length === 0
+      ) {
+        if (receipt) {
+          if (hasProcessDialog(await deps.workspace.commands(id, "ps"))) {
+            result.dialog = `/sessions/${id}/processes`;
+            return { id, result };
+          }
+        } else {
+          const dialog = await processesDialog(id);
+          if (dialog) return { id, result, dialog };
+        }
+      }
       switch (builtin?.name) {
         case "compact":
           await deps.workspace.compact(id, builtin.argument || undefined);
@@ -206,10 +240,15 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
     }
     // Older pages and HTMX callers still receive a terminal acknowledgement.
     return guard(c, async () => {
-      const { id, result } = await dispatch();
+      const { id, result, dialog } = await dispatch();
       c.header("X-Web-Pi-Submission", "accepted");
       if (result.notice) toastHeader(c, result.notice, "info");
       if (existingId !== undefined) {
+        if (dialog && c.req.header("HX-Request") === "true") {
+          c.header("HX-Retarget", "#dialogs");
+          c.header("HX-Reswap", "innerHTML");
+          return c.html(dialog);
+        }
         if (result.location) sessionLocation(c, result.location);
         return c.body(null, result.location || result.notice ? 200 : 204);
       }
@@ -622,6 +661,7 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
           <Partial target="#shelf" swap="outerHTML">
             <ShelfBody
               status={status}
+              sessionId={id}
               updated={changedWidgets(widgetLines, status)}
             />
           </Partial>

@@ -1,5 +1,13 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import {
+  processCall,
+  processResult,
+  processUpdate,
+  type ProcessToolView,
+  type ProcessUpdateView,
+} from "./processes.ts";
+import { isSafeHttpUrl } from "./linkify.ts";
 import type { SkillSelection } from "./ports.ts";
 import {
   displaySkillPrompt,
@@ -83,6 +91,32 @@ export type ToolResultView = {
   seconds?: number;
 };
 
+export type ExaSourceView = {
+  url: string;
+  domain?: string;
+  title?: string;
+  publishedDate?: string;
+  status: "ok" | "focus_miss" | "empty" | "error";
+  snippet?: string;
+};
+
+export type ExaErrorView = {
+  index?: number;
+  code: string;
+  status?: number;
+  requestId?: string;
+};
+
+export type ExaView = {
+  tool: "search" | "fetch";
+  queries?: string[];
+  urls?: string[];
+  sources: ExaSourceView[];
+  overflowPath?: string;
+  truncated?: boolean;
+  errors?: ExaErrorView[];
+};
+
 export type ToolCallView = {
   id: string;
   name: string;
@@ -93,6 +127,8 @@ export type ToolCallView = {
   partialArguments?: string;
   result?: ToolResultView;
   subagent?: SubagentView;
+  process?: ProcessToolView;
+  exa?: ExaView;
 };
 
 export type AssistantBlock =
@@ -174,6 +210,7 @@ export type NoteItem = {
   preview: string;
   images: number[];
   details?: string;
+  processUpdate?: ProcessUpdateView;
   timestamp: string;
 };
 
@@ -514,6 +551,88 @@ export function subagentRuns(
   return runs.every((run) => run !== undefined) ? runs : null;
 }
 
+function numberOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function exaCall(name: string, args: unknown): ExaView | undefined {
+  if ((name !== "pi_exa_search" && name !== "pi_exa_fetch") || !isRecord(args))
+    return;
+  const search = name === "pi_exa_search";
+  const values = args[search ? "queries" : "urls"] ?? [
+    args[search ? "query" : "url"],
+  ];
+  if (
+    !Array.isArray(values) ||
+    !values.length ||
+    !values.every((value) => typeof value === "string" && value.trim())
+  )
+    return;
+  return search
+    ? { tool: "search", queries: values, sources: [] }
+    : { tool: "fetch", urls: values, sources: [] };
+}
+
+/** Decode `pi-exa` version-1 structured `details`; returns `undefined` for older sessions. */
+function attachExaDetails(
+  base: ExaView,
+  details: unknown,
+): ExaView | undefined {
+  if (
+    !isRecord(details) ||
+    details["version"] !== 1 ||
+    details["kind"] !== base.tool ||
+    !Array.isArray(details["sources"])
+  ) {
+    return undefined;
+  }
+  const sources: ExaSourceView[] = [];
+  for (const raw of details["sources"]) {
+    if (!isRecord(raw)) continue;
+    const url = stringOf(raw["url"]);
+    if (!url || !isSafeHttpUrl(url)) continue;
+    const status = raw["status"];
+    if (
+      status !== "ok" &&
+      status !== "focus_miss" &&
+      status !== "empty" &&
+      status !== "error"
+    )
+      continue;
+    sources.push({
+      url,
+      domain: new URL(url).hostname.replace(/^www\./, ""),
+      ...optional("title", stringOf(raw["title"])),
+      ...optional("publishedDate", stringOf(raw["publishedDate"])),
+      status,
+      ...optional("snippet", stringOf(raw["snippet"])),
+    });
+  }
+  const rawErrors = Array.isArray(details["errors"]) ? details["errors"] : [];
+  const errors: ExaErrorView[] = [];
+  for (const raw of rawErrors) {
+    if (!isRecord(raw)) continue;
+    const code = stringOf(raw["code"]);
+    if (!code) continue;
+    errors.push({
+      code,
+      ...optional("index", numberOf(raw["index"])),
+      ...optional("status", numberOf(raw["status"])),
+      ...optional("requestId", stringOf(raw["requestId"])),
+    });
+  }
+  if (!sources.length && details["sources"].length && !errors.length) return;
+  return {
+    ...base,
+    sources,
+    ...optional("overflowPath", stringOf(details["overflowPath"])),
+    ...(details["truncated"] === true ? { truncated: true } : {}),
+    ...(errors.length > 0 ? { errors } : {}),
+  };
+}
+
 /** Context tokens as Pi's compaction code counts them for one model call. */
 function contextTokensOf(message: AgentMessage): number | undefined {
   if (message.role !== "assistant") return undefined;
@@ -589,6 +708,8 @@ export function assistantItem(
             ...(calls
               ? { subagent: { calls, runs: null, failed: false } }
               : {}),
+            ...optional("process", processCall(call.name, call.arguments)),
+            ...optional("exa", exaCall(call.name, call.arguments)),
           },
         });
         break;
@@ -658,6 +779,12 @@ function attachResult(
           message.details["failed"] === true),
     };
   }
+  const details = message.toolName === call.name ? message.details : undefined;
+  if (call.process)
+    call.process = message.isError
+      ? undefined
+      : processResult(call.process, details);
+  if (call.exa) call.exa = attachExaDetails(call.exa, details);
 }
 
 /**
@@ -804,6 +931,10 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
               entry.details === undefined
                 ? undefined
                 : JSON.stringify(entry.details, null, 2),
+            ),
+            ...optional(
+              "processUpdate",
+              processUpdate(entry.customType, entry.details),
             ),
             timestamp: entry.timestamp,
           });

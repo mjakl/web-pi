@@ -8,6 +8,7 @@ import {
 } from "@web/composer-submission";
 import { requestContext } from "./htmx.ts";
 import type { HtmxRequestCtx } from "htmx.org";
+import { openDialog } from "./dialogs.ts";
 import { openSubmittedSession } from "./navigation.ts";
 import { showToast } from "./toasts.ts";
 
@@ -218,6 +219,7 @@ function pump(lane: Lane, origin: string): void {
         } else if ("accepted" in receipt) {
           if (receipt.notice && job.current())
             showToast(receipt.notice, "info");
+          if (receipt.dialog && job.current()) openDialog(receipt.dialog);
           if (receipt.location) {
             if (job.unchanged())
               openSubmittedSession(receipt.location, { focus: job.focused() });

@@ -378,14 +378,15 @@ and recovery guidance.
 ### Folder preparations
 
 `src/adapters/pi/session-services.ts` builds the trust-gated
-`AgentSessionServices` a session in a folder would get, and keeps unbound
-preparations for the four most recently used folders. Page renders, a stopped
-session's slash menu and model listings reuse them without starting a session.
-Starting a session claims its folder's preparation, removing it from the cache
-before the first await, so independent sessions never share a bound loader,
-extension callbacks, queued images or a mutable provider registry. Live queries
-use the services of the session they name, never another runtime in the same
-folder.
+`AgentSessionServices` a session in a folder would get, and keeps up to four
+unbound folder preparations. Model discovery (including on ordinary saved
+pages), command discovery and explicit `/ps` lookups reuse them without starting
+a session. Ten seconds after loading finishes, the preparation expires. The next
+active use rebuilds it to pick up changes outside the input stamps. Starting a
+session claims its folder's preparation, removing it from the cache before the
+first await, so independent sessions never share a bound loader, extension
+callbacks, queued images or a mutable provider registry. Live queries use the
+services of the session they name, never another runtime in the same folder.
 
 A preparation is not inert: it loads the allowed extension factories and may
 install missing configured packages through Pi. Project settings start
@@ -578,6 +579,21 @@ guard in the workspace, with the sentence the page shows, so a new route cannot
 forget it.
 
 ## Extensions
+
+Transcript cards follow the recorded calls, results and notices, not the
+extensions installed today. `src/core/transcript.ts` pairs calls with results;
+`src/core/processes.ts` decodes process records for both cards and active-branch
+history. Earlier pages of saved history, deferred bodies, saved observations and
+inspection-only views need no model or extension discovery. Ordinary saved pages
+still load models for the composer.
+
+Only actions depend on registration. `slashCommands` marks the bare `ps` command
+when its owner also registers the `pi-processes:update` renderer. Pi's numbered
+duplicate aliases do not qualify. The live shelf, `/ps` and the dialog use the
+named session's commands. For an ordinary stopped session, an explicit request
+uses the same [trust-gated preparation](#folder-preparations) as the slash menu.
+Inspection-only sessions offer neither action. The live status line alone
+supplies the count; recorded starts never do.
 
 An extension dialog is a pending request, not a message.
 `src/core/extension-ui.ts` holds both state machines: unanswered dialogs with

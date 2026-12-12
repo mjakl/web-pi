@@ -6,7 +6,7 @@ import type { NewSessionView, SessionView, SidebarView } from "@core/workspace";
 import { Composer, DropZone } from "./Composer.tsx";
 import { FilePanelBody } from "./Files.tsx";
 import { CustomPanel, ExtensionDialog } from "./Extensions.tsx";
-import { Shelf } from "./Shelf.tsx";
+import { ShelfBody } from "./Shelf.tsx";
 import {
   CloseIcon,
   HamburgerIcon,
@@ -523,7 +523,7 @@ export function SessionPage({
                 status={<Status view={view} />}
               />
             )}
-            <Shelf status={view.status} />
+            <ShelfBody status={view.status} sessionId={view.summary.id} />
           </footer>
         )}
       </section>

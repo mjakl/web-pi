@@ -724,6 +724,8 @@ export function setUpFiles(): void {
     const holder = target.closest<HTMLElement>("[data-file-path]");
     if (holder) {
       event.preventDefault();
+      // A modal would stay above the panel the file opens in.
+      holder.closest<HTMLDialogElement>("dialog[open]")?.close();
       openFile(
         holder.dataset["filePath"] ?? "",
         holder.dataset["fileMode"] ?? undefined,

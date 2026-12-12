@@ -154,35 +154,34 @@ export function ProcessesDialog({
       data-backdrop-close
       open
     >
-      {/* Refresh swaps the panel, not the dialog: the modal stays open and
-          closing it still returns focus to whatever opened it. */}
-      <section
-        id="processes-panel"
-        class="extension-dialog-panel process-panel"
-      >
-        <div class="extension-dialog-heading">
-          <h2 id="processes-title" class="extension-dialog-title">
-            Background processes{" "}
-            {count === undefined ? null : (
-              <span class="tool-badge is-accent">{count}</span>
-            )}
-          </h2>
-          <div class="extension-dialog-timeout">
-            from this conversation's history; status as last recorded
+      <section class="extension-dialog-panel process-panel">
+        {/* Keep the actions outside the swap so Refresh retains focus. */}
+        <div id="processes-panel" class="process-content">
+          <div class="extension-dialog-heading">
+            <h2 id="processes-title" class="extension-dialog-title">
+              Background processes{" "}
+              {count === undefined ? null : (
+                <span class="tool-badge is-accent">Live: {count}</span>
+              )}
+            </h2>
+            <p class="process-subtitle">
+              History for this conversation. Status reflects the last recorded
+              update.
+            </p>
           </div>
-        </div>
-        <div class="extension-dialog-body is-scrollable">
-          {processes.length === 0 ? (
-            <div class="extension-dialog-message">
-              No background processes are recorded in this conversation.
-            </div>
-          ) : (
-            <div class="process-list">
-              {processes.map((proc) => (
-                <ProcessRow proc={proc} cwd={cwd} />
-              ))}
-            </div>
-          )}
+          <div class="extension-dialog-body is-scrollable">
+            {processes.length === 0 ? (
+              <div class="extension-dialog-message">
+                No background processes are recorded in this conversation.
+              </div>
+            ) : (
+              <div class="process-list">
+                {processes.map((proc) => (
+                  <ProcessRow proc={proc} cwd={cwd} />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
         <div class="dialog-actions extension-dialog-actions">
           <form method="dialog">

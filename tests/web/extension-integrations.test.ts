@@ -449,14 +449,17 @@ describe("the processes dialog", () => {
     );
     const refresh = required(doc.querySelector("[hx-get]"));
     expect(refresh.textContent).toBe("Refresh");
-    // The panel, not the dialog: it stays the same modal, with its opener.
+    // Refresh updates the heading and history without replacing the focused button.
     expect(
       ["hx-get", "hx-select", "hx-target", "hx-swap"].map((name) =>
         refresh.getAttribute(name),
       ),
     ).toEqual([DIALOG, "#processes-panel", "#processes-panel", "outerHTML"]);
     expect(refresh.id).not.toBe("");
-    expect(doc.querySelector("#processes-panel")).not.toBeNull();
+    const panel = required(doc.querySelector("#processes-panel"));
+    expect(panel.contains(refresh)).toBe(false);
+    expect(panel.querySelector("#processes-title")).not.toBeNull();
+    expect(panel.querySelector(".extension-dialog-body")).not.toBeNull();
   });
 });
 
@@ -489,7 +492,10 @@ describe("/ps and the shelf button", () => {
 
     const doc = await dialog();
     // The extension's own count, and the folder its paths are relative to.
-    expect(text(doc, "h2 .tool-badge")).toBe("2 procs");
+    expect(text(doc, "h2 .tool-badge")).toBe("Live: 2 procs");
+    expect(text(doc, ".extension-dialog-heading p")).toBe(
+      "History for this conversation. Status reflects the last recorded update.",
+    );
     expect(text(doc, "details .note-type")).toBe("checks");
     expect(filePath(doc)).toBe(`${CWD}/reports/summary.md`);
     expect(text(doc, "summary .is-neutral")).toBe("last seen running");

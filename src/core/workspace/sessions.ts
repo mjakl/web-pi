@@ -146,7 +146,6 @@ export function sessionUseCases({
       turn: turn.items,
       settledCursor: settledBranch.at(-1)?.id ?? "",
       resetTranscript: page.reset,
-      integrations,
       status,
       tokens: sessionStats(snapshot.entries).tokens,
       usage: contextUsage({
@@ -233,7 +232,6 @@ export function sessionUseCases({
       turn: [],
       settledCursor: stored.branch.at(-1)?.id ?? "",
       resetTranscript: page.reset,
-      integrations,
       status: null,
       tokens: sessionStats(stored.entries).tokens,
       // pi-web reads context usage off the running agent, so a session
@@ -616,7 +614,6 @@ export function sessionUseCases({
     /** Background processes observed in this session; `undefined` when `pi-processes` is not loaded. */
     async sessionProcesses(id: string): Promise<
       | {
-          summary: SessionSummary;
           processes: SessionProcess[];
           live: boolean;
           statusBadge?: string;
@@ -626,12 +623,10 @@ export function sessionUseCases({
       const stored = await entriesOf(id);
       if (!stored || !(await integrationsFor(stored, "prepare")).processes)
         return undefined;
-      const [summary] = await decorate([stored.summary]);
       const statusBadge = stripAnsi(
         stored.status?.statuses["processes"] ?? "",
       ).trim();
       return {
-        summary: summary ?? stored.summary,
         processes: extractSessionProcesses(stored.branch),
         live: stored.status !== undefined,
         ...(statusBadge ? { statusBadge } : {}),

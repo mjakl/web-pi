@@ -378,14 +378,15 @@ and recovery guidance.
 ### Folder preparations
 
 `src/adapters/pi/session-services.ts` builds the trust-gated
-`AgentSessionServices` a session in a folder would get, and keeps unbound
-preparations for the four most recently used folders. Page renders, a stopped
-session's slash menu and model listings reuse them without starting a session.
-Starting a session claims its folder's preparation, removing it from the cache
-before the first await, so independent sessions never share a bound loader,
-extension callbacks, queued images or a mutable provider registry. Live queries
-use the services of the session they name, never another runtime in the same
-folder.
+`AgentSessionServices` a session in a folder would get, and keeps up to four
+unbound folder preparations. Model discovery (including on ordinary saved
+pages), command discovery and explicit `/ps` lookups reuse them without starting
+a session. Ten seconds after loading finishes, the preparation expires. The next
+active use rebuilds it to pick up changes outside the input stamps. Starting a
+session claims its folder's preparation, removing it from the cache before the
+first await, so independent sessions never share a bound loader, extension
+callbacks, queued images or a mutable provider registry. Live queries use the
+services of the session they name, never another runtime in the same folder.
 
 A preparation is not inert: it loads the allowed extension factories and may
 install missing configured packages through Pi. Project settings start
@@ -404,6 +405,13 @@ creating an empty `auth.json` changes nothing. Trust grants, skill and package
 changes and explicit reloads drop the preparations they affect, which for a
 skill toggle, a global skill or a user-scope package is all of them. None of
 this restarts a running session.
+
+For saved sessions, deferred tool bodies, file observations and inspection-only
+views never start or wait for discovery. They can still read the last
+presentation flags on the same preparation after expiry, without extending its
+lifetime. A stamp mismatch (including trust), replacement, eviction,
+invalidation or claim makes the old flags unavailable. Without matching flags,
+history uses ordinary cards.
 
 Every preparation registers Pi's `codemode`, `tool-search` and `mcp` as
 replaceable built-in extensions and replaces the agent's `bash` tool with one
@@ -578,6 +586,16 @@ guard in the workspace, with the sentence the page shows, so a new route cannot
 forget it.
 
 ## Extensions
+
+Optional cards follow registrations, not package names or tool names in a log.
+`enabledIntegrations` looks for the `subagent` tool, either `pi_exa_search` or
+`pi_exa_fetch`, and, for processes, both the `ps` command and the
+`pi-processes:update` renderer on one extension. The process tool itself may
+register only at session start. Live reads use the owning session's
+registrations, even for another branch; saved reads use
+[folder preparations](#folder-preparations). `src/core/processes.ts` decodes
+calls and notices for both cards and active-branch history. Only the live
+extension supplies the process status badge.
 
 An extension dialog is a pending request, not a message.
 `src/core/extension-ui.ts` holds both state machines: unanswered dialogs with

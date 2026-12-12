@@ -5,8 +5,6 @@ export type ProcessPreviewView = {
   name: string;
   pid: number;
   command: string;
-  startTime: number;
-  endTime: number | null;
   status: "running" | "exited" | "killed";
   exitCode: number | null;
   success: boolean | null;
@@ -18,8 +16,6 @@ export type ProcessToolView = {
   command?: string;
   id?: string;
   until?: string;
-  pattern?: string;
-  timeoutSeconds?: number;
   completionSummaryFile?: string;
   success?: boolean;
   message?: string;
@@ -51,8 +47,6 @@ export type SessionProcess = {
   status: ProcessPreviewView["status"] | "unknown";
   exitCode: number | null;
   success: boolean | null;
-  startTime?: number;
-  endTime?: number | null;
   runtime?: string;
   recentOutput?: string[];
   completionSummaryFile?: string;
@@ -71,7 +65,7 @@ export function processCall(
   args: unknown,
 ): ProcessToolView | undefined {
   if (name !== "process" || !record(args)) return;
-  const { action, timeoutSeconds } = args;
+  const { action } = args;
   if (
     action !== "start" &&
     action !== "wait" &&
@@ -85,13 +79,10 @@ export function processCall(
     "command",
     "id",
     "until",
-    "pattern",
     "completionSummaryFile",
   ] as const) {
     if (typeof args[key] === "string") call[key] = args[key];
   }
-  if (typeof timeoutSeconds === "number" && Number.isFinite(timeoutSeconds))
-    call.timeoutSeconds = timeoutSeconds;
   return call;
 }
 
@@ -116,9 +107,7 @@ function preview(value: unknown): ProcessPreviewView | undefined {
     name,
     pid,
     command,
-    startTime,
     status,
-    endTime: numberOrNull(value["endTime"]),
     exitCode: numberOrNull(value["exitCode"]),
     success: typeof success === "boolean" ? success : null,
   };

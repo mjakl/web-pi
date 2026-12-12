@@ -406,9 +406,9 @@ it("uses the live owner's capabilities on all branches, but only active-branch p
       { id: "proc_2", status: "unknown", completionSummaryFile: "result.md" },
     ],
   });
-  expect((await workspace.viewSession("s"))?.integrations).toEqual(
-    integrations,
-  );
+  expect((await workspace.viewSession("s"))?.items).toMatchObject([
+    { blocks: [{ call: { process: { action: "start" } } }] },
+  ]);
   const alternate = await workspace.viewSession("s", {
     leaf: "start-1-result",
   });
@@ -429,15 +429,24 @@ it.each([false, true])(
     const lookup = vi.spyOn(world.resources, "integrations");
     const view = await workspace.viewSession("s");
     if (!view?.savedObservation) throw new Error("Expected saved session");
+    const card = { blocks: [{ call: { process: { action: "start" } } }] };
+    expect(view.items[0]).toMatchObject(card);
     world.store
       .get("s")
       ?.entries.push(userEntry("new", "start-2-result", "next"));
+    const update = await workspace.observeSavedSession(
+      "s",
+      view.savedObservation,
+    );
+    expect(update).toMatchObject({
+      kind: "changed",
+      view: { items: [card, { kind: "user" }] },
+    });
     expect(
-      (await workspace.observeSavedSession("s", view.savedObservation)).kind,
-    ).toBe("changed");
-    expect(
-      (await workspace.toolCall("s", "start-1-result", "start-1"))?.process,
-    ).toBeDefined();
+      await workspace.toolCall("s", "start-2-result", "start-2"),
+    ).toMatchObject({
+      process: { action: "start" },
+    });
     if (inspection)
       expect(await workspace.sessionProcesses("s")).toMatchObject({
         live: false,
@@ -446,5 +455,9 @@ it.each([false, true])(
     expect(lookup).not.toHaveBeenCalledWith("/repo", "prepare");
     world.setIntegrations(NO_INTEGRATIONS);
     expect(await workspace.sessionProcesses("s")).toBeUndefined();
+    expect(lookup).toHaveBeenLastCalledWith(
+      "/repo",
+      inspection ? "cached" : "prepare",
+    );
   },
 );

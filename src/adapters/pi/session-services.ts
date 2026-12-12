@@ -256,17 +256,12 @@ export function createPiServicePreparations(options: {
       options.webSettings?.get().systemPromptAddition,
     ].join(":");
   }
-  function fresh(folder: string, stamp: string) {
-    const hit = cache.get(folder);
-    // Config stamps cannot see external prompt, skill, or extension additions.
-    // Bound freshness for stopped-session menus without reloading live sessions.
-    return hit?.stamp === stamp && Date.now() < hit.expiresAt ? hit : undefined;
-  }
   function stateFor(cwd: string) {
     const folder = resolve(cwd || options.agentDir);
     const stamp = stampFor(folder);
-    const hit = fresh(folder, stamp);
-    if (hit) return hit.state;
+    const hit = cache.get(folder);
+    // Active discovery must pick up external additions the stamps cannot see.
+    if (hit?.stamp === stamp && Date.now() < hit.expiresAt) return hit.state;
     // The ten seconds start once the load settles: a load that installs a
     // missing package can take longer, and a second one would install it again.
     const entry: Preparation = {
@@ -313,10 +308,12 @@ export function createPiServicePreparations(options: {
     ): Promise<EnabledIntegrations> {
       const folder = resolve(cwd || options.agentDir);
       if (mode === "prepare") await stateFor(folder);
-      // A late resolution after claim, eviction or invalidation cannot repopulate
-      // the cache. Read-only requests never start or wait for a preparation.
-      if (!cache.get(folder)?.integrations) return NO_INTEGRATIONS;
-      return fresh(folder, stampFor(folder))?.integrations ?? NO_INTEGRATIONS;
+      // History can reuse presentation flags past expiry, never the services.
+      // Read only the current entry, not one since claimed or invalidated.
+      const entry = cache.get(folder);
+      return entry?.integrations && entry.stamp === stampFor(folder)
+        ? entry.integrations
+        : NO_INTEGRATIONS;
     },
     claim(cwd: string) {
       const state = stateFor(cwd);

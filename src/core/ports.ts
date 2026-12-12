@@ -257,11 +257,7 @@ export type ExtensionWidget = {
   placement: "aboveEditor" | "belowEditor";
 };
 
-/**
- * Optional third-party Pi extensions web-pi enhances when loaded for a
- * session's folder. Each integration stays disabled unless the matching
- * extension is installed and enabled.
- */
+/** Optional presentations inferred from registered Pi extension capabilities. */
 export type EnabledIntegrations = {
   processes: boolean;
   exa: boolean;

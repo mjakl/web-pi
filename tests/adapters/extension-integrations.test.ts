@@ -55,7 +55,31 @@ it("detects registered capabilities before binding, then only on the owner", asy
   expect(loads).toBe(1);
 });
 
-it("does not reuse a trusted project after a trust change, expiry or invalidation", async () => {
+it("keeps saved card flags past expiry until active discovery replaces them", async () => {
+  let loads = 0;
+  h = await createHarness({
+    extensions: [
+      (pi) => {
+        loads++;
+        if (loads === 1) processes(pi);
+      },
+    ],
+  });
+  const { runtime, cwd } = h;
+  const cached = () => runtime.resources.integrations(cwd, "cached");
+  await runtime.models.list(cwd);
+  expect((await cached()).processes).toBe(true);
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+  expect((await cached()).processes).toBe(true);
+  expect(loads).toBe(1);
+  expect(await runtime.resources.integrations(cwd, "prepare")).toEqual(
+    NO_INTEGRATIONS,
+  );
+  expect(loads).toBe(2);
+  expect(await cached()).toEqual(NO_INTEGRATIONS);
+});
+
+it("does not reuse a trusted project after a trust change or invalidation", async () => {
   let loads = 0;
   h = await createHarness({
     extensions: [
@@ -85,12 +109,9 @@ it("does not reuse a trusted project after a trust change, expiry or invalidatio
   expect(loads).toBe(2);
   await createPiProjectTrust({ agentDir }).trust(cwd);
   expect((await prepare()).processes).toBe(true);
-  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
-  expect(await cached()).toEqual(NO_INTEGRATIONS);
-  now.mockRestore();
-  expect(loads).toBe(3);
   runtime.models.invalidate(cwd);
   expect(await cached()).toEqual(NO_INTEGRATIONS);
+  expect(loads).toBe(3);
 });
 
 it("does not resurrect a preparation invalidated while the factory ran", async () => {

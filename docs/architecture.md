@@ -17,19 +17,20 @@ how it works and why.
 - `src/core` holds the rules and the ports. It may describe Pi's session format
   with SDK types but never calls the SDK, Node or Hono.
 - `src/core/workspace/` is the inbound port. `createWorkspace(deps)` in its
-  `index.ts` composes one flat `Workspace` object from four use-case families
-  that never import each other: `sessions.ts` (the sidebar, a session's page,
-  and the edits Pi's `SessionManager` writes), `live.ts` (the running agent and
-  what only its entries can answer), `files.ts` (the file panel and `@`
-  completion) and `config.ts` (folder choice, `/new`, trust, skills, packages).
-  `deps.ts` holds what several families need: session lookup and decoration,
-  folder availability and `authorize`. `views.ts` defines what pages render.
+  `index.ts` composes one flat `Workspace` object from use-case families that
+  never import each other: `sessions.ts` (the sidebar, a session's page, and the
+  edits Pi's `SessionManager` writes), `live.ts` (the running agent and what
+  only its entries can answer), `files.ts` (the file panel and `@` completion),
+  `config.ts` (folder choice, `/new`, trust, skills, packages), `dictation.ts`
+  (recorded drafts) and `voice.ts` (foreground calls). `deps.ts` holds what
+  several families need: session lookup and decoration, folder availability and
+  `authorize`. `views.ts` defines what pages render.
 - The outbound ports are the fields of `WorkspaceDeps` in
   `src/core/workspace/deps.ts`. Their types live in `src/core/ports.ts`, apart
-  from `WebSettingsStore` in `src/core/web-settings.ts`. `src/adapters`
-  implements them with the Pi SDK, the file system and Git, and the fake world
-  in `src/adapters/fake/index.ts` implements every one in memory for the web
-  tests and `WEB_PI_RUNTIME=fake`.
+  from `WebSettingsStore` in `src/core/web-settings.ts` and `VoiceProvider` in
+  `src/core/voice.ts`. `src/adapters` implements them with the Pi SDK, the file
+  system and Git, and the fake world in `src/adapters/fake/index.ts` implements
+  every one in memory for the web tests and `WEB_PI_RUNTIME=fake`.
 - `src/web` holds the Hono routes, the JSX views and the client bundle, each
   split into one module per area of the screen (shell, sidebar, transcript,
   composer, files), so work on different areas does not collide. Hono matches on
@@ -373,6 +374,62 @@ endpoint is needed. The filesystem adapter owns safe names, private storage and
 no-overwrite writes; [Deployment](deployment.md#uploaded-files) owns retention
 and recovery guidance.
 
+### Foreground voice
+
+`Workspace.subscribeVoice` reserves one backend call before its first await,
+checks the same writable-session and folder policy as Send, and attaches to that
+specific live runtime. A timed-out open cannot attach later. The call checks
+ownership again before admitting each prompt and presenting each reply. A closed
+call never reopens Pi. Disconnecting drops voice-only work, not a prompt already
+handed to Pi. The browser continues to get the canonical transcript through the
+ordinary session stream.
+
+`LiveSession.subscribeReplies` is a backend-only, no-replay subscription, not an
+extra payload on every session stream. At SDK `message_end` it takes only text
+blocks of successful final assistant messages without tool calls. It does not
+depend on a run settling idle: a steering message or later report may yield
+another reply in that run. Rewinding, switching branches, reloading history,
+queue changes and shell commands never cause a history scan for speech.
+
+The Realtime adapter orders overlapping transcription fragments by VAD onset and
+waits for the whole group to finish, not just its last fragment. Workspace
+serializes final text through ordinary live prompt admission, with SDK command
+and template expansion off (including deferred dispatch after compaction). No
+composer command parser, shell path, or automatic retry is involved. Realtime
+has no tools or automatic responses. Each spoken summary is a separate
+`response.create` with `conversation: "none"`, `input: []` and only the bounded
+reply in its instructions. A speech start clears queued presentations and
+invalidates the current clip immediately. Cancellation can race response
+creation; the adapter waits for the previous response ID and terminal event
+before starting the next generation and checks IDs on deltas. Muting clears
+pending input and ignores late transcriptions for discarded items.
+
+#### Voice transport
+
+Both endpoints require same-origin POSTs with `X-Web-Pi-Voice: 1` and return
+`Cache-Control: no-store`. Failures are non-2xx JSON `{error: string}` or a
+terminal stream error. No capability probe, provider key, browser WebSocket or
+resumable voice history is involved.
+
+- `POST /sessions/:id/voice` opens `application/x-ndjson`, one JSON object per
+  line. The first successful event is `{type: "ready", token: string}`. The
+  token is an opaque random handle scoped to this session and call. `hearing`
+  also flushes queued playback. `transcribing`, `working`, `listening` and the
+  ten-second `ping` have only a `type`. `speaking` starts a clip with `id`;
+  `audio` carries that `id` and `audio` (base64 PCM), `caption` that `id` and
+  `delta` (spoken text). `done` with that `id` ends generation, not local
+  playback. `error` carries `message`. Cancelling the response ends the call.
+- `POST /sessions/:id/voice/input` adds `X-Web-Pi-Voice-Token: <token>` and
+  `Content-Type: application/json`. Send in order and do not replay uncertain
+  requests. Each accepts one `{type: "audio", audio: string}`,
+  `{type: "skip", id: string}`, `{type: "mute", muted: boolean}` or
+  `{type: "end"}` and returns 204. Both audio directions use little-endian PCM16
+  mono at 24,000 Hz; send about 80–120 ms per batch, at most 500 ms. Skip
+  affects only the named clip.
+
+See [Deployment](deployment.md#foreground-voice) for opt-in, limits and proxy
+requirements.
+
 ## The Pi runtime
 
 ### Folder preparations
@@ -693,13 +750,13 @@ Known errors are reconstructed explicitly so route status and inspection-only
 checks retain their semantics. File downloads have separate backpressured byte
 streams; file watches and runtime subscriptions register before acknowledging
 the connection and release their listeners on disconnect. Subscription output is
-bounded at 64 KiB or one complete event, whichever is larger. Web coalesces
-activity and unread snapshots and caps queued semantic deliveries at 128; a
-stalled consumer reconnects rather than retaining unlimited output. Browser
-reconnection uses the existing settled cursor/current snapshot protocol. No
-mutation or pending-notice consumption is retried. Dictation and model refresh
-propagate request cancellation; loss of a web request never aborts agent work.
-The transport assumes compatible Node and application interfaces; an
+bounded at 64 KiB (512 KiB for voice) or one complete event, whichever is
+larger. Web coalesces activity and unread snapshots and caps queued semantic
+deliveries at 128; a stalled consumer reconnects rather than retaining unlimited
+output. Browser reconnection uses the existing settled cursor/current snapshot
+protocol. No mutation or pending-notice consumption is retried. Dictation and
+model refresh propagate request cancellation; loss of a web request never aborts
+agent work. The transport assumes compatible Node and application interfaces; an
 incompatible change requires a full deployment.
 
 [Deployment](deployment.md#immutable-releases) describes complete immutable

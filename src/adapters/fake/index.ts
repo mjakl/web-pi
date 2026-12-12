@@ -1,3 +1,4 @@
+import { finalReply } from "@core/voice";
 import { createDirectoryBrowser } from "@adapters/fs/browse";
 import { createPushSuppression } from "@core/push-suppression";
 import {
@@ -376,6 +377,7 @@ class FakeLiveSession implements LiveSession {
     this.emit({ type: "activity" });
   });
   private thinkingLevel: ThinkingLevel = "medium";
+  private readonly replies = new Set<(text: string) => void>();
   private readonly listeners = new Set<(event: LiveEvent) => void>();
   private counter = 0;
   /** Set while a scripted custom UI is on screen, cleared when it finishes. */
@@ -537,6 +539,11 @@ class FakeLiveSession implements LiveSession {
     });
     this.stored.leafId = id;
     touch(this.stored);
+    const entry = this.stored.entries.at(-1);
+    if (this.running && this.replies.size && entry?.type === "message") {
+      const text = finalReply(entry.message);
+      if (text) for (const listener of this.replies) listener(text);
+    }
     return id;
   }
 
@@ -918,6 +925,11 @@ class FakeLiveSession implements LiveSession {
     );
   }
 
+  subscribeReplies(listener: (text: string) => void): () => void {
+    this.replies.add(listener);
+    return () => this.replies.delete(listener);
+  }
+
   subscribe(listener: (event: LiveEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -936,6 +948,7 @@ class FakeLiveSession implements LiveSession {
     this.customResolve?.();
     this.onStop();
     this.emit({ type: "stopped" });
+    this.replies.clear();
     this.listeners.clear();
     return this.stopTask;
   }

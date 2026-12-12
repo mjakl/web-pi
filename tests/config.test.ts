@@ -49,6 +49,19 @@ describe("dictation credentials", () => {
   });
 });
 
+it("keeps voice opt-in and credentials on standalone and backend only", () => {
+  const env = { WEB_PI_VOICE: "1", OPENAI_API_KEY: " dummy-key " };
+  for (const role of ["backend", "standalone"]) {
+    expect(loadConfig({ ...env, WEB_PI_ROLE: role })).toMatchObject({
+      voiceEnabled: true,
+      openaiApiKey: "dummy-key",
+    });
+  }
+  const web = loadConfig({ ...env, WEB_PI_ROLE: "web" });
+  expect(web.voiceEnabled).toBe(false);
+  expect(web.openaiApiKey).toBeUndefined();
+});
+
 describe("host configuration", () => {
   it("defaults to the loopback address", () => {
     expect(loadConfig({}).host).toBe("127.0.0.1");

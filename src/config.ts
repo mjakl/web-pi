@@ -13,8 +13,9 @@ export type Config = {
   runtime: "pi" | "fake";
   staticRoot: string;
   notificationGracePeriodMs: number;
-  /** Server-only credentials for recorded dictation; never sent to the browser. */
+  /** Server-only credentials for dictation and optional live voice; never sent to the browser. */
   openaiApiKey?: string;
+  voiceEnabled?: boolean;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -45,8 +46,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env["XDG_RUNTIME_DIR"] ?? `/run/user/${String(process.getuid?.())}`,
       "web-pi/backend.sock",
     );
-  const openaiApiKey = env["OPENAI_API_KEY"]?.trim();
+  const openaiApiKey =
+    role === "web" ? undefined : env["OPENAI_API_KEY"]?.trim();
   return {
+    voiceEnabled: role !== "web" && env["WEB_PI_VOICE"] === "1",
     ...(openaiApiKey ? { openaiApiKey } : {}),
     notificationGracePeriodMs: Number(graceMinutes) * 60_000,
     role,

@@ -6,6 +6,7 @@ import { staticAssets } from "@web/assets";
 import { HtmlLayout } from "@web/HtmlLayout";
 import { composerRoutes } from "@web/routes/composer";
 import { dictationRoutes } from "@web/routes/dictation";
+import { voiceRoutes } from "@web/routes/voice";
 import { filesRoutes } from "@web/routes/files";
 import {
   currentSessionId,
@@ -31,7 +32,7 @@ export type { WebDeps };
 
 /**
  * The application: the shared request helpers, then one module per area of the
- * screen. Route order does not matter — Hono matches on the path — so the five
+ * screen. Route order does not matter — Hono matches on the path — so the route
  * modules can be worked on at once without touching each other.
  */
 export function createWebApp(deps: WebDeps) {
@@ -186,7 +187,13 @@ export function createWebApp(deps: WebDeps) {
   // An id Pi could not have written names no session, so nothing under it
   // exists; the pattern covers the session page itself as well.
   app.use("/sessions/:id/*", async (c, next) => {
-    if (!isSessionId(c.req.param("id"))) return c.notFound();
+    if (!isSessionId(c.req.param("id"))) {
+      if (/\/voice(?:\/input)?\/?$/.test(c.req.path)) {
+        c.header("Cache-Control", "no-store");
+        return c.json({ error: "Unknown voice session." }, 404);
+      }
+      return c.notFound();
+    }
     await next();
     return c.res;
   });
@@ -209,6 +216,7 @@ export function createWebApp(deps: WebDeps) {
   transcriptRoutes(app, context);
   composerRoutes(app, context);
   dictationRoutes(app, context);
+  voiceRoutes(app, context);
   filesRoutes(app, context);
 
   return app;

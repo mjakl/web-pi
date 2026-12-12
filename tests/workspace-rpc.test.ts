@@ -3,6 +3,8 @@ import {
   assistantEntry,
   userEntry,
 } from "@adapters/fake/index";
+import { fakeVoice } from "@adapters/fake/voice";
+import type { VoiceEvent } from "@core/voice";
 import { createWorkspace, InspectionOnlySession } from "@core/workspace";
 import { FileAccessError } from "@core/path-access";
 import { DictationError } from "@core/dictation";
@@ -38,7 +40,7 @@ async function fixture() {
       },
     ],
   });
-  const local = createWorkspace(world);
+  const local = createWorkspace({ ...world, voice: fakeVoice });
   const socket = join(root, "private", "backend.sock");
   const server = workspaceServer(local, { pi: "test-pi", web: "test-web" });
   await listenBackend(server, socket);
@@ -280,4 +282,77 @@ it("refuses shared socket directories and a second live backend", async () => {
   await expect(listenBackend(second, join(root, "other.sock"))).rejects.toThrow(
     "private",
   );
+});
+
+it("owns voice on the backend, forwards controls and ordered speech, releases on web disconnect", async () => {
+  const { remote, local, root } = await fixture();
+  const app = createWebApp({
+    workspace: remote.workspace,
+    defaultCwd: root,
+    staticRoot: "static",
+  });
+  const headers = { "X-Web-Pi-Voice": "1", Origin: "http://localhost" };
+  const url = "/sessions/rpc-session/voice";
+  const abort = new AbortController();
+  const res = await app.request(url, {
+    method: "POST",
+    headers,
+    signal: abort.signal,
+  });
+  expect(res.status).toBe(200);
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("Missing body");
+  async function event() {
+    const line = new TextDecoder().decode((await reader?.read())?.value);
+    return JSON.parse(line) as VoiceEvent;
+  }
+  const ready = await event();
+  if (ready.type !== "ready") throw new Error("Missing ready");
+  expect((await app.request(url, { method: "POST", headers })).status).toBe(
+    409,
+  );
+  expect(() => {
+    local.voiceInput("rpc-session", ready.token, { type: "skip", id: "old" });
+  }).not.toThrow();
+  const input = (audio: string) =>
+    app.request(`${url}/input`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "X-Web-Pi-Voice-Token": ready.token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ type: "audio", audio }),
+    });
+  expect((await input("bad")).status).toBe(400);
+  for (const data of [
+    Buffer.from([255, 127]),
+    Buffer.alloc(24000),
+    Buffer.alloc(24000),
+  ])
+    expect((await input(data.toString("base64"))).status).toBe(204);
+  const events: VoiceEvent[] = [];
+  while (events.at(-1)?.type !== "done") events.push(await event());
+  expect(events.map((e) => e.type)).toEqual(
+    expect.arrayContaining([
+      "hearing",
+      "transcribing",
+      "working",
+      "speaking",
+      "caption",
+      "audio",
+      "done",
+    ]),
+  );
+  expect(events.find((e) => e.type === "caption")).toMatchObject({
+    delta: "You said: Demo voice message",
+  });
+  expect(await local.lastAssistantText("rpc-session")).toBe(
+    "You said: Demo voice message",
+  );
+  abort.abort();
+  await expect.poll(async () => (await input("AAA=")).status).toBe(403);
+  const retry = await app.request(url, { method: "POST", headers });
+  expect(retry.status).toBe(200);
+  await retry.body?.cancel();
 });

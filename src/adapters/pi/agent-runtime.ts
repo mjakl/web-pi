@@ -1,3 +1,4 @@
+import { finalReply } from "@core/voice";
 import type { WebSettingsStore } from "@core/web-settings";
 import { mergeQueue, type SlashCommand } from "@core/composer";
 import type {
@@ -58,7 +59,7 @@ const PARTIAL_ARGUMENT_CHARS = 4096;
 type Partial = Extract<AgentMessage, { role: "assistant" }>;
 type DeferredPrompt = {
   message: QueuedMessage;
-  hasSkills: boolean;
+  literal: boolean;
   cancelled: boolean;
   recalled?: boolean;
 };
@@ -118,6 +119,7 @@ class PiLiveSession implements LiveSession {
   private readonly tools = new Map<string, RunningTool>();
   private retry: LiveStatus["retry"] = null;
   private notices: LiveStatus["notices"] = [];
+  private readonly replies = new Set<(text: string) => void>();
   private readonly listeners = new Set<(event: LiveEvent) => void>();
   private readonly unsubscribe: () => void;
 
@@ -242,6 +244,10 @@ class PiLiveSession implements LiveSession {
         this.emit({ type: "activity" });
         break;
       case "message_end":
+        if (!this.stopping && this.replies.size) {
+          const text = finalReply(event.message);
+          if (text) for (const listener of this.replies) listener(text);
+        }
         if (event.message.role === "user") {
           // Pi notifies listeners before appending the entry synchronously.
           // Wait for that recording, not queue admission or token activity.
@@ -521,18 +527,19 @@ class PiLiveSession implements LiveSession {
         );
       }
     }
+    const literal = hasSkills || input.literal === true;
     const message: QueuedMessage = {
       text: promptText,
       behavior: input.behavior ?? "steer",
       ...(input.images ? { images: [...input.images] } : {}),
     };
     if (this.manualCompaction || this.dispatchTask || this.deferred.length) {
-      this.deferred.push({ message, hasSkills, cancelled: false });
+      this.deferred.push({ message, literal, cancelled: false });
       this.emit({ type: "activity" });
       if (!this.manualCompaction && !this.dispatchTask) this.dispatchDeferred();
       return Promise.resolve();
     }
-    return this.submitPrompt(message, hasSkills);
+    return this.submitPrompt(message, literal);
   }
 
   private queuedMessages(): QueuedMessage[] {
@@ -548,7 +555,7 @@ class PiLiveSession implements LiveSession {
 
   private submitPrompt(
     message: QueuedMessage,
-    hasSkills: boolean,
+    literal: boolean,
     deferred?: DeferredPrompt,
   ): Promise<void> {
     if (!this.inner.isStreaming) {
@@ -574,7 +581,7 @@ class PiLiveSession implements LiveSession {
       let cancellation: Promise<void> | undefined;
       void this.inner
         .prompt(message.text, {
-          ...(hasSkills ? { expandPromptTemplates: false } : {}),
+          ...(literal ? { expandPromptTemplates: false } : {}),
           streamingBehavior: message.behavior,
           ...(message.images && message.images.length > 0
             ? {
@@ -805,7 +812,7 @@ class PiLiveSession implements LiveSession {
         item.cancelled = false;
         this.dispatching = item;
         try {
-          await this.submitPrompt(item.message, item.hasSkills, item);
+          await this.submitPrompt(item.message, item.literal, item);
         } catch {
           this.pauseDeferred();
           break;
@@ -990,6 +997,11 @@ class PiLiveSession implements LiveSession {
     });
   }
 
+  subscribeReplies(listener: (text: string) => void): () => void {
+    this.replies.add(listener);
+    return () => this.replies.delete(listener);
+  }
+
   subscribe(listener: (event: LiveEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -1036,6 +1048,7 @@ class PiLiveSession implements LiveSession {
         this.inner.dispose();
         this.onStop();
         this.emit({ type: "stopped" });
+        this.replies.clear();
         this.listeners.clear();
       }
     }

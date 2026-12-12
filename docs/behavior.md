@@ -130,6 +130,31 @@ upgrade and restart limits.
   Ctrl, Meta, or Alt permits completion/send; Shift keeps a newline. IME
   composition and the **100 ms** grace after it suppress sending.
 
+### Foreground voice
+
+In a writable session, start a voice call to speak **directly to Pi**. Unlike
+**Dictate**, this sends instructions automatically after a pause. There is no
+review step. Background speech or a recognition error can trigger real work with
+the session’s usual tools, extensions and trust restrictions. Use Dictate or
+type instead when you need to check the text first. Requires microphone
+permission, HTTPS or localhost and
+[backend opt-in](deployment.md#foreground-voice).
+
+- Final transcriptions become normal user messages, steering when Pi is busy.
+  Slash commands, skill commands, prompt templates and `!` shell syntax are
+  treated as text. Pi can still decide to use its tools.
+- New finished assistant replies in **this session**, including replies to typed
+  messages and report updates, get short spoken summaries. Voice never reads
+  back history, tools or thinking. The summary can omit details or be wrong:
+  check Pi’s full text in the conversation, which voice does not change.
+- Start speaking to interrupt playback and discard queued speech, **not** to
+  stop Pi. Skip silences just one reply. Mute discards unfinished speech input
+  but lets you hear new replies. Ending the call or losing the connection does
+  not cancel Pi or recall queued messages. Check the conversation before
+  repeating a request after a disconnect.
+- Only one call can run on a backend at a time. Calls end after **20 minutes**
+  at most or when the session stops. Start another call explicitly to resume.
+
 ## Files and Git
 
 The explorer loads directories on demand, previews source, Markdown, images,

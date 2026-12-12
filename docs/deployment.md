@@ -187,7 +187,7 @@ Dictation uses OpenAI's fixed `/v1/audio/transcriptions` endpoint and
 [`gpt-transcribe`](https://developers.openai.com/api/docs/models/gpt-transcribe),
 the
 [recommended model for new file-transcription integrations](https://developers.openai.com/api/docs/guides/transcription).
-There is no model selector, spoken response, or realtime voice session. The
+Dictation itself has no model selector, spoken response or realtime session. The
 browser needs microphone permission and HTTPS or localhost; plain HTTP on a LAN
 address cannot record. WebM/Opus and MP4/AAC are selected according to browser
 support. Test the target browser and your languages, accents, and technical
@@ -207,6 +207,57 @@ Like other endpoints, dictation relies on loopback/trusted-network access or an
 external authentication layer. Its custom request header rejects cross-origin
 simple form posts; this is not login or rate-limit protection for an exposed
 server. Do not expose web-pi publicly without access control.
+
+## Foreground voice
+
+Voice calls are off by default. Set **both** `WEB_PI_VOICE=1` and a nonblank
+`OPENAI_API_KEY` in the backend (or standalone) process environment. A key for
+Dictate alone does not turn calls on. Use a private secret source as described
+[above](#voice-dictation). The web role does not need the key. Restart the
+backend for changes; upgrading from a backend without the voice RPC operations
+requires a compatible backend and web release, not just a web restart. A web
+restart ends calls but does not stop Pi.
+
+Calls require paid OpenAI Realtime and transcription access in addition to Pi’s
+own model access. The backend connects to `wss://api.openai.com/v1/realtime`
+using `gpt-realtime-2.1-mini`, `gpt-transcribe`, server voice detection with 925
+ms of silence, and the `marin` voice at 1.15×. It sends microphone audio and
+fresh assistant reply text (up to 6,000 characters per summary) to OpenAI. This
+includes replies to typed prompts while muted. Audio and captions are transient:
+web-pi neither logs nor saves them. Transcribed **user messages** and Pi replies
+follow ordinary session persistence. OpenAI’s API data controls apply
+separately. The API key is not sent to the browser. As with other backend
+credentials, do not treat the project environment as a sandbox
+([ADR 0001](adr/0001-project-command-environment.md)).
+
+Use HTTPS or localhost and protect access as for Pi itself. Preserve `Origin`
+and the custom voice headers. When proxying, **overwrite** `X-Forwarded-Host`
+and `X-Forwarded-Proto` with the public host (including any non-default port)
+and scheme. Do not trust client-supplied forwarding headers. Disable
+request/response body logging, voice token logging, streaming response buffering
+and caching. Allow long POST responses with ten-second keepalives and concurrent
+short input POSTs. The [transport checks](architecture.md#voice-transport) are
+not authentication.
+
+One backend admits one call at a time, for at most 20 minutes, including mute
+and silence. Starts allow a burst of six, replenished at one per ten seconds.
+Input is limited to 32 KiB JSON per request, 24 requests/second with a burst of
+48, and roughly real-time PCM with a two-second burst. Calls cap submitted
+messages and spoken summaries at 120 each, with up to 8,000 characters per
+transcription, four pending prompts and four waiting summaries. Slow consumers,
+stalled providers or exhausted limits can end a call. These are resource limits,
+**not** a spending cap. See [Behavior](behavior.md#foreground-voice) before
+enabling automatic submission.
+
+For an offline transport check in a development worktree after installing
+dependencies, run
+`WEB_PI_RUNTIME=fake WEB_PI_VOICE=1 OPENAI_API_KEY=dummy just dev` and open
+`http://localhost:30143/sessions/demo-report`. Use a dummy key only. The fake
+call uses local sound detection: speak then pause for a second to send “Demo
+voice message”, or type a message. Expect a caption from the scripted reply and
+a series of short tones instead of speech. This exercises the real call
+transport, not transcription accuracy or paid connectivity. Do not use the
+separate Dictate upload for this check.
 
 ## Uploaded files
 

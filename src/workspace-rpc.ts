@@ -2,6 +2,7 @@ import type { Workspace } from "@core/workspace";
 import type { WorkspaceConnection } from "@core/workspace/connection";
 import { InspectionOnlySession } from "@core/workspace";
 import { FileAccessError } from "@core/path-access";
+import { VoiceError } from "@core/voice";
 import { DictationError } from "@core/dictation";
 import {
   createServer,
@@ -38,6 +39,7 @@ const calls = [
   "acknowledgeActivity",
   "createSession",
   "send",
+  "voiceInput",
   "abort",
   "commands",
   "compact",
@@ -88,7 +90,7 @@ const calls = [
 ] as const satisfies readonly (keyof Workspace)[];
 type Call = (typeof calls)[number];
 type Failure = {
-  kind: "inspection" | "file" | "dictation" | "range" | "error";
+  kind: "inspection" | "file" | "dictation" | "voice" | "range" | "error";
   message: string;
   status?: number;
 };
@@ -98,6 +100,8 @@ function failure(error: unknown): Failure {
     return { kind: "inspection", message };
   if (error instanceof FileAccessError)
     return { kind: "file", message, status: error.status };
+  if (error instanceof VoiceError)
+    return { kind: "voice", message, status: error.status };
   if (error instanceof DictationError)
     return { kind: "dictation", message, status: error.status };
   return { kind: error instanceof RangeError ? "range" : "error", message };
@@ -111,6 +115,8 @@ function raise(error: Failure): never {
         error.message,
         error.status as FileAccessError["status"],
       );
+    case "voice":
+      throw new VoiceError(error.message, error.status as VoiceError["status"]);
     case "dictation":
       throw new DictationError(
         error.message,
@@ -248,27 +254,35 @@ export function workspaceServer(
       return;
     }
     if (
-      ["subscribe", "subscribeActivity", "subscribeSessions", "watch"].includes(
-        method,
-      )
+      [
+        "subscribe",
+        "subscribeActivity",
+        "subscribeSessions",
+        "subscribeVoice",
+        "watch",
+      ].includes(method)
     ) {
       let closed = res.destroyed;
       let stop: (() => void) | undefined;
       let ready = false;
+      let ended = false;
+      const limit = method === "subscribeVoice" ? 512 * 1024 : 64 * 1024;
       const pending: string[] = [];
       let pendingBytes = 0;
       const send = (event: unknown) => {
-        if (closed) return;
+        if (closed || ended) return;
+        if (event === null) ended = true;
         const line = `${JSON.stringify(event)}\n`;
         // Never let a disconnected/slow renderer retain model output forever.
         if (
           res.writableLength + pendingBytes + Buffer.byteLength(line) >
-          Math.max(64 * 1024, Buffer.byteLength(line))
+          Math.max(limit, Buffer.byteLength(line))
         ) {
           res.destroy();
           return;
         }
-        if (ready) res.write(line);
+        if (ready && ended) res.end(line);
+        else if (ready) res.write(line);
         else {
           pending.push(line);
           pendingBytes += Buffer.byteLength(line);
@@ -279,6 +293,19 @@ export function workspaceServer(
         stop?.();
       });
       switch (method) {
+        case "subscribeVoice": {
+          const controller = new AbortController();
+          stop = () => {
+            controller.abort();
+          };
+          if (closed) return;
+          await workspace.subscribeVoice(
+            args[0] as string,
+            controller.signal,
+            send,
+          );
+          break;
+        }
         case "subscribe":
           stop = await workspace.subscribe(args[0] as string, send);
           break;
@@ -316,6 +343,7 @@ export function workspaceServer(
       res.flushHeaders();
       ready = true;
       for (const line of pending) res.write(line);
+      if (ended) res.end();
       pending.length = 0;
       pendingBytes = 0;
       return;
@@ -371,20 +399,24 @@ export function connectWorkspace(socketPath: string): {
     args: unknown[],
     listener: (event: never) => void,
     disconnect?: (error: Error) => void,
+    signal?: AbortSignal,
   ) {
-    const response = await open(method, args);
+    const response = await open(method, args, signal);
     if (response.statusCode === 204) {
       response.resume();
       return undefined;
     }
     let stopped = false;
+    response.setEncoding("utf8");
     void (async () => {
       let tail = "";
       for await (const chunk of response) {
         tail += String(chunk);
         let newline: number;
         while ((newline = tail.indexOf("\n")) !== -1) {
-          listener(JSON.parse(tail.slice(0, newline)) as never);
+          const event: unknown = JSON.parse(tail.slice(0, newline));
+          if (event === null) stopped = true;
+          listener(event as never);
           tail = tail.slice(newline + 1);
         }
       }
@@ -403,6 +435,21 @@ export function connectWorkspace(socketPath: string): {
   ) as Pick<WorkspaceConnection, Call>;
   const workspace: WorkspaceConnection = {
     ...ordinary,
+    async subscribeVoice(id, signal, emit) {
+      requiredSubscription(
+        await subscribe(
+          "subscribeVoice",
+          [id],
+          emit,
+          () => {
+            if (!signal.aborted)
+              emit({ type: "error", message: "Voice backend disconnected." });
+            emit(null);
+          },
+          signal,
+        ),
+      );
+    },
     subscribe: (id, listener, disconnect) =>
       subscribe("subscribe", [id], listener, disconnect),
     subscribeActivity: async (listener, disconnect) =>

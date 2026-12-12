@@ -332,15 +332,23 @@ it("gates process cards and completion notices", () => {
 });
 
 it("projects only matching Exa v1 evidence with safe source links", () => {
+  const args = { queries: ["pi"], objective: "Docs", focus: "Setup" };
   const search = (details?: JsonValue) =>
-    tool("search", { queries: ["pi"], objective: "Docs" }, details, {
+    tool("search", args, details, {
       name: "pi_exa_search",
+      text: "Full evidence",
     });
   const source = {
     url: "https://www.example.org/pi",
     title: "Docs",
     status: "ok",
     snippet: "Guide",
+  };
+  const error = {
+    index: 2,
+    code: "rate_limited",
+    status: 429,
+    requestId: "req-2",
   };
   const entries = search({
     version: 1,
@@ -352,16 +360,18 @@ it("projects only matching Exa v1 evidence with safe source links", () => {
       { url: "javascript:alert(1)", status: "ok" },
       { url: "https://user:pass@example.org", status: "ok" },
     ],
-    errors: [{ index: 2, code: "rate_limited", status: 429 }],
+    errors: [error, { code: "timeout", requestId: 42 }],
   });
-  expect(projected(entries).exa).toEqual({
+  const call = projected(entries);
+  expect(call.arguments).toEqual(args);
+  expect(call.result?.text).toBe("Full evidence");
+  expect(call.exa).toEqual({
     tool: "search",
     queries: ["pi"],
-    objective: "Docs",
     truncated: true,
     overflowPath: "/tmp/evidence.md",
     sources: [{ ...source, domain: "example.org" }],
-    errors: [{ index: 2, code: "rate_limited", status: 429 }],
+    errors: [error, { code: "timeout" }],
   });
   expect(projected(entries, false).exa).toBeUndefined();
   expect(projected(search()).exa).toBeUndefined();
@@ -399,13 +409,16 @@ it("uses the live owner's capabilities on all branches, but only active-branch p
   const snapshot = live.snapshot();
   snapshot.status.statuses["processes"] = "\x1b[32m1 procs\x1b[0m";
   vi.spyOn(live, "snapshot").mockReturnValue(snapshot);
+  const resolve = vi.spyOn(world.projects, "resolve");
   expect(await workspace.sessionProcesses("s")).toMatchObject({
+    summary: { cwd: "/repo" },
     live: true,
     statusBadge: "1 procs",
     processes: [
       { id: "proc_2", status: "unknown", completionSummaryFile: "result.md" },
     ],
   });
+  expect(resolve).not.toHaveBeenCalled();
   expect((await workspace.viewSession("s"))?.items).toMatchObject([
     { blocks: [{ call: { process: { action: "start" } } }] },
   ]);
@@ -449,6 +462,7 @@ it.each([false, true])(
     });
     if (inspection)
       expect(await workspace.sessionProcesses("s")).toMatchObject({
+        summary: { cwd: "/repo" },
         live: false,
         processes: [{ id: "proc_2", status: "unknown" }],
       });

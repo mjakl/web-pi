@@ -38,13 +38,13 @@ export type ProcessUpdateView = {
   runtime: string;
 };
 
-/** A historical start is not a liveness probe, even in a resumed live session. */
+/** `unknown` means last seen running, even in a resumed live session. */
 export type SessionProcess = {
   id: string;
   name: string;
   pid?: number;
   command: string;
-  status: ProcessPreviewView["status"] | "unknown";
+  status: ProcessUpdateView["status"] | "unknown";
   exitCode: number | null;
   success: boolean | null;
   runtime?: string;

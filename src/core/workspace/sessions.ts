@@ -614,6 +614,7 @@ export function sessionUseCases({
     /** Background processes observed in this session; `undefined` when `pi-processes` is not loaded. */
     async sessionProcesses(id: string): Promise<
       | {
+          summary: SessionSummary;
           processes: SessionProcess[];
           live: boolean;
           statusBadge?: string;
@@ -627,6 +628,7 @@ export function sessionUseCases({
         stored.status?.statuses["processes"] ?? "",
       ).trim();
       return {
+        summary: stored.summary,
         processes: extractSessionProcesses(stored.branch),
         live: stored.status !== undefined,
         ...(statusBadge ? { statusBadge } : {}),

@@ -114,14 +114,13 @@ export type ExaErrorView = {
   index?: number;
   code: string;
   status?: number;
+  requestId?: string;
 };
 
 export type ExaView = {
   tool: "search" | "fetch";
   queries?: string[];
   urls?: string[];
-  objective?: string;
-  focus?: string;
   sources: ExaSourceView[];
   overflowPath?: string;
   truncated?: boolean;
@@ -596,8 +595,6 @@ function exaCall(name: string, argumentsValue: unknown): ExaView | undefined {
     tool,
     ...optional("queries", queries),
     ...optional("urls", urls),
-    ...optional("objective", stringOf(argumentsValue["objective"])),
-    ...optional("focus", stringOf(argumentsValue["focus"])),
     sources: [],
   };
 }
@@ -647,6 +644,7 @@ function attachExaDetails(
       code,
       ...optional("index", numberOf(raw["index"])),
       ...optional("status", numberOf(raw["status"])),
+      ...optional("requestId", stringOf(raw["requestId"])),
     });
   }
   return {

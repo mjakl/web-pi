@@ -423,7 +423,10 @@ describe("shipped HTMX 4 with the real browser client", () => {
     await eventually(() => {
       expect(showModal).toHaveBeenCalledOnce();
     });
-    expect(required(document.querySelector("dialog")).open).toBe(true);
+    // The composer carries its own closed dialogs; this is the streamed one.
+    expect(
+      required(document.getElementById("second-sibling")).hasAttribute("open"),
+    ).toBe(true);
     expect(
       required(document.getElementById("composer")).hasAttribute(
         "data-running",

@@ -22,7 +22,9 @@ import {
   MoreDotsIcon,
   SpinnerIcon,
   WarningTriangleIcon,
+  WaveformIcon,
 } from "./icons.tsx";
+import { ConfigButton } from "./ConfigControls.tsx";
 
 // pi-web's ChatInput (components/ChatInput.tsx): one column
 // holding the banners, the queue panel, the 24px-radius surface and its
@@ -562,6 +564,124 @@ function MoreControls({ sessionId }: { sessionId?: string }) {
   );
 }
 
+/**
+ * The foreground voice conversation: the strip shown while one runs, the row
+ * that offers an explicit resume after it stopped, and the two questions it
+ * asks. All of it starts hidden; `client/voice.ts` owns every state. The
+ * dialogs sit inside the composer form, so their buttons are plain buttons,
+ * not a nested `<form method="dialog">`.
+ */
+function VoiceConversation() {
+  return (
+    <>
+      <section
+        id="voice-strip"
+        class="voice-strip"
+        aria-label="Voice conversation"
+        hidden
+      >
+        <div class="voice-caption" hidden>
+          <div class="voice-caption-heading">
+            <span class="voice-caption-label">Spoken summary</span>
+            <button type="button" class="voice-action voice-skip">
+              Skip audio
+            </button>
+          </div>
+          <p class="voice-caption-text" />
+        </div>
+        <div class="voice-line">
+          <span class="voice-mark">
+            <WaveformIcon size={18} />
+          </span>
+          <span class="voice-state" role="status" aria-atomic="true">
+            <span class="voice-state-label" />{" "}
+            <span class="voice-state-detail" hidden>
+              Mic muted
+            </span>
+          </span>
+          <button
+            type="button"
+            class="voice-action voice-mute"
+            aria-pressed="false"
+          >
+            Mute
+          </button>
+          <button type="button" class="voice-action voice-end">
+            End voice
+          </button>
+        </div>
+      </section>
+      <div id="voice-paused" class="voice-paused" hidden>
+        <span class="voice-paused-text" role="status" />
+        <button type="button" class="voice-action voice-resume">
+          Resume
+        </button>
+        <button
+          type="button"
+          class="voice-dismiss"
+          aria-label="Dismiss"
+          title="Dismiss"
+        >
+          <CloseIcon size={16} />
+        </button>
+      </div>
+      <dialog
+        id="voice-consent"
+        class="voice-dialog"
+        aria-labelledby="voice-consent-title"
+      >
+        <div class="voice-dialog-panel">
+          <div class="voice-dialog-body">
+            <div id="voice-consent-title" class="voice-dialog-title">
+              Start a voice conversation?
+            </div>
+            <p class="voice-dialog-message">
+              After each pause, your words are sent to this session as a
+              message, automatically. The agent acts on them with its usual
+              tools and permissions, and new replies are summarized aloud.
+            </p>
+            <p class="voice-dialog-message">
+              OpenAI processes your audio and the reply text. Voice runs only
+              while this page stays open and visible. Ending it never stops the
+              agent.
+            </p>
+          </div>
+          <div class="dialog-actions voice-dialog-actions">
+            <ConfigButton value="cancel">Cancel</ConfigButton>
+            <ConfigButton variant="primary" value="confirm">
+              Start voice
+            </ConfigButton>
+          </div>
+        </div>
+      </dialog>
+      <dialog
+        id="voice-switch"
+        class="voice-dialog"
+        aria-labelledby="voice-switch-title"
+      >
+        <div class="voice-dialog-panel">
+          <div class="voice-dialog-body">
+            <div id="voice-switch-title" class="voice-dialog-title">
+              End voice and switch?
+            </div>
+            <p class="voice-dialog-message">
+              Voice stays with this session. Leaving stops the microphone and
+              playback; the agent keeps working and your draft stays here. Voice
+              does not start in the next session.
+            </p>
+          </div>
+          <div class="dialog-actions voice-dialog-actions">
+            <ConfigButton value="cancel">Stay</ConfigButton>
+            <ConfigButton variant="danger" value="confirm">
+              {"End voice & switch"}
+            </ConfigButton>
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 /** pi-web's drag-and-drop overlay; the client bundle unhides it. */
 export function DropZone() {
   return (
@@ -653,6 +773,7 @@ export function Composer({
           aria-label="Submissions to recover"
           hidden
         />
+        {sessionId === undefined ? null : <VoiceConversation />}
         <div class="composer-input-host">
           <div
             id="slash-menu"
@@ -693,6 +814,18 @@ export function Composer({
               {pick === undefined ? null : <ModelSelector pick={pick} />}
               <SkillsSelector sessionId={sessionId} cwd={cwd} skills={skills} />
               <div class="composer-dictation-actions">
+                {sessionId === undefined ? null : (
+                  <button
+                    type="button"
+                    id="voice-button"
+                    class="composer-voice"
+                    aria-label="Start voice conversation"
+                    title="Start voice conversation"
+                    disabled
+                  >
+                    <WaveformIcon />
+                  </button>
+                )}
                 <button
                   type="button"
                   id="dictation-button"

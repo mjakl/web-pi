@@ -10,6 +10,7 @@ import { skillSelections } from "@core/skill-prompt";
 import { setUpAtCompletion } from "./at-complete.ts";
 import { dialogOpen } from "./dialogs.ts";
 import { setUpDictation } from "./dictation.ts";
+import { mountVoice, setUpVoice } from "./voice.ts";
 import {
   draftChanged,
   draftKey,
@@ -103,6 +104,7 @@ export function setUpComposer(): void {
   if (composerSetUp) return;
   composerSetUp = true;
   setUpSessionInputFocus();
+  setUpVoice();
   guardSubmissionHistory();
   // The file panel's `@` buttons put a path into the composer.
   document.body.addEventListener("click", (event) => {
@@ -184,7 +186,11 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
     button.disabled = !running && !filled;
     paintSubmissions();
   };
-  const cancelDictation = setUpDictation(form, signal);
+  const dictation = setUpDictation(form, signal, (active) => {
+    voice.dictating(active);
+  });
+  const voice = mountVoice(form, signal, dictation);
+  const cancelDictation = dictation.cancel;
   const drafts = setUpDrafts(sessionId, cwd, textarea, signal);
   const skills = setUpSkills(form, syncAction, signal);
   const skillMenu = setUpSkillMenu(form, skills, signal);

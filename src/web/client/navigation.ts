@@ -46,6 +46,37 @@ export function navigationIntent(): number {
   return intent;
 }
 
+/** Where a plain click on a session link opens in place, or null. */
+export function sessionLinkClick(event: MouseEvent): URL | null {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return null;
+  const link =
+    event.target instanceof Element
+      ? event.target.closest<HTMLAnchorElement>(
+          ".session-row a[href], a[data-session-link]",
+        )
+      : null;
+  if (
+    !link ||
+    !document.getElementById("session-region") ||
+    link.hasAttribute("download") ||
+    (link.target && link.target !== "_self")
+  )
+    return null;
+  const url = new URL(link.href);
+  return url.origin === location.origin &&
+    /^\/(?:sessions\/[^/]+|new)$/.test(url.pathname)
+    ? url
+    : null;
+}
+
 type SubmittedNavigation = { promote?: () => void; focus: boolean };
 const submittedNavigations = new WeakMap<Event, SubmittedNavigation>();
 
@@ -84,34 +115,8 @@ export function setUpNavigation(): void {
     history.replaceState(history.state, "", displayedUrl());
 
   document.addEventListener("click", (event) => {
-    if (
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.altKey
-    )
-      return;
-    const link =
-      event.target instanceof Element
-        ? event.target.closest<HTMLAnchorElement>(
-            ".session-row a[href], a[data-session-link]",
-          )
-        : null;
-    if (
-      !link ||
-      !document.getElementById("session-region") ||
-      link.hasAttribute("download") ||
-      (link.target && link.target !== "_self")
-    )
-      return;
-    const url = new URL(link.href);
-    if (
-      url.origin !== location.origin ||
-      !/^\/(?:sessions\/[^/]+|new)$/.test(url.pathname)
-    )
-      return;
+    const url = sessionLinkClick(event);
+    if (!url) return;
     event.preventDefault();
     closeMobileSidebar();
     intent += 1;

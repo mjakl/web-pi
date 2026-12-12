@@ -712,6 +712,15 @@ export function MicrophoneIcon({ size = 16 }: IconProps) {
   );
 }
 
+/* The composer's voice conversation control and the mark on its strip. */
+export function WaveformIcon({ size = 16 }: IconProps) {
+  return (
+    <Stroked size={size} width={1.8}>
+      <path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4" />
+    </Stroked>
+  );
+}
+
 /* 51 · the composer's primary action. The button keeps its one `<svg>` and
    the client bundle swaps only the shape inside, so the shapes are markup. */
 export const COMPOSER_ACTION_SHAPES = {

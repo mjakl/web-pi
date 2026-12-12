@@ -44,6 +44,7 @@ import { type ProjectInfo, unavailableFolderMessage } from "@core/workspaces";
 
 export type WorkspaceDeps = {
   transcription?: AudioTranscriber;
+  voice?: import("@core/voice").VoiceProvider;
   sessions: SessionCatalog;
   runtime: AgentRuntime;
   models: ModelCatalog;

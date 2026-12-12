@@ -328,6 +328,8 @@ export type LiveEvent =
   | { type: "stopped" };
 
 export type PromptInput = {
+  /** Plain text, with SDK command, template and skill expansion disabled. */
+  literal?: boolean;
   images?: ImageAttachment[];
   skills?: SkillSelection[];
   /** How to deliver the message while a turn runs. Default: steer. */
@@ -372,6 +374,8 @@ export type LiveSession = {
   /** Resolves on admission; settlement and later errors arrive through the snapshot/events. */
   runBash(command: string, excludeFromContext: boolean): Promise<void>;
   abortBash(): void;
+  /** Only newly finalized, successful assistant prose, with no replay. */
+  subscribeReplies(listener: (text: string) => void): () => void;
   subscribe(listener: (event: LiveEvent) => void): () => void;
   stop(): Promise<void>;
 };

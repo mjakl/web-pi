@@ -93,6 +93,14 @@ it.each(["enrichment", "transport"] as const)(
         );
       }
 
+      // A separate heartbeat flushes WebKit's buffered settlement without
+      // another projection or semantic event, well before the 30s idle ping.
+      await vi.advanceTimersByTimeAsync(100);
+      const before = frames;
+      expect(await receive()).toBe(false);
+      expect(frames.slice(before.length)).toBe(": ping\n\n");
+      expect(f.snapshotReads).toBe(3);
+
       f.world.store.set(f.id, {
         summary: { ...f.snapshot.summary, live: false },
         entries: [...f.snapshot.entries],

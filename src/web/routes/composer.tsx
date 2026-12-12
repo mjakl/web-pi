@@ -712,6 +712,12 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
             queued -= 1;
           });
       };
+      const ping = () => {
+        schedule(async () => {
+          await stream.write(": ping\n\n");
+        });
+      };
+      let flush: ReturnType<typeof setTimeout> | undefined;
       let activityWaiting = false;
       const enqueue = (kind: "activity" | "turn_done") => {
         // A waiting activity render reads the latest state when it starts.
@@ -723,6 +729,13 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
         schedule(async () => {
           if (kind === "activity") activityWaiting = false;
           await render(kind);
+          // WebKit can buffer the tail of a large settlement until the next
+          // write. Flush in a separate tick rather than waiting 30s for idle
+          // keepalive while the reader is already hearing the reply.
+          if (kind === "turn_done" && !aborted) {
+            clearTimeout(flush);
+            flush = setTimeout(ping, 50);
+          }
         });
       };
       /**
@@ -774,13 +787,10 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
       }
       // The client may have missed activity between page render and connect.
       enqueue("activity");
-      const heartbeat = setInterval(() => {
-        schedule(async () => {
-          await stream.write(": ping\n\n");
-        });
-      }, 30_000);
+      const heartbeat = setInterval(ping, 30_000);
       await ended.promise;
       clearInterval(heartbeat);
+      clearTimeout(flush);
       if (timer) clearTimeout(timer);
       unsubscribe();
     });

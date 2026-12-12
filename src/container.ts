@@ -1,3 +1,5 @@
+import { fakeVoice } from "@adapters/fake/voice";
+import { createRealtimeVoice } from "@adapters/openai/realtime";
 import { createDemoWorld } from "@adapters/fake/demo";
 import { createDirectoryBrowser } from "@adapters/fs/browse";
 import { createFileTree } from "@adapters/fs/file-tree";
@@ -40,11 +42,20 @@ export function createDeps(config: Config): {
   const transcription = config.openaiApiKey
     ? { transcription: createOpenAITranscriber(config.openaiApiKey) }
     : {};
+  const voice =
+    config.voiceEnabled && config.openaiApiKey
+      ? {
+          voice:
+            config.runtime === "fake"
+              ? fakeVoice
+              : createRealtimeVoice(config.openaiApiKey),
+        }
+      : {};
   if (config.runtime === "fake") {
     const world = createDemoWorld(config.defaultCwd);
     return {
       dispose: () => disposeWorld(world),
-      workspace: createWorkspace({ ...world, ...transcription }),
+      workspace: createWorkspace({ ...world, ...transcription, ...voice }),
     };
   }
   const catalog = createPiSessionCatalog({ agentDir: config.agentDir });
@@ -62,6 +73,7 @@ export function createDeps(config: Config): {
     dispose: () => disposeWorld({ runtime, push }),
     workspace: createWorkspace({
       ...transcription,
+      ...voice,
       sessions: catalog,
       runtime,
       models: runtime.models,

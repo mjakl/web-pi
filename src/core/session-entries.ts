@@ -399,3 +399,5 @@ export function rowMetadata(
   for (const entry of entries) fold.add(entry);
   return fold.finish(file);
 }
+
+export { extractSessionProcesses, type SessionProcess } from "./processes.ts";

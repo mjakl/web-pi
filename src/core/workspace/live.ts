@@ -43,6 +43,7 @@ export function liveUseCases({
   deps,
   entriesOf,
   folderAvailable,
+  integrationsFor,
   openRuntime,
   refreshRoots,
   requireFolder,
@@ -341,7 +342,8 @@ export function liveUseCases({
       const branch = stored.branch.some((entry) => entry.id === targetId)
         ? stored.branch
         : branchTo(stored.entries, targetId);
-      for (const item of projectTranscript(branch).items) {
+      const integrations = await integrationsFor(stored);
+      for (const item of projectTranscript(branch, { integrations }).items) {
         if (item.kind !== "assistant") continue;
         for (const block of item.blocks) {
           if (block.kind !== "tool" || block.call.id !== callId) continue;

@@ -1,11 +1,29 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { SkillSelection } from "./ports.ts";
+import {
+  processCall,
+  processResult,
+  processUpdate,
+  type ProcessToolView,
+  type ProcessUpdateView,
+} from "./processes.ts";
+import { isSafeHttpUrl } from "./linkify.ts";
+import {
+  NO_INTEGRATIONS,
+  type EnabledIntegrations,
+  type SkillSelection,
+} from "./ports.ts";
 import {
   displaySkillPrompt,
   recoverSkillPrompt,
   skillCommand,
 } from "./skill-prompt.ts";
+
+export type {
+  ProcessPreviewView,
+  ProcessToolView,
+  ProcessUpdateView,
+} from "./processes.ts";
 
 // The conversation as the UI shows it: one item per visible entry on the
 // active branch, each carrying the blocks it renders. Tool results are folded
@@ -83,6 +101,32 @@ export type ToolResultView = {
   seconds?: number;
 };
 
+export type ExaSourceView = {
+  url: string;
+  domain?: string;
+  title?: string;
+  publishedDate?: string;
+  status: "ok" | "focus_miss" | "empty" | "error";
+  snippet?: string;
+};
+
+export type ExaErrorView = {
+  index?: number;
+  code: string;
+  status?: number;
+  requestId?: string;
+};
+
+export type ExaView = {
+  tool: "search" | "fetch";
+  queries?: string[];
+  urls?: string[];
+  sources: ExaSourceView[];
+  overflowPath?: string;
+  truncated?: boolean;
+  errors?: ExaErrorView[];
+};
+
 export type ToolCallView = {
   id: string;
   name: string;
@@ -93,6 +137,8 @@ export type ToolCallView = {
   partialArguments?: string;
   result?: ToolResultView;
   subagent?: SubagentView;
+  process?: ProcessToolView;
+  exa?: ExaView;
 };
 
 export type AssistantBlock =
@@ -174,6 +220,7 @@ export type NoteItem = {
   preview: string;
   images: number[];
   details?: string;
+  processUpdate?: ProcessUpdateView;
   timestamp: string;
 };
 
@@ -514,6 +561,101 @@ export function subagentRuns(
   return runs.every((run) => run !== undefined) ? runs : null;
 }
 
+function numberOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function stringListOf(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = value.filter(
+    (item): item is string => typeof item === "string",
+  );
+  return items.length > 0 ? items : undefined;
+}
+
+function exaCall(name: string, argumentsValue: unknown): ExaView | undefined {
+  if (
+    (name !== "pi_exa_search" && name !== "pi_exa_fetch") ||
+    !isRecord(argumentsValue)
+  ) {
+    return undefined;
+  }
+  const tool = name === "pi_exa_search" ? "search" : "fetch";
+  const singleQuery = stringOf(argumentsValue["query"]);
+  const queries =
+    stringListOf(argumentsValue["queries"]) ??
+    (singleQuery ? [singleQuery] : undefined);
+  const singleUrl = stringOf(argumentsValue["url"]);
+  const urls =
+    stringListOf(argumentsValue["urls"]) ??
+    (singleUrl ? [singleUrl] : undefined);
+  return {
+    tool,
+    ...optional("queries", queries),
+    ...optional("urls", urls),
+    sources: [],
+  };
+}
+
+/** Decode `pi-exa` version-1 structured `details`; returns `undefined` for older sessions. */
+function attachExaDetails(
+  base: ExaView,
+  details: unknown,
+): ExaView | undefined {
+  if (
+    !isRecord(details) ||
+    details["version"] !== 1 ||
+    details["kind"] !== base.tool ||
+    !Array.isArray(details["sources"])
+  ) {
+    return undefined;
+  }
+  const sources: ExaSourceView[] = [];
+  for (const raw of details["sources"]) {
+    if (!isRecord(raw)) continue;
+    const url = stringOf(raw["url"]);
+    if (!url || !isSafeHttpUrl(url)) continue;
+    const status = raw["status"];
+    if (
+      status !== "ok" &&
+      status !== "focus_miss" &&
+      status !== "empty" &&
+      status !== "error"
+    )
+      continue;
+    sources.push({
+      url,
+      domain: new URL(url).hostname.replace(/^www\./, ""),
+      ...optional("title", stringOf(raw["title"])),
+      ...optional("publishedDate", stringOf(raw["publishedDate"])),
+      status,
+      ...optional("snippet", stringOf(raw["snippet"])),
+    });
+  }
+  const rawErrors = Array.isArray(details["errors"]) ? details["errors"] : [];
+  const errors: ExaErrorView[] = [];
+  for (const raw of rawErrors) {
+    if (!isRecord(raw)) continue;
+    const code = stringOf(raw["code"]);
+    if (!code) continue;
+    errors.push({
+      code,
+      ...optional("index", numberOf(raw["index"])),
+      ...optional("status", numberOf(raw["status"])),
+      ...optional("requestId", stringOf(raw["requestId"])),
+    });
+  }
+  return {
+    ...base,
+    sources,
+    ...optional("overflowPath", stringOf(details["overflowPath"])),
+    ...(details["truncated"] === true ? { truncated: true } : {}),
+    ...(errors.length > 0 ? { errors } : {}),
+  };
+}
+
 /** Context tokens as Pi's compaction code counts them for one model call. */
 function contextTokensOf(message: AgentMessage): number | undefined {
   if (message.role !== "assistant") return undefined;
@@ -539,8 +681,11 @@ export function assistantItem(
     previousMs?: number;
     /** Arguments still streaming in, by index in the message's content. */
     partialArguments?: Record<string, string>;
+    /** Optional extensions currently enabled; disabled ones stay plain tool cards. */
+    integrations?: EnabledIntegrations;
   } = {},
 ): AssistantItem {
+  const integrations = options.integrations ?? NO_INTEGRATIONS;
   const blocks: AssistantBlock[] = [];
   let thinkingCount = 0;
   let imageCount = 0;
@@ -576,7 +721,15 @@ export function assistantItem(
           name: string;
           arguments: unknown;
         };
-        const calls = subagentCalls(call.name, call.arguments);
+        const calls = integrations.subagent
+          ? subagentCalls(call.name, call.arguments)
+          : null;
+        const process = integrations.processes
+          ? processCall(call.name, call.arguments)
+          : undefined;
+        const exa = integrations.exa
+          ? exaCall(call.name, call.arguments)
+          : undefined;
         const streaming = options.partialArguments?.[String(index)];
         blocks.push({
           kind: "tool",
@@ -589,6 +742,8 @@ export function assistantItem(
             ...(calls
               ? { subagent: { calls, runs: null, failed: false } }
               : {}),
+            ...(process ? { process } : {}),
+            ...(exa ? { exa } : {}),
           },
         });
         break;
@@ -658,6 +813,14 @@ function attachResult(
           message.details["failed"] === true),
     };
   }
+  if (call.process && !message.isError) {
+    call.process = processResult(call.process, message.details);
+  }
+  if (call.exa) {
+    const structured = attachExaDetails(call.exa, message.details);
+    if (structured) call.exa = structured;
+    else delete call.exa;
+  }
 }
 
 /**
@@ -675,7 +838,11 @@ function entryMs(timestamp: string): number | undefined {
  * Entries with no visible representation (model changes, labels, hidden
  * custom messages) are skipped.
  */
-export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
+export function projectTranscript(
+  branch: readonly SessionEntry[],
+  options: { integrations?: EnabledIntegrations } = {},
+): Transcript {
+  const integrations = options.integrations ?? NO_INTEGRATIONS;
   const items: TranscriptItem[] = [];
   const openCalls = new Map<string, ToolCallView>();
   const requestedAt = new Map<string, number>();
@@ -714,6 +881,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
           const item = assistantItem(entry.id, message, {
             timestamp: entry.timestamp,
             ...(previousMs === undefined ? {} : { previousMs }),
+            integrations,
           });
           for (const block of item.blocks) {
             if (block.kind !== "tool") continue;
@@ -792,6 +960,9 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
         if (entry.display) {
           contentLeaf = entry.id;
           const text = contentText(entry.content);
+          const update = integrations.processes
+            ? processUpdate(entry.customType, entry.details)
+            : undefined;
           items.push({
             kind: "note",
             entryId: entry.id,
@@ -805,6 +976,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
                 ? undefined
                 : JSON.stringify(entry.details, null, 2),
             ),
+            ...optional("processUpdate", update),
             timestamp: entry.timestamp,
           });
         }

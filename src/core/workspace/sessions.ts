@@ -1,3 +1,4 @@
+import { stripAnsi } from "@core/ansi";
 import { conversationRail, hasBranches } from "@core/conversation-rail";
 import { sessionActivity } from "@core/session-activity";
 import { contextUsage, type ContextUsage } from "@core/context-usage";
@@ -9,15 +10,16 @@ import type {
   LiveSnapshot,
   ModelListing,
   RuntimeEvent,
-  SessionRead,
 } from "@core/ports";
 import {
   branchTo,
+  extractSessionProcesses,
   lastAssistantText,
   lastUserAt,
   readStars,
   rowMetadata,
   sessionStats,
+  type SessionProcess,
   type SessionStats,
 } from "@core/session-entries";
 import {
@@ -41,7 +43,7 @@ import {
 } from "@core/transcript";
 import { pageItems } from "@core/turns";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { Shared } from "./deps.ts";
+import type { SessionSource, Shared } from "./deps.ts";
 import type {
   SavedObservationOptions,
   SavedSessionUpdate,
@@ -58,6 +60,7 @@ export function sessionUseCases({
   decorate,
   entriesOf,
   heldRuntime,
+  integrationsFor,
   modelsFor,
   openRuntime,
   refreshRoots,
@@ -82,14 +85,17 @@ export function sessionUseCases({
   ): SessionView {
     // Settlement moves the boundary, so canonical history and the live tail
     // always come from the same snapshot and never overlap.
+    const { integrations } = snapshot.status;
     const settledBranch = snapshot.branch.slice(0, snapshot.turnStart);
-    const settled = projectTranscript(settledBranch);
+    const settled = projectTranscript(settledBranch, { integrations });
     const page = pageItems(settled.items, {
       ...options,
       entryIds: settledBranch.map((entry) => entry.id),
     });
     deferThinking(page.items);
-    const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart));
+    const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart), {
+      integrations,
+    });
     // A long run is mostly reasoning too. The partial message has no entry
     // to fetch its reasoning from, so only finished messages are deferred.
     deferThinking(turn.items);
@@ -99,6 +105,7 @@ export function sessionUseCases({
           ...(snapshot.partialArguments === undefined
             ? {}
             : { partialArguments: snapshot.partialArguments }),
+          integrations,
         }),
       );
     }
@@ -172,12 +179,18 @@ export function sessionUseCases({
   }
 
   async function storedView(
-    stored: SessionRead,
+    stored: SessionSource,
     summary: SessionSummary,
     options: ViewOptions,
     enrichModels = true,
   ): Promise<SessionView> {
-    const transcript = projectTranscript(stored.branch);
+    const readOnly = isSubagentSession(summary) || !enrichModels;
+    const listing = readOnly
+      ? { models: [], warnings: [] }
+      : await modelsFor(stored.summary.cwd, stored.summary.id);
+    // Model discovery above has already prepared ordinary saved pages.
+    const integrations = await integrationsFor(stored);
+    const transcript = projectTranscript(stored.branch, { integrations });
     const starred = readStars(stored.entries);
     const leafId = stored.branch.at(-1)?.id ?? null;
     const page = pageItems(transcript.items, {
@@ -186,10 +199,6 @@ export function sessionUseCases({
     });
     deferThinking(page.items);
     fillCompactions(stored.summary.id, stored.entries, page.items);
-    const readOnly = isSubagentSession(summary) || !enrichModels;
-    const listing = readOnly
-      ? { models: [], warnings: [] }
-      : await modelsFor(stored.summary.cwd, stored.summary.id);
     const { lastModel } = transcript;
     const model =
       !readOnly && lastModel
@@ -310,6 +319,7 @@ export function sessionUseCases({
         return storedView(
           {
             summary: snapshot.summary,
+            status: snapshot.status,
             branch: branchTo(snapshot.entries, requestedLeaf),
             entries: snapshot.entries,
             leafId,
@@ -598,6 +608,30 @@ export function sessionUseCases({
         summary: view.summary,
         stats: sessionStats(stored.entries),
         usage: view.usage,
+      };
+    },
+
+    /** Background processes observed in this session; `undefined` when `pi-processes` is not loaded. */
+    async sessionProcesses(id: string): Promise<
+      | {
+          summary: SessionSummary;
+          processes: SessionProcess[];
+          live: boolean;
+          statusBadge?: string;
+        }
+      | undefined
+    > {
+      const stored = await entriesOf(id);
+      if (!stored || !(await integrationsFor(stored, "prepare")).processes)
+        return undefined;
+      const statusBadge = stripAnsi(
+        stored.status?.statuses["processes"] ?? "",
+      ).trim();
+      return {
+        summary: stored.summary,
+        processes: extractSessionProcesses(stored.branch),
+        live: stored.status !== undefined,
+        ...(statusBadge ? { statusBadge } : {}),
       };
     },
 

@@ -80,9 +80,12 @@ function persistShellSession(manager: SessionManager): void {
     {
       encoding: "utf8",
       flag: "wx",
+      mode: 0o600,
     },
   );
-  // Match pi-web's flush: subsequent SDK appends must not recreate the file.
+  // Pi 1.9 has no public flush. setSessionFile(file) reparses every entry,
+  // invalidating references held by extensions even after refreshContext().
+  // Mark this manager flushed so Pi appends instead of recreating the file.
   (manager as unknown as { flushed: boolean }).flushed = true;
 }
 
@@ -430,14 +433,16 @@ class PiLiveSession implements LiveSession {
       : null;
     const labels = model?.thinkingLevelMap;
     const context = this.inner.getContextUsage();
-    // Pi withholds usage after compaction because retained assistants still
-    // report the old context. Estimate the rebuilt messages, not their usage.
+    // Retained assistants still report pre-compaction usage. Estimate Pi's
+    // projection: during retry it emits the omission before refreshing messages.
     const contextTokensEstimated = context?.tokens === null;
     const contextTokens = contextTokensEstimated
-      ? this.inner.messages.reduce(
-          (sum, message) => sum + estimateMessageTokens(message),
-          0,
-        )
+      ? this.inner.sessionManager
+          .buildSessionContext()
+          .messages.reduce(
+            (sum, message) => sum + estimateMessageTokens(message),
+            0,
+          )
       : (context?.tokens ?? null);
     return {
       running: this.inner.isStreaming,

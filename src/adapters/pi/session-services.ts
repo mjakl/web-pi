@@ -3,7 +3,11 @@ import {
   DEFAULT_SYSTEM_PROMPT_ADDITION,
   type WebSettingsStore,
 } from "@core/web-settings";
-import type { ImageAttachment } from "@core/ports";
+import {
+  NO_INTEGRATIONS,
+  type EnabledIntegrations,
+  type ImageAttachment,
+} from "@core/ports";
 import {
   createAgentSessionServices,
   createCodemodeExtension,
@@ -113,6 +117,32 @@ export function slashCommands(
   ];
 }
 
+// pi-processes registers its tool only on session_start. Its renderer and
+// command are already present in an unbound, trust-gated preparation.
+export function enabledIntegrations(
+  loader: ResourceLoader,
+): EnabledIntegrations {
+  const { extensions } = loader.getExtensions();
+  let processes = false;
+  let exa = false;
+  let subagent = false;
+  for (const ext of extensions) {
+    if (
+      ext.messageRenderers.has("pi-processes:update") &&
+      ext.commands.has("ps")
+    ) {
+      processes = true;
+    }
+    if (ext.tools.has("pi_exa_search") || ext.tools.has("pi_exa_fetch")) {
+      exa = true;
+    }
+    if (ext.tools.has("subagent")) {
+      subagent = true;
+    }
+  }
+  return { processes, exa, subagent };
+}
+
 /** Unbound services only. A claim removes ownership before its first await. */
 export function createPiServicePreparations(options: {
   agentDir: string;
@@ -121,10 +151,13 @@ export function createPiServicePreparations(options: {
   bashOperations?: BashOperations;
 }) {
   // Retain a few recently selected folders, not one runtime per saved transcript.
-  const cache = new Map<
-    string,
-    { stamp: string; expiresAt: number; state: Promise<PreparedSession> }
-  >();
+  type Preparation = {
+    stamp: string;
+    expiresAt: number;
+    state: Promise<PreparedSession>;
+    integrations?: EnabledIntegrations;
+  };
+  const cache = new Map<string, Preparation>();
   async function load(cwd: string): Promise<PreparedSession> {
     // Capture once: even resource reloads keep this runtime's addition stable.
     const addition =
@@ -213,9 +246,8 @@ export function createPiServicePreparations(options: {
 
     return { services, queuedImages };
   }
-  function stateFor(cwd: string) {
-    const folder = resolve(cwd || options.agentDir);
-    const stamp = [
+  function stampFor(folder: string) {
+    return [
       authStamp(options.agentDir),
       fileStamp(join(options.agentDir, "models.json")),
       fileStamp(join(options.agentDir, "trust.json")),
@@ -223,13 +255,21 @@ export function createPiServicePreparations(options: {
       fileStamp(join(folder, ".pi", "settings.json")),
       options.webSettings?.get().systemPromptAddition,
     ].join(":");
+  }
+  function fresh(folder: string, stamp: string) {
     const hit = cache.get(folder);
     // Config stamps cannot see external prompt, skill, or extension additions.
     // Bound freshness for stopped-session menus without reloading live sessions.
-    if (hit?.stamp === stamp && Date.now() < hit.expiresAt) return hit.state;
+    return hit?.stamp === stamp && Date.now() < hit.expiresAt ? hit : undefined;
+  }
+  function stateFor(cwd: string) {
+    const folder = resolve(cwd || options.agentDir);
+    const stamp = stampFor(folder);
+    const hit = fresh(folder, stamp);
+    if (hit) return hit.state;
     // The ten seconds start once the load settles: a load that installs a
     // missing package can take longer, and a second one would install it again.
-    const entry = {
+    const entry: Preparation = {
       stamp,
       expiresAt: Number.POSITIVE_INFINITY,
       state: load(folder),
@@ -241,8 +281,9 @@ export function createPiServicePreparations(options: {
       if (oldest !== undefined) cache.delete(oldest);
     }
     void entry.state.then(
-      () => {
+      ({ services }) => {
         entry.expiresAt = Date.now() + 10_000;
+        entry.integrations = enabledIntegrations(services.resourceLoader);
       },
       () => {
         if (cache.get(folder) === entry) cache.delete(folder);
@@ -265,6 +306,17 @@ export function createPiServicePreparations(options: {
         new ModelRegistry(services.modelRuntime),
       );
       return slashCommands(runner, services.resourceLoader);
+    },
+    async integrations(
+      cwd: string,
+      mode: "prepare" | "cached",
+    ): Promise<EnabledIntegrations> {
+      const folder = resolve(cwd || options.agentDir);
+      if (mode === "prepare") await stateFor(folder);
+      // A late resolution after claim, eviction or invalidation cannot repopulate
+      // the cache. Read-only requests never start or wait for a preparation.
+      if (!cache.get(folder)?.integrations) return NO_INTEGRATIONS;
+      return fresh(folder, stampFor(folder))?.integrations ?? NO_INTEGRATIONS;
     },
     claim(cwd: string) {
       const state = stateFor(cwd);

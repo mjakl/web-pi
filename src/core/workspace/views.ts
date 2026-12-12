@@ -2,7 +2,12 @@ import type { RailMark } from "@core/conversation-rail";
 import type { ContextUsage } from "@core/context-usage";
 import type { FileKind } from "@core/file-types";
 import type { GitFileStatus } from "@core/git-status";
-import type { LiveStatus, ModelOption, ThinkingLevel } from "@core/ports";
+import type {
+  EnabledIntegrations,
+  LiveStatus,
+  ModelOption,
+  ThinkingLevel,
+} from "@core/ports";
 import type { SessionStats } from "@core/session-entries";
 import type { SessionSummary, SessionRowMetadata } from "@core/sessions";
 import type { TranscriptItem } from "@core/transcript";
@@ -71,6 +76,8 @@ export type SessionView = {
   settledCursor: string;
   /** The delivered cursor left the canonical branch; replace, do not append. */
   resetTranscript: boolean;
+  /** Optional Pi extensions enabled for this session's folder. */
+  integrations: EnabledIntegrations;
   status: LiveStatus | null;
   usage: ContextUsage;
   /** Cumulative token totals of the whole session, for the top-bar readout. */

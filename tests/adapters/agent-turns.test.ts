@@ -1,10 +1,13 @@
 import type { RuntimeEvent } from "@core/ports";
 import { createFakeWorld } from "@adapters/fake/index";
 import { createWorkspace } from "@core/workspace";
-import { lastUserAt } from "@core/session-entries";
+import { lastUserAt, sessionStats } from "@core/session-entries";
 import { projectTranscript } from "@core/transcript";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { existsSync } from "node:fs";
+import type {
+  ExtensionAPI,
+  SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import { existsSync, statSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -184,6 +187,45 @@ describe("a turn", () => {
     expect(existsSync(settled.summary.filePath ?? "")).toBe(true);
   });
 
+  it("publishes usage appended by an idle extension without a turn or a context change", async () => {
+    let extension: ExtensionAPI | undefined;
+    h = await createHarness({
+      extensions: [
+        (pi) => {
+          extension = pi;
+        },
+      ],
+    });
+    const session = await h.open();
+    if (!extension) throw new Error("Missing extension");
+    h.script(reply("answer", { input: 70, output: 10 }));
+    const done = next(session, "turn_done");
+    await session.prompt("question");
+    await done;
+
+    const events = record(session);
+    const { usage } = lastAssistant(session);
+    extension.appendUsage({
+      kind: "subagent",
+      provider: "other",
+      model: "other",
+      usage: {
+        ...usage,
+        input: 390,
+        totalTokens: 400,
+        cost: { ...usage.cost, input: 0.03, total: 0.03 },
+      },
+    });
+    expect(events).toEqual(["activity"]);
+    const { entries, status } = session.snapshot();
+    expect(status.contextTokens).toBe(80);
+    const stats = sessionStats(entries);
+    expect(stats).toMatchObject({ tokens: { total: 480 }, cost: 0.03 });
+    await session.stop();
+    const saved = await h.catalog.read(session.id);
+    expect(sessionStats(saved?.entries ?? [])).toEqual(stats);
+  });
+
   it("queues later prompts as steer or follow-up and hands them back on recall", async () => {
     h = await createHarness();
     const session = await h.open();
@@ -302,6 +344,49 @@ describe("a turn", () => {
       type: "stopped",
       sessionId: session.id,
     });
+  });
+
+  it("keeps extension entries and shell history on the same branch through the first prompt", async () => {
+    let marker: SessionEntry | undefined;
+    h = await createHarness({
+      bashOperations: { exec: () => Promise.resolve({ exitCode: 0 }) },
+      extensions: [
+        (pi) => {
+          pi.on("session_start", (_event, ctx) => {
+            if (marker) return;
+            pi.appendEntry("marker", {});
+            marker = ctx.sessionManager.getLeafEntry();
+          });
+        },
+      ],
+    });
+    const session = await h.open();
+    const { filePath } = session.snapshot().summary;
+    if (!filePath || !marker) throw new Error("Missing shell session setup");
+    for (const command of ["included", "excluded"]) {
+      const done = next(session, "turn_done");
+      await session.runBash(command, command === "excluded");
+      await done;
+      expect(session.snapshot().branch).toContain(marker);
+      expect(statSync(filePath).mode & 0o077).toBe(0);
+    }
+    const shells = session.snapshot().branch;
+    const done = next(session, "turn_done");
+    h.script(reply("answer"));
+    await session.prompt("question");
+    await done;
+    const request = JSON.stringify(h.calls[0]?.context.messages);
+    expect(request).toContain("Ran `included`");
+    expect(request).not.toContain("Ran `excluded`");
+    const { branch } = session.snapshot();
+    expect(branch.slice(0, shells.length)).toEqual(shells);
+    expect(messages(session)).toEqual(["user:question", "assistant:answer"]);
+    await session.stop();
+    const reopened = await h.open({ sessionId: session.id });
+    const saved = reopened.snapshot();
+    expect(saved.summary).toMatchObject({ id: session.id, filePath });
+    expect(saved.entries).toEqual(branch);
+    expect(saved.branch).toEqual(branch);
   });
 
   it("runs a shell command as its own turn, without a completion", async () => {
@@ -545,6 +630,53 @@ describe("compaction", () => {
     await session.prompt(text);
     await done;
   }
+
+  it("excludes a failed attempt from the post-compaction estimate as soon as Pi omits it", async () => {
+    h = await createHarness({
+      settings: {
+        ...settings,
+        retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+      },
+    });
+    const session = await h.open();
+    await talk(session, "one", reply("first answer ".repeat(20)));
+    await talk(
+      session,
+      "two",
+      reply("second answer ".repeat(20), { input: 500 }),
+    );
+    h.script(reply("earlier work"));
+    await session.compact();
+
+    const discarded = "discarded".repeat(100);
+    const omitted = until(
+      session,
+      (s) => s.branch.at(-1)?.type === "context_edit",
+    );
+    const done = next(session, "turn_done");
+    let retryTokens: number | null = null;
+    h.script(
+      (turn) => {
+        turn.text(discarded);
+        turn.error("overloaded");
+      },
+      (turn) => {
+        retryTokens = session.snapshot().status.contextTokens;
+        turn.text("recovered");
+        turn.done({ input: 80, output: 4 });
+      },
+    );
+    await session.prompt("retry this");
+    const atEdit = await omitted;
+    await done;
+    const request = JSON.stringify(h.calls.at(-1)?.context.messages);
+    expect(request).toContain("retry this");
+    expect(request).not.toContain("discarded");
+    expect(messages(session)).toContain(`assistant:${discarded}`);
+    expect(atEdit.status.contextTokensEstimated).toBe(true);
+    expect(atEdit.status.contextTokens).toBe(retryTokens);
+    expect(session.snapshot().status.contextTokens).toBe(84);
+  });
 
   it("compacts on request and estimates the rebuilt context until the next answer", async () => {
     h = await createHarness({ settings });

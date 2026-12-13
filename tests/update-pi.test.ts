@@ -133,6 +133,8 @@ it("normal builds refresh a locked Pi, freeze the version, and fail before compi
       "src/pi-version.ts",
     ])
       copyFileSync(resolve(file), join(checkout, file));
+    // The fixture stubs the asset tools as well as esbuild and tsc.
+    writeFileSync(join(checkout, "scripts/build-artifacts.ts"), "");
     writeFileSync(
       join(checkout, "package.json"),
       JSON.stringify({

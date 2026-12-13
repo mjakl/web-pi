@@ -16,6 +16,9 @@ import { Readable } from "node:stream";
 // format preserves undefined, Sets and upload bytes without a second schema.
 // Both processes must use a compatible Node runtime; no version negotiation.
 const calls = [
+  "voiceOverview",
+  "voiceSession",
+  "sendLive",
   "requireWritableSession",
   "viewSession",
   "observeSavedSession",
@@ -141,10 +144,9 @@ function reply(res: ServerResponse, value: unknown): void {
   res.end(serialize(value));
 }
 
-export function workspaceServer(
-  workspace: Workspace,
-  info: { pi: string; web: string },
-) {
+type BackendInfo = { pi: string; web: string; voice?: 1 };
+
+export function workspaceServer(workspace: Workspace, info: BackendInfo) {
   return createServer((req, res) => {
     void handle(req, res).catch((error: unknown) => {
       if (res.headersSent || res.destroyed) res.destroy();
@@ -332,7 +334,7 @@ function requiredSubscription(stop: (() => void) | undefined): () => void {
 
 export function connectWorkspace(socketPath: string): {
   workspace: WorkspaceConnection;
-  info: () => Promise<{ pi: string; web: string }>;
+  info: () => Promise<BackendInfo>;
 } {
   async function open(
     method: string,
@@ -461,6 +463,6 @@ export function connectWorkspace(socketPath: string): {
   };
   return {
     workspace,
-    info: async () => (await call("info", [])) as { pi: string; web: string },
+    info: async () => (await call("info", [])) as BackendInfo,
   };
 }

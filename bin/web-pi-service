@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installed beside web-pi-release.js; systemd puts Node 24 on PATH via mise.
 set -eu
-role=${1:?Expected web or backend}
+role=${1:?Expected web, backend or mcp}
 shift
 root=${WEB_PI_RELEASE_ROOT:-"$HOME/.local/share/web-pi"}
 if [ "$role" = backend ]; then
@@ -12,6 +12,8 @@ if [ "$role" = backend ]; then
         exit 1
     fi
 fi
-package=$(/usr/bin/flock "$root/.publication.lock" node "$(dirname "$0")/web-pi-release.js" select "$root" "$role")
+selection=$role
+if [ "$role" = mcp ]; then selection=web; fi
+package=$(/usr/bin/flock "$root/.publication.lock" node "$(dirname "$0")/web-pi-release.js" select "$root" "$selection")
 cd "$package"
 exec node "$package/bin/web-pi.js" --role "$role" "$@"

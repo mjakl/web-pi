@@ -509,6 +509,25 @@ it("restarts a separately installed web while the original packaged backend stil
   expect((await fetch(`${origin}/sessions/${sessionId}`)).status).toBe(200);
   child?.kill("SIGKILL");
   if (closed) await closed;
+  await start(publishedBin, "mcp");
+  const voice = await fetch(`${origin}/mcp`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json, text/event-stream",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "get_session", arguments: { session: sessionId } },
+    }),
+  });
+  expect(voice.status).toBe(200);
+  expect(await voice.text()).toContain("A packaged answer");
+  expect(originalBackend.exitCode).toBeNull();
+  child?.kill("SIGTERM");
+  if (closed) await closed;
   // The npm installation is a distinct complete artifact; backend keeps the
   // pnpm installation and continues to own the session.
   await start(npmBin, "web");

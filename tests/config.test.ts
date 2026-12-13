@@ -63,3 +63,32 @@ describe("host configuration", () => {
     },
   );
 });
+
+describe("MCP configuration", () => {
+  it("has a separate loopback default and accepts only exact HTTPS tunnel origins", () => {
+    const env = { WEB_PI_ROLE: "mcp" };
+    expect(loadConfig(env)).toMatchObject({
+      role: "mcp",
+      host: "127.0.0.1",
+      port: 30144,
+    });
+    expect(
+      loadConfig({ ...env, WEB_PI_MCP_ORIGIN: "https://voice.example" })
+        .mcpOrigin,
+    ).toBe("https://voice.example");
+    for (const host of ["0.0.0.0", "::", "localhost", "10.0.0.1"])
+      expect(() => loadConfig({ ...env, WEB_PI_HOST: host })).toThrow(
+        "127.0.0.1",
+      );
+    for (const origin of [
+      "*",
+      "http://example.org",
+      "https://example.org/mcp",
+      "https://example.org/",
+      "https://user@example.org",
+    ])
+      expect(() => loadConfig({ ...env, WEB_PI_MCP_ORIGIN: origin })).toThrow(
+        "HTTPS origin",
+      );
+  });
+});

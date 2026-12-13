@@ -17,13 +17,15 @@ how it works and why.
 - `src/core` holds the rules and the ports. It may describe Pi's session format
   with SDK types but never calls the SDK, Node or Hono.
 - `src/core/workspace/` is the inbound port. `createWorkspace(deps)` in its
-  `index.ts` composes one flat `Workspace` object from four use-case families
-  that never import each other: `sessions.ts` (the sidebar, a session's page,
-  and the edits Pi's `SessionManager` writes), `live.ts` (the running agent and
-  what only its entries can answer), `files.ts` (the file panel and `@`
-  completion) and `config.ts` (folder choice, `/new`, trust, skills, packages).
-  `deps.ts` holds what several families need: session lookup and decoration,
-  folder availability and `authorize`. `views.ts` defines what pages render.
+  `index.ts` composes one flat `Workspace` object from use-case families that
+  never import each other: `sessions.ts` (the sidebar, a session's page, and the
+  edits Pi's `SessionManager` writes), `live.ts` (the running agent and what
+  only its entries can answer), `files.ts` (the file panel and `@` completion),
+  `config.ts` (folder choice, `/new`, trust, skills, packages), `dictation.ts`
+  (recorded speech) and `voice.ts` (compact session reads and live-only
+  prompts). `deps.ts` holds what several families need: session lookup and
+  decoration, folder availability and `authorize`. `views.ts` defines what pages
+  render.
 - The outbound ports are the fields of `WorkspaceDeps` in
   `src/core/workspace/deps.ts`. Their types live in `src/core/ports.ts`, apart
   from `WebSettingsStore` in `src/core/web-settings.ts`. `src/adapters`
@@ -36,10 +38,11 @@ how it works and why.
   the path, so the order in which `src/web/app.tsx` registers the route modules
   carries no meaning. The web layer talks only to `Workspace`.
 - `src/container.ts` constructs the backend-owned Workspace and adapters. The
-  web role never calls it. `src/workspace-rpc.ts` carries the closed set of use
-  cases over a private Unix socket; `WorkspaceConnection` in
-  `src/core/workspace/connection.ts` makes remote reads, writes and subscription
-  registration awaitable without moving platform code into core.
+  web and MCP roles never construct a local Workspace. `src/workspace-rpc.ts`
+  carries the closed set of use cases over a private Unix socket;
+  `WorkspaceConnection` in `src/core/workspace/connection.ts` makes remote
+  reads, writes and subscription registration awaitable without moving platform
+  code into core.
 
 `AGENTS.md` lists the import rules that oxlint enforces.
 
@@ -716,6 +719,16 @@ backend constructs Workspace, so SDK sessions, subprocess pipes, extension UI,
 notification timers, catalog metadata and project caches survive web restart.
 The default standalone CLI still owns both roles in one process.
 
+The optional [Claude Voice MCP role](deployment.md#claude-voice-mcp-optional) is
+another client of that socket. The SDK handles a fresh Streamable HTTP transport
+per POST. `src/mcp` owns the five tool schemas, target resolution and delivery
+acknowledgment. The backend projects the active branch directly, not through a
+page or SSE: one overview RPC returns live previews and entry IDs for voice
+unread counts; details render only a bounded message page. Neither prepares
+models nor consumes pending notices. A separate live-only submission never opens
+a session after a concurrent stop. Only the MCP process writes voice markers.
+All roles enter through the guarded bootstrap.
+
 The private transport permits only named Workspace operations. Request/reply
 values use Node/V8 serialization, preserving Sets, undefined and upload bytes.
 Known errors are reconstructed explicitly so route status and inspection-only
@@ -732,8 +745,8 @@ The transport assumes compatible Node and application interfaces; an
 incompatible change requires a full deployment.
 
 [Deployment](deployment.md#immutable-releases) describes complete immutable
-releases, pointer promotion and the one-time service cutover. Both roles enter
-through the guarded bootstrap, and startup never builds or updates packages.
+releases, pointer promotion and the one-time service cutover. Startup never
+builds or updates packages.
 
 Pi is a package-owned runtime, refreshed at build time; see
 [ADR 0002](adr/0002-package-owned-pi-runtime.md).

@@ -1,6 +1,7 @@
 import { baseName } from "@core/file-types";
 import type { AssistantBlock, AssistantItem } from "@core/transcript";
 import { CardChevronIcon, FileIcon } from "@web/views/icons";
+import { artifactFences } from "./artifact.tsx";
 import {
   CopyButton,
   HistoryActionFrame,
@@ -83,9 +84,18 @@ function Blocks({
   item: AssistantItem;
   actions?: ItemActions;
 }) {
+  const pending = item.entryId === "partial" || actions?.live === true;
+  // Only completed messages may run. A streaming message can only draw a
+  // placeholder; a truncated, stopped or failed one keeps its source.
+  const eligible =
+    item.errorMessage === undefined &&
+    (item.stopReason === "stop" ||
+      item.stopReason === "toolUse" ||
+      (pending && item.stopReason === "pending"));
+  const key = `${itemKey(item)}${item.processHalf ? "-process" : ""}`;
   return (
     <div class="assistant-blocks">
-      {item.blocks.map((block) => {
+      {item.blocks.map((block, position) => {
         switch (block.kind) {
           case "text":
             return (
@@ -94,6 +104,11 @@ function Blocks({
                 actions={actions}
                 variant="markdown-assistant-message"
                 citeable
+                htmlUi={
+                  eligible
+                    ? artifactFences(`${key}-${String(position)}`, pending)
+                    : undefined
+                }
               />
             );
           case "thinking":

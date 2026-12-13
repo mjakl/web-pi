@@ -11,6 +11,7 @@ import {
   currentSessionId,
   starredOnly,
   displayedCwd,
+  documentPolicy,
   errorText,
   type RouteContext,
   toastHeader,
@@ -180,18 +181,18 @@ export function createWebApp(deps: WebDeps) {
   );
   app.use(
     "*",
-    jsxRenderer(async ({ children }, c) =>
-      c.req.header("HX-Request") === "true" ? (
-        <>{children}</>
-      ) : (
+    jsxRenderer(async ({ children }, c) => {
+      if (c.req.header("HX-Request") === "true") return <>{children}</>;
+      documentPolicy(c);
+      return (
         <HtmlLayout
           assets={assets}
           settings={await deps.workspace.webSettings()}
         >
           {children}
         </HtmlLayout>
-      ),
-    ),
+      );
+    }),
   );
   // These URLs serve both documents and HTMX fragments. Neither representation
   // may be stored and reused for the other kind of request.

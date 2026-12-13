@@ -26,7 +26,7 @@ doctor:
     node scripts/doctor.ts
 
 # DEV: Serve the sources on port 30143, restarting on source and asset changes
-dev:
+dev: build-artifacts
     #!/usr/bin/env bash
     set -euo pipefail
     export WEB_PI_PORT="${WEB_PI_PORT:-30143}"
@@ -34,6 +34,7 @@ dev:
     {{ esbuild }} --sourcemap
     # Background jobs get a closed stdin, which stops a plain --watch.
     trap 'kill $(jobs -p) 2>/dev/null' EXIT
+    node --watch-path=scripts/build-artifacts.ts --watch-path=static/fonts/LICENSE scripts/build-artifacts.ts &
     {{ esbuild-css }} --watch=forever &
     {{ esbuild }} --sourcemap --watch=forever &
     # Asset URLs are hashed once at boot, so a rebuilt asset needs a restart.
@@ -45,8 +46,12 @@ dev:
 build-css:
     {{ esbuild-css }} --minify
 
-# DEV: Build the client script once
-build-js:
+# DEV: Prepare standalone libraries for HTML artifacts
+build-artifacts:
+    node scripts/build-artifacts.ts
+
+# DEV: Build the client script and its lazy assets once
+build-js: build-artifacts
     {{ esbuild }} --minify
 
 # DEV: Build everything the package ships: assets and dist/

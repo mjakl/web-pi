@@ -4,7 +4,7 @@ import {
   parseFrontmatter,
 } from "@core/frontmatter";
 import type { SubagentLiveRun } from "@core/transcript";
-import { renderMarkdown } from "@web/markdown";
+import { type MarkdownOptions, renderMarkdown } from "@web/markdown";
 import {
   CheckIcon,
   CopyIcon,
@@ -154,11 +154,14 @@ export function Markdown({
   actions,
   variant,
   citeable,
+  htmlUi,
 }: {
   source: string;
   actions?: ItemActions;
   variant?: MarkdownVariant;
   citeable?: boolean;
+  /** Only an assistant answer's own text draws `html-ui` fences. */
+  htmlUi?: MarkdownOptions["htmlUi"];
 }) {
   const front = parseFrontmatter(source);
   const card = front.complete && front.fields.length > 0;
@@ -173,6 +176,7 @@ export function Markdown({
           ...(actions
             ? { cwd: actions.cwd, sessionId: actions.sessionId }
             : {}),
+          ...(htmlUi ? { htmlUi } : {}),
         }),
       )}
     </div>

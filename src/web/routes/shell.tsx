@@ -41,6 +41,7 @@ import {
   type WebApp,
   currentSessionId,
   displayedCwd,
+  documentPolicy,
   errorText,
   field,
   hxTrigger,
@@ -693,7 +694,10 @@ export function shellRoutes(app: WebApp, ctx: RouteContext): void {
     return c.body(serviceWorker(assets));
   });
 
-  app.get(OFFLINE_URL, (c) => c.html(offlinePage(assets)));
+  app.get(OFFLINE_URL, (c) => {
+    documentPolicy(c);
+    return c.html(offlinePage(assets));
+  });
 
   /** The key a browser needs before it can subscribe; the private one stays. */
   app.get("/push/config", async (c) => {

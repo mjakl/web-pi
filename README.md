@@ -325,6 +325,10 @@ together after checks pass. Tests run against sources; `just smoke` packs the
 build, installs it into a throwaway consumer without system Pi, and serves a
 fictional session from the installed bin.
 
+`just build-js` and `just dev` also generate versioned Chart.js, D3 and KaTeX
+assets from the pinned development dependencies. The browser fetches them only
+for artifacts that reference them; installed packages need no extra setup.
+
 Contributor guidance lives in `AGENTS.md` in the checkout, with `CLAUDE.md` as
 its symlink. See [Architecture](docs/architecture.md) for the design and
 [Screenshots](docs/screenshots.md) for the capture fixture.
@@ -334,4 +338,5 @@ its symlink. See [Architecture](docs/architecture.md) for the design and
 [MIT](LICENSE), copyright Michael Jakl. Copied pi-web CSS, code, and adapted
 supporting material retain [pi-web's MIT notice](LICENSE.pi-web), copyright
 agegr. Bundled fzf retains its
-[BSD 3-Clause notice](docs/third-party-notices.md#fzf-052).
+[BSD 3-Clause notice](docs/third-party-notices.md#fzf-052). See also the
+[artifact library notices](docs/third-party-notices.md#artifact-libraries).

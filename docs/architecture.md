@@ -562,7 +562,10 @@ settles (`settled from:body`), and the viewer is one fragment per mode.
 paths, each tab's mode, wrap and scroll position, the `EventSource` of the
 active tab, and the selection a line-range mention comes from. The server
 renders source as escaped text in numbered rows. Transcript fences use a single
-unnumbered `<pre><code>` block with a language header and Copy button.
+unnumbered `<pre><code>` block with a language header and Copy button. For a
+[visualization](behavior.md#visualizations) in a completed assistant message,
+the client reads that source as text and builds a sandboxed `srcdoc` document,
+never inserting the fragment as markup in the page.
 
 The new-session folder is the `web-pi-cwd` cookie, and validating a folder is
 what grants access to it, so `/new` validates the cookie again on every load
@@ -635,7 +638,7 @@ turns SGR colour and bold into `<span style>` and escapes everything else, so
 extension text never becomes markup; other escape sequences are dropped. A
 widget whose content is a component renders through the same headless pi-tui as
 a custom UI. Raw HTML in Markdown is escaped, not sanitised: there is no
-allowlist to maintain, and no script can pass.
+allowlist to maintain, and no script runs in the parent page from Markdown.
 
 The extension API is limited where a browser page has no counterpart:
 

@@ -3,7 +3,7 @@ import { setUpRegion } from "./lifecycle.ts";
 
 const ANSWER = ".assistant-blocks > [data-cite-answer]";
 const CONTROL =
-  ".markdown-code-header, button:not(.markdown-file-ref), input, select, textarea, summary, [hidden]";
+  ".markdown-code-header, .artifact-status, button:not(.markdown-file-ref), input, select, textarea, summary, [hidden]";
 
 function element(node: Node): Element | null {
   return node instanceof Element ? node : node.parentElement;

@@ -1,7 +1,7 @@
 import { DEFAULT_WARN_TOKENS } from "@core/context-usage";
 
 export const DEFAULT_SYSTEM_PROMPT_ADDITION =
-  "The interface renders Markdown with tables, task lists, links, and fenced code blocks. LaTeX/math typesetting is not supported; use plain text or code for math.";
+  "The interface renders Markdown with tables, task lists, links and fenced code. Ordinary Markdown does not typeset math; use plain text or code. For read-only interactive visuals, an html-ui fenced block can contain a self-contained HTML/CSS/JS fragment. Local globals: Chart.js (Chart), D3.js (d3), KaTeX (katex). Use no external resources. Interactions are not reported to the model.";
 
 export type WebSettings = {
   warnTokens: number;

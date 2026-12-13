@@ -1,4 +1,5 @@
 import { assistantEntry } from "@adapters/fake/index";
+import { artifactDocument } from "@web/client/artifact-document";
 import { HTMX_SRC, HTMX_SSE_SRC } from "@web/HtmlLayout";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { bundledPiVersion, webPiVersion } from "@/pi-version";
@@ -22,7 +23,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 // The packaged artefact, not the checkout: `pnpm pack`, install the tarball
 // with runtime dependencies only, and serve a session from the result. It
@@ -386,6 +387,28 @@ it("serves the built assets and the manifest", async () => {
   const worker = await fetch(`${origin}/sw.js`);
   expect(worker.status).toBe(200);
   expect(worker.headers.get("content-type")).toContain("javascript");
+});
+
+it("serves standalone artifact libraries on demand, not in the chat bundle or precache", async () => {
+  const request = fetch;
+  const client = await (await request(`${origin}/static/client.js`)).text();
+  const worker = await (await request(`${origin}/sw.js`)).text();
+  expect(worker).not.toContain("/static/artifacts/");
+  vi.stubGlobal("fetch", (path: string) => request(`${origin}${path}`));
+  try {
+    const html = await artifactDocument("Chart d3 katex", false);
+    for (const notice of [
+      "Chart.js Contributors",
+      "Mike Bostock",
+      "Khan Academy",
+      "data:font/woff2;base64,",
+    ]) {
+      expect(html).toContain(notice);
+      expect(client).not.toContain(notice);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("opens the session stream without starting a turn", async () => {

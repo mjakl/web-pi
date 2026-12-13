@@ -52,6 +52,39 @@ host and port for both paths:
   link, fetch results with a focus miss and a failed URL, a legacy plain result
   and a timeout. Only the legacy result uses an ordinary card in either mode.
 
+## Visualization fixture
+
+`scripts/artifact-fixture.ts` serves two more fictional conversations from the
+same real app and in-memory fake world, for checking `html-ui`
+[visualizations](behavior.md#visualizations) in a real browser. It listens only
+on `127.0.0.1`, on the development port 30143 unless `WEB_PI_PORT` names
+another, and refuses 30142. It reads no Pi resources, credentials or sessions.
+
+```bash
+just build-css build-js
+node --import tsx scripts/artifact-fixture.ts
+```
+
+Stop it with Ctrl+C when finished; it removes its temporary folder. Restart it
+after rebuilding the assets, whose URLs are fixed at startup.
+
+- `/sessions/visualizations`: the page opens at the end of a long conversation
+  with two running visualizations. Use the counter in one, then check that
+  **Source**, **Expand** with Escape and **Close**, and a narrower window leave
+  its count alone, and that **Restart** resets it. Scroll up: the first
+  visualization starts only when it comes into view. Send any message to watch
+  **Creating visualization…** while the answer streams and one new frame
+  afterwards, with the earlier counts unchanged; a message containing `tool`
+  also writes one before a tool call. Switch appearance in Settings → General
+  and compare a restarted visualization with a running one. **Download** and
+  open the saved fixture file by itself. The second visualization of the last
+  answer should show a KaTeX formula, a Chart.js line chart and five D3 dots,
+  both inline and in the standalone file.
+- `/sessions/boundaries`: nothing on this page may run. A request, an `html`
+  fence, quoted, listed, nested and indented examples, raw HTML, an unclosed
+  fence, a stopped answer and reasoning all show as text or code blocks with
+  their usual **Copy** button. The tab title stays unchanged.
+
 ## Capture
 
 Use an already installed browser and agent-browser, or the same steps manually.

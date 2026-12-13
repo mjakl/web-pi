@@ -35,3 +35,17 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## Artifact libraries
+
+The package ships these libraries separately from the chat bundle. The build
+puts the applicable notices and license texts at the start of each generated
+file under the package’s static artifacts directory, so each downloaded HTML
+document carries the notices for the libraries it embeds.
+
+- Chart.js 4.6.3 and @kurkle/color (MIT).
+- D3 7.9.2 (ISC), including the notices for its component libraries,
+  GeographicLib, ColorBrewer, Delaunator, robust-predicates and InternMap.
+- KaTeX 0.19.1 and its stylesheet (MIT). The stylesheet embeds unmodified WOFF2
+  fonts (SIL Open Font License 1.1), copyright 2009–2010 Design Science, Inc.
+  and 2014–2018 Khan Academy. Reserved font names remain in the fonts.

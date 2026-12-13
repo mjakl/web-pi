@@ -67,6 +67,75 @@ does not by itself dismiss unseen work or create a new marker from shutdown
 settlement. See [Deployment](deployment.md#unread-activity-persistence) for
 upgrade and restart limits.
 
+## Visualizations
+
+An answer can include an interactive, read-only visualization: a fenced code
+block with the language `html-ui`, written as ordinary Markdown between the
+answer's paragraphs. web-pi runs it only when all of these hold:
+
+- The block is a fence of the answer itself, opened with `html-ui` and
+  explicitly closed. An `html` fence, raw HTML, indented code, an example inside
+  a quote, a list or a longer fence, and an empty or unfinished block all stay
+  text or ordinary code blocks.
+- The text belongs to a completed assistant message. A stopped, truncated or
+  failed answer shows the source it wrote and runs none of it.
+- It is not a request, reasoning, tool input or output, shell output, a
+  compaction or branch summary, an extension's message, or a file preview. Those
+  never run anything, whatever they contain.
+
+Write a self-contained HTML fragment with inline CSS and JavaScript. When the
+source contains the literal name `Chart`, `d3` or `katex`, web-pi loads the
+corresponding bundled library (Chart.js, D3.js or KaTeX) locally and embeds it
+in the document, including the fonts for KaTeX. Use those globals directly, not
+imports, CDNs or other external resources.
+
+The source reaches the page as escaped text in a code block. It runs only in a
+sandboxed frame with an opaque origin. Scripts cannot read the surrounding page,
+its cookies or storage, submit forms, open windows or navigate the top page. The
+frame requests no referrer and denies permissions including camera, microphone,
+location, clipboard, screen capture and fullscreen. The page accepts only a
+height from the frame, clamped to **48–1,200 px**; taller content scrolls
+inside. web-pi does not report interactions to the model or save them in the
+session.
+
+While an answer streams, each `html-ui` block is a quiet **Creating
+visualization…** line, and no unfinished script runs. Visualizations start once,
+when the whole turn has completed, including one written before a tool call in
+the same turn. Earlier in the history they start when scrolled into view, or
+when the disclosure holding them is opened.
+
+Several visualizations run independently. Later streaming, new messages and
+saved-session updates leave a running one, and what you did in it, untouched. A
+reload, opening another session, or a rewritten transcript (a rewind or a branch
+change) starts them afresh. Each uses the page's theme at the moment it starts;
+after switching appearance, **Restart** applies the new theme.
+
+The block's header has these actions; at **640 px and below** they are icons:
+
+- **Restart** runs the source again from the beginning.
+- **Source** shows or hides the source under the running visualization.
+- **Expand** opens the same running visualization over the whole page, keeping
+  its state. **Close**, or Escape while the focus is outside the visualization,
+  returns it to its place.
+- **Download** saves a standalone `visualization.html` with the source and
+  libraries, not your interaction state. **Opening it runs active HTML outside
+  web-pi’s sandbox.** Only open files you trust.
+- **Copy** copies the source, in every state.
+
+If preparation fails or the frame fires a second load event, web-pi removes the
+frame and shows the source with **Restart** and **Copy**. This load guard cannot
+prevent a request or detect a navigation that replaces the first load.
+
+The frame’s own content security policy restricts resources and connections, not
+navigation of the frame itself. The embedding page also sends `frame-src 'self'`
+to block cross-origin frame navigation while allowing inline documents and
+same-origin PDF previews. This is not a network firewall: same-origin
+navigations are still possible, and enforcement depends on the browser.
+
+Escape pressed inside a visualization is delivered to it, not to the page. Where
+the browser lacks scroll anchoring, a visualization that starts above the
+reading position can move the text below it.
+
 ## Composer
 
 - `/` completes commands only: built-ins, extension commands, and prompt
@@ -200,7 +269,7 @@ reported as incomplete, even when some catalogs were updated.
 
 General holds shared appearance, dumb-zone threshold, completion sound and
 system-prompt addition, with defaults **auto**, **100000 tokens**, **on** and
-the built-in note on how the interface renders Markdown. Auto follows the
+the built-in note on Markdown and optional `html-ui` fragments. Auto follows the
 current device's OS appearance. The system-prompt addition replaces only that
 note: an empty text removes it, and **Reset to default** brings it back. New
 sessions, and stopped sessions when they start again, use the saved text; a

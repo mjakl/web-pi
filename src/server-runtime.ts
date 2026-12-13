@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import type { Server } from "node:http";
 import { execFileSync } from "node:child_process";
 import { loadConfig } from "./config.ts";
-import { createDeps } from "./container.ts";
+import { createDeps, createMcpHandler } from "./container.ts";
 import { configureHttpDispatcher } from "./http.ts";
 import { bundledPiVersion, webPiVersion } from "./pi-version.ts";
 import { connectWorkspace, workspaceServer } from "./workspace-rpc.ts";
@@ -38,12 +38,33 @@ if (config.role === "backend") {
   server = workspaceServer(local.workspace, {
     pi: piVersion,
     web: webPiVersion(),
+    voice: 1,
   });
   await listenBackend(server, config.socketPath);
   process.stdout.write(
     `web-pi backend ${webPiVersion()} listening on ${config.socketPath} (pi ${piVersion}, ${config.runtime} runtime, ${import.meta.dirname})\n`,
   );
   ready();
+} else if (config.role === "mcp") {
+  const remote = connectWorkspace(config.socketPath);
+  const backend = await remote.info();
+  if (backend.voice !== 1)
+    throw new Error("MCP requires a backend with voice RPC support");
+  const fetch = createMcpHandler(config, remote.workspace, webPiVersion());
+  server = serve(
+    {
+      fetch,
+      hostname: "127.0.0.1",
+      port: config.port,
+      overrideGlobalObjects: false,
+    },
+    () => {
+      process.stdout.write(
+        `web-pi MCP ${webPiVersion()} listening on http://127.0.0.1:${String(config.port)}/mcp (backend web-pi ${backend.web})\n`,
+      );
+      ready();
+    },
+  ) as Server;
 } else {
   if (!["127.0.0.1", "localhost", "::1", "[::1]"].includes(config.host)) {
     process.stderr.write(

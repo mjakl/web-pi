@@ -1,3 +1,4 @@
+import { createVoiceReads } from "@adapters/fs/voice-reads";
 import { createDemoWorld } from "@adapters/fake/demo";
 import { createDirectoryBrowser } from "@adapters/fs/browse";
 import { createFileTree } from "@adapters/fs/file-tree";
@@ -18,6 +19,20 @@ import type { AgentRuntime, PushNotifier } from "@core/ports";
 import { createWorkspace, type Workspace } from "@core/workspace";
 import { tmpdir } from "node:os";
 import type { Config } from "./config.ts";
+import type { WorkspaceConnection } from "@core/workspace/connection";
+import { mcpHandler } from "./mcp/http.ts";
+
+export function createMcpHandler(
+  config: Config,
+  workspace: WorkspaceConnection,
+  version: string,
+) {
+  return mcpHandler(workspace, createVoiceReads(config.agentDir), {
+    port: config.port,
+    publicOrigin: config.mcpOrigin,
+    version,
+  });
+}
 
 /**
  * Shutdown stops every live session the way Stop does: running tools and

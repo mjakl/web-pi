@@ -1,0 +1,20 @@
+[Unit]
+Description=web-pi MCP for Claude Voice (optional)
+After=web-pi-backend.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+TimeoutStartSec=90
+WorkingDirectory=%h
+Environment="PATH=%h/.local/share/mise/shims:%h/.bin:%h/.local/bin:%h/go/bin:/usr/local/bin:/usr/bin"
+Environment=WEB_PI_HOST=127.0.0.1
+Environment=WEB_PI_PORT=30144
+Environment=WEB_PI_SOCKET=%t/web-pi/backend.sock
+ExecStart=/usr/bin/mise exec node@24 -- %h/.local/bin/web-pi-service mcp
+KillMode=control-group
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

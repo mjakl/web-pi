@@ -161,3 +161,17 @@ it("a failed complete build leaves pointers unchanged and does not reach service
     code: "ENOENT",
   });
 });
+
+it("the optional MCP launcher follows web-current without promoting the pending backend", async () => {
+  await fixture();
+  const web = await release("latest");
+  await tool("publish", web);
+  const child = execute("sh", ["bin/web-pi-service", "mcp"], {
+    env: { ...process.env, WEB_PI_RELEASE_ROOT: root },
+    timeout: 5000,
+  });
+  child.child.stdin?.end("probe");
+  const { stdout } = await child;
+  expect(stdout).toContain('"--role","mcp"');
+  expect(await readlink(join(root, "backend-next"))).toBe(web);
+});

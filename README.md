@@ -195,6 +195,11 @@ separately restartable web service, use the
 not change web-pi. Documentation and screenshots ship inside the tarball so
 these relative links also work in an installed package.
 
+An optional
+[Claude Voice MCP role](docs/deployment.md#claude-voice-mcp-optional) connects
+to the same backend over its private socket. It binds only to loopback; remote
+access needs external authentication and grants the full authority of Pi.
+
 Use the documented global npm installation or the pinned pnpm's isolated
 checkout/consumer layout. Runtime checks refuse ancestor SDKs, legacy links to
 system Pi, mismatched versions, hoisted local npm installs, and pnpm's global

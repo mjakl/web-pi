@@ -8,16 +8,16 @@ const HELP = `web-pi — a web interface for the Pi coding agent
 Usage: web-pi [options]
 
   --host <name>      address to bind (default 127.0.0.1, or WEB_PI_HOST)
-  --port <number>    port to listen on (default 30142, or WEB_PI_PORT)
+  --port <number>    port to listen on (default 30142; MCP 30144; or WEB_PI_PORT)
   --lan              bind 0.0.0.0; see the security note in the README
   --runtime <name>   "pi" (default) or "fake" for a scripted demo runtime
-  --role <name>      standalone (default), web, or backend
+  --role <name>      standalone (default), web, backend, or mcp (127.0.0.1 only)
   --socket <path>    private backend Unix socket
   --help             show this text
   --version          show the web-pi and Pi versions
 
 Environment: WEB_PI_HOST, WEB_PI_PORT, WEB_PI_RUNTIME, WEB_PI_DEFAULT_CWD,
-WEB_PI_ROLE, WEB_PI_SOCKET,
+WEB_PI_ROLE, WEB_PI_SOCKET, WEB_PI_MCP_ORIGIN,
 WEB_PI_NOTIFICATION_GRACE_PERIOD, PI_CODING_AGENT_DIR, HTTP_PROXY, HTTPS_PROXY,
 NO_PROXY.
 `;

@@ -21,6 +21,21 @@ export type MarkdownOptions = {
    * oversized-source fallback and load a remote image only on a click.
    */
   filePreview?: boolean;
+  /**
+   * Draws a complete or unfinished `html-ui` fence. Only a successful
+   * assistant answer passes this; every other text, and a fence this returns
+   * `undefined` for, keeps the ordinary code block.
+   */
+  htmlUi?: (fence: HtmlUiFence) => string | undefined;
+};
+
+/** A fenced `html-ui` block at the top level of a message, never a quoted one. */
+export type HtmlUiFence = {
+  source: string;
+  /** Position among the message's `html-ui` fences. */
+  index: number;
+  /** False while the closing fence is missing: marked reads on to the end. */
+  closed: boolean;
 };
 
 /** The route the file panel reads bytes from; also used for local images. */
@@ -151,6 +166,18 @@ function codeBlock(code: string, language: string): string {
   return `<div class="markdown-code-block">${header}${body}</div>`;
 }
 
+function languageOf(token: Tokens.Code): string {
+  return ((token.lang ?? "").trim().split(/\s+/)[0] ?? "").toLowerCase();
+}
+
+/** Marked ends an unclosed fence at the end of the text, as CommonMark does. */
+function fenceClosed(raw: string): boolean {
+  const open = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+  return (
+    open !== undefined && new RegExp(`\\n {0,3}${open}[~\`]* *\\n*$`).test(raw)
+  );
+}
+
 /**
  * A single `~` is ordinary text: CJK ranges use it, and GitHub's strikethrough
  * needs `~~`. Matching it here keeps marked's own `del` rule from seeing it.
@@ -167,7 +194,10 @@ const literalTilde = {
   renderer: () => "~",
 };
 
-function markedFor(options: MarkdownOptions): Marked {
+function markedFor(
+  options: MarkdownOptions,
+  htmlUiFences: Map<Token, number>,
+): Marked {
   const seenHeadings = new Set<string>();
   const marked = new Marked({
     gfm: true,
@@ -177,9 +207,17 @@ function markedFor(options: MarkdownOptions): Marked {
       html({ text }: Tokens.HTML | Tokens.Tag) {
         return escapeHtml(text);
       },
-      code({ text, lang }: Tokens.Code) {
-        const language = (lang ?? "").trim().split(/\s+/)[0] ?? "";
-        return codeBlock(text, language.toLowerCase());
+      code(token: Tokens.Code) {
+        const index = htmlUiFences.get(token);
+        const drawn =
+          index === undefined
+            ? undefined
+            : options.htmlUi?.({
+                source: token.text,
+                index,
+                closed: fenceClosed(token.raw),
+              });
+        return drawn ?? codeBlock(token.text, languageOf(token));
       },
       codespan({ text }: Tokens.Codespan) {
         return `<code class="markdown-inline-code">${escapeHtml(text)}</code>`;
@@ -286,5 +324,20 @@ export function renderMarkdown(
       `<div class="markdown-oversized-body"><pre class="markdown-oversized-text">${escapeHtml(source)}</pre></div></details>`
     );
   }
-  return markedFor(options).parse(source, { async: false });
+  const htmlUiFences = new Map<Token, number>();
+  const marked = markedFor(options, htmlUiFences);
+  if (options.htmlUi === undefined)
+    return marked.parse(source, { async: false });
+  // Only the message's own blocks count: a fence inside a quote or a list is
+  // an example, and stays one.
+  const tokens = marked.lexer(source);
+  for (const token of tokens) {
+    if (
+      token.type === "code" &&
+      token.codeBlockStyle !== "indented" &&
+      languageOf(token as Tokens.Code) === "html-ui"
+    )
+      htmlUiFences.set(token, htmlUiFences.size);
+  }
+  return marked.parser(tokens);
 }

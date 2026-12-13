@@ -35,6 +35,8 @@ export async function htmxBrowser(
     clock?: boolean;
     /** Reconnect immediately in tests of reconciliation rather than timing. */
     instantReconnect?: boolean;
+    /** A bundle the test built itself, in place of the shipped client. */
+    client?: string;
     afterMarkup?: (window: Window) => void;
   } = {},
 ) {
@@ -175,7 +177,7 @@ export async function htmxBrowser(
     await initialize();
   }
   const htmxProcessedBeforeClient = htmxProcessed;
-  window.eval(client);
+  window.eval(options.client ?? client);
   if (!options.clientAfterHtmx) {
     window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
     await initialize();

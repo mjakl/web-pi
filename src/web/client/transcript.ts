@@ -1,3 +1,4 @@
+import { setUpArtifacts } from "./artifacts.ts";
 import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpImagePreview } from "./images.ts";
 import { setUpMarkdownLinks } from "./markdown-links.ts";
@@ -100,6 +101,7 @@ export function setUpTranscript(): void {
   setUpCopy();
   setUpCite();
   setUpMarkdownLinks();
+  setUpArtifacts();
   // Native cleanup removes triggers, but does not abort ordinary requests.
   // A rewritten transcript must not keep fetching or accept a late old page.
   // Body-targeted history actions belong to navigation: their response restores

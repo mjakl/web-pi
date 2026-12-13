@@ -537,6 +537,121 @@ summary.compaction-header:focus-visible {
   border-color: color-mix(in srgb, var(--border) 70%, var(--text-muted));
 }
 
+/* ── Visualizations ───────────────────────────────────────────────────
+   An `html-ui` answer in the code block's chrome. `.artifact` keeps the
+   block's place in the transcript; its window carries `popover` once a frame
+   runs, so expanding lifts that same element, live frame included, into the
+   top layer. Closed, the window is laid out as the code block it is. */
+.artifact {
+  margin: var(--space-3) 0;
+}
+.artifact-window {
+  inset: auto;
+  display: block;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+}
+.artifact-window:popover-open {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+}
+.artifact .markdown-code-header,
+.artifact .markdown-code-actions {
+  flex-wrap: wrap;
+}
+.artifact .markdown-code-actions {
+  justify-content: flex-end;
+}
+.artifact-action,
+.artifact-action
+  > :is(
+    [data-copy-idle],
+    [data-copy-done],
+    .artifact-expand-idle,
+    .artifact-expand-open
+  ) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.artifact-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.artifact-action:is([aria-pressed="true"], [data-copied]) {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  color: var(--accent);
+}
+.artifact-action > [data-copy-done],
+.artifact-action[data-copied] > [data-copy-idle],
+.artifact-action > .artifact-expand-open,
+.artifact-window:popover-open .artifact-expand-idle {
+  display: none;
+}
+.artifact-action[data-copied] > [data-copy-done],
+.artifact-window:popover-open .artifact-expand-open {
+  display: inline-flex;
+}
+.artifact-stage {
+  background: var(--bg);
+}
+.artifact-window:popover-open .artifact-stage {
+  flex: 1;
+  min-height: 0;
+}
+.artifact-frame {
+  display: block;
+  width: 100%;
+  height: var(--artifact-height, 240px);
+  border: 0;
+}
+.artifact-window:popover-open .artifact-frame {
+  height: 100%;
+}
+.artifact-window:popover-open .markdown-code-body {
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+}
+.artifact-stage + .markdown-code-body {
+  border-top: 1px solid var(--border);
+}
+.markdown-body .artifact-status {
+  margin: 0;
+  padding: var(--space-4) 13px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Reserves the frame's first height, so a block starting as it scrolls into
+   view moves the text around it once at most. */
+.artifact[data-artifact=""] .artifact-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+}
+@media (max-width: 640px) {
+  .artifact-action {
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+  }
+  .artifact-action-label {
+    display: none;
+  }
+}
+
 .image-preview-dialog {
   position: fixed;
   inset: 0;
@@ -1959,6 +2074,7 @@ button.tool-output-link {
   > [data-cite-answer]
   :is(
     .markdown-code-header,
+    .artifact-status,
     button:not(.markdown-file-ref),
     input,
     select,

@@ -1,6 +1,7 @@
 import { baseName } from "@core/file-types";
 import type { AssistantBlock, AssistantItem } from "@core/transcript";
 import { CardChevronIcon, FileIcon } from "@web/views/icons";
+import { artifactFences } from "./artifact.tsx";
 import {
   CopyButton,
   HistoryActionFrame,
@@ -83,9 +84,16 @@ function Blocks({
   item: AssistantItem;
   actions?: ItemActions;
 }) {
+  // A stopped or failed answer shows what it wrote, and runs none of it.
+  const successful =
+    item.stopReason !== "aborted" &&
+    item.stopReason !== "error" &&
+    item.errorMessage === undefined;
+  const pending = item.entryId === "partial" || actions?.live === true;
+  const key = `${itemKey(item)}${item.processHalf ? "-process" : ""}`;
   return (
     <div class="assistant-blocks">
-      {item.blocks.map((block) => {
+      {item.blocks.map((block, position) => {
         switch (block.kind) {
           case "text":
             return (
@@ -94,6 +102,11 @@ function Blocks({
                 actions={actions}
                 variant="markdown-assistant-message"
                 citeable
+                htmlUi={
+                  successful
+                    ? artifactFences(`${key}-${String(position)}`, pending)
+                    : undefined
+                }
               />
             );
           case "thinking":

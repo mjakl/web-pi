@@ -986,3 +986,25 @@ export function ExternalLinkIcon({ size = 11 }: IconProps) {
     </Stroked>
   );
 }
+
+/** A visualization's source toggle. pi-web has none; drawn in its style. */
+export function SourceCodeIcon({ size = 12 }: IconProps) {
+  return (
+    <Stroked size={size}>
+      <polyline points="16 18 22 12 16 6" />
+      <polyline points="8 6 2 12 8 18" />
+    </Stroked>
+  );
+}
+
+/** Opens a visualization over the page. pi-web has none; drawn in its style. */
+export function ExpandViewIcon({ size = 12 }: IconProps) {
+  return (
+    <Stroked size={size}>
+      <path d="M15 3h6v6" />
+      <path d="M9 21H3v-6" />
+      <path d="m21 3-7 7" />
+      <path d="m3 21 7-7" />
+    </Stroked>
+  );
+}

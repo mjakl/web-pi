@@ -67,6 +67,68 @@ does not by itself dismiss unseen work or create a new marker from shutdown
 settlement. See [Deployment](deployment.md#unread-activity-persistence) for
 upgrade and restart limits.
 
+## Visualizations
+
+An answer can include an interactive, read-only visualization: a fenced code
+block with the language `html-ui`, written as ordinary Markdown between the
+answer's paragraphs. web-pi runs it only when all of these hold:
+
+- The block is a fence of the answer itself, opened with `html-ui` and
+  explicitly closed. An `html` fence, raw HTML, indented code, an example inside
+  a quote, a list or a longer fence, and an empty or unfinished block all stay
+  text or ordinary code blocks.
+- The text belongs to an assistant message that completed. A stopped or failed
+  answer shows the source it wrote and runs none of it.
+- It is not a request, reasoning, tool input or output, shell output, a
+  compaction or branch summary, an extension's message, or a file preview. Those
+  never run anything, whatever they contain.
+
+The page itself never parses an answer's HTML. The source reaches the browser
+escaped, inside the usual code block, and that block is what remains whenever a
+visualization cannot run. A running one lives in a sandboxed frame that may run
+scripts and nothing else: it has its own origin, so it cannot read the page,
+cookies, storage or files, and it cannot submit forms, open windows or navigate
+the page. It sends no referrer, and camera, microphone, location, clipboard,
+screen capture, fullscreen and similar permissions are refused. The frame
+reports one thing to the page, the height it wants, which is kept between **48
+and 1,200 px**; taller content scrolls inside. Nothing else crosses in either
+direction: the page sends the frame no data, and what you do in a visualization
+never reaches the model or the saved session.
+
+While an answer streams, each `html-ui` block is a quiet **Creating
+visualization…** line, and no unfinished script runs. Visualizations start once,
+when the whole turn has completed, including one written before a tool call in
+the same turn. Earlier in the history they start when scrolled into view, or
+when the disclosure holding them is opened.
+
+Several visualizations run independently. Later streaming, new messages and
+saved-session updates leave a running one, and what you did in it, untouched. A
+reload, opening another session, or a rewritten transcript (a rewind or a branch
+change) starts them afresh. Each uses the page's theme at the moment it starts;
+after switching appearance, **Restart** applies the new theme.
+
+The block's header has these actions; at **640 px and below** they are icons:
+
+- **Restart** runs the source again from the beginning.
+- **Source** shows or hides the source under the running visualization.
+- **Expand** opens the same running visualization over the whole page, keeping
+  its state. **Close**, or Escape while the focus is outside the visualization,
+  returns it to its place.
+- **Download** saves a standalone `visualization.html` that works without
+  web-pi.
+- **Copy** copies the source, in every state.
+
+If the visualization cannot be prepared, the block shows its source with
+**Restart** and **Copy**. If the frame loads anything other than the document it
+was given, for instance because its script tried to navigate away, web-pi
+removes the frame and shows the source in the same way.
+
+Known limits: Escape pressed inside a visualization is delivered to it, not to
+the page. A script can still ask its own frame to navigate; web-pi then stops
+that visualization, but only the server's response headers can refuse the
+request itself. Where the browser lacks scroll anchoring, a visualization that
+starts above the reading position can move the text below it.
+
 ## Composer
 
 - `/` completes commands only: built-ins, extension commands, and prompt

@@ -262,7 +262,7 @@ reported as incomplete, even when some catalogs were updated.
 
 General holds shared appearance, dumb-zone threshold, completion sound and
 system-prompt addition, with defaults **auto**, **100000 tokens**, **on** and
-the built-in note on how the interface renders Markdown. Auto follows the
+the built-in note on Markdown and optional `html-ui` fragments. Auto follows the
 current device's OS appearance. The system-prompt addition replaces only that
 note: an empty text removes it, and **Reset to default** brings it back. New
 sessions, and stopped sessions when they start again, use the saved text; a

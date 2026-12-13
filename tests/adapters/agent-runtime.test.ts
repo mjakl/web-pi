@@ -1,6 +1,7 @@
 import { createFakeWorld } from "@adapters/fake/index";
 import { createPiProjectTrust } from "@adapters/pi/project-trust";
 import type { LiveSession, RuntimeEvent } from "@core/ports";
+import { DEFAULT_SYSTEM_PROMPT_ADDITION } from "@core/web-settings";
 import { createWorkspace } from "@core/workspace";
 import { STAR_TYPE } from "@core/session-entries";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
@@ -137,8 +138,9 @@ describe("opening", () => {
       "Keep the user's appended instruction.",
     );
     const original = await h.open();
-    const defaultAddition =
-      "The interface renders Markdown with tables, task lists, links, and fenced code blocks. LaTeX/math typesetting is not supported; use plain text or code for math.";
+    const defaultAddition = DEFAULT_SYSTEM_PROMPT_ADDITION;
+    expect(original.systemPrompt()).toContain("html-ui fenced block");
+    expect(original.systemPrompt()).toContain("Chart, d3 and katex");
     expect(original.systemPrompt()).toContain(defaultAddition);
     // Pi owns the wording; settings changes must preserve its whole preamble.
     const piPreamble = original
@@ -653,7 +655,9 @@ describe("session commands", () => {
     ).toBeGreaterThan(0);
     expect(session.snapshot().status.hasActiveTools).toBe(true);
     expect(session.snapshot().status.hasSystemPrompt).toBe(true);
-    expect(session.systemPrompt()).toContain("LaTeX/math typesetting");
+    expect(session.systemPrompt()).toContain(
+      "Ordinary Markdown does not typeset math",
+    );
   });
 });
 

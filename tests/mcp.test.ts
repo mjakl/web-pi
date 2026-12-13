@@ -47,6 +47,7 @@ async function fixture(sessions = [saved("live")]) {
   const root = await mkdtemp(join(tmpdir(), "voice-test-"));
   const world = createFakeWorld({
     sessions,
+    missingFolders: ["/gone"],
     projects: (cwd) =>
       cwd === "/trees/feature"
         ? {
@@ -362,19 +363,12 @@ it("shows live dialog, queue and process reports without consuming UI content; a
   expect(workspace.unreadActivity()).toEqual(browser);
 });
 
-it("caps history, excludes delegated and stopped writes, and never opens a writer after a stop race", async () => {
-  const child = saved("delegated");
-  child.summary.inspectionOnly = true;
-  const { world, workspace, call } = await fixture([
-    saved("live"),
-    saved("live-2"),
-    child,
-    saved("subagent.child"),
-    ...Array.from({ length: 160 }, (_, i) =>
+it("resumes an exact saved ID beyond capped history without consuming unread messages", async () => {
+  const { world, workspace, call } = await fixture(
+    Array.from({ length: 160 }, (_, i) =>
       saved(`archive-${String(i).padStart(3, "0")}`),
     ),
-  ]);
-  await workspace.activate("live-2");
+  );
   const sidebar = vi.spyOn(workspace, "sidebar");
   const views = vi.spyOn(workspace, "viewSession");
   expect(await call("list_sessions", { query: "archive" })).toEqual({
@@ -393,25 +387,124 @@ it("caps history, excludes delegated and stopped writes, and never opens a write
     ]) as unknown,
   });
   expect(sidebar).toHaveBeenCalledTimes(3);
+  const session = "archive-159";
+  expect(
+    await call("list_sessions", { include_stopped: true, query: session }),
+  ).toMatchObject({
+    history_capped: true,
+    sessions: [],
+  });
+  expect(world.runtime.live()).toHaveLength(0);
+  sidebar.mockClear();
+  const send = vi.spyOn(workspace, "send");
+  const text = "Use green";
+  expect(await call("send_message", { session, text })).toEqual({
+    id: session,
+    created: false,
+    accepted: true,
+    mode: "follow_up",
+  });
+  expect(send).toHaveBeenCalledExactlyOnceWith(session, text, {
+    behavior: "followUp",
+  });
+  expect(sidebar).not.toHaveBeenCalled();
   expect(views).not.toHaveBeenCalled();
+  expect(await call("list_sessions")).toMatchObject({
+    sessions: [{ id: session, unread: 3, queued: 0 }],
+  });
+  expect(await call("get_session", { session })).toMatchObject({
+    messages: [
+      { id: "u", text: "Build the map" },
+      { id: "a", text: "Use blue?" },
+      { role: "user", text },
+    ],
+  });
+});
+
+it("does not retry a resumed steer when acceptance is uncertain", async () => {
+  const session = "saved";
+  const { workspace, call } = await fixture([saved(session)]);
+  const send = workspace.send.bind(workspace);
+  const attempt = vi
+    .spyOn(workspace, "send")
+    .mockImplementation(async (...args) => {
+      await send(...args);
+      throw new Error("private error");
+    });
+  const text = "Use green";
+  const reply = await call(
+    "send_message",
+    { session, text, mode: "steer" },
+    true,
+  );
+  expect(reply).toMatchObject({
+    id: session,
+    created: false,
+    mode: "steer",
+    error: expect.stringContaining("before any retry") as unknown,
+  });
+  expect(JSON.stringify(reply)).not.toContain("private error");
+  expect(attempt).toHaveBeenCalledExactlyOnceWith(session, text, {
+    behavior: "steer",
+  });
+  expect(await call("list_sessions")).toMatchObject({
+    sessions: [{ id: session, queued: 0 }],
+  });
+});
+
+it("rejects inexact, unknown and read-only targets; reads and interrupts never resume", async () => {
+  const child = saved("delegated");
+  child.summary.inspectionOnly = true;
+  const { world, workspace, call } = await fixture([
+    saved("live"),
+    saved("live-2"),
+    saved("archive-001"),
+    child,
+    saved("subagent.child"),
+    saved("missing", "/gone"),
+    saved("invalid/id"),
+  ]);
+  await workspace.activate("live-2");
+  const send = vi.spyOn(workspace, "send");
+  const live = vi.spyOn(workspace, "sendLive");
   expect(
     await call("send_message", { session: "Road map", text: "No" }, true),
   ).toMatchObject({ choices: [{}, {}] });
-  for (const session of ["archive-001", "delegated", "subagent.child"]) {
+  for (const session of [
+    "archive-00",
+    "unknown",
+    "invalid/id",
+    "missing",
+    "delegated",
+    "subagent.child",
+  ]) {
     await call("interrupt_session", { session }, true);
     await call("send_message", { session, text: "No" }, true);
-    expect(world.runtime.get(session)).toBeUndefined();
   }
   await call("get_session", { session: "delegated" }, true);
-  expect(await call("get_session", { session: "archive-001" })).toMatchObject({
+  const session = "archive-001";
+  await call("interrupt_session", { session }, true);
+  expect(await call("get_session", { session })).toMatchObject({
     status: "stopped",
   });
+  expect(world.runtime.live().map((item) => item.id)).toEqual([
+    "live",
+    "live-2",
+  ]);
+  expect(send).not.toHaveBeenCalled();
+  expect(live).not.toHaveBeenCalled();
+});
+
+it("never reopens a live session when Stop wins the dispatch race", async () => {
+  const { world, workspace, call } = await fixture();
+  const resume = vi.spyOn(workspace, "send");
   const send = workspace.sendLive.bind(workspace);
   workspace.sendLive = async (...args) => {
     await workspace.stop(args[0]);
     return send(...args);
   };
   await call("send_message", { session: "live", text: "No" }, true);
+  expect(resume).not.toHaveBeenCalled();
   expect(world.runtime.get("live")).toBeUndefined();
 });
 

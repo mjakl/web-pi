@@ -19,6 +19,7 @@ const calls = [
   "voiceOverview",
   "voiceSession",
   "sendLive",
+  "interruptLive",
   "requireWritableSession",
   "viewSession",
   "observeSavedSession",
@@ -144,7 +145,8 @@ function reply(res: ServerResponse, value: unknown): void {
   res.end(serialize(value));
 }
 
-type BackendInfo = { pi: string; web: string; voice?: 1 };
+export const VOICE_RPC_VERSION = 2;
+type BackendInfo = { pi: string; web: string; voice?: number };
 
 export function workspaceServer(workspace: Workspace, info: BackendInfo) {
   return createServer((req, res) => {

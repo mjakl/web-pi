@@ -328,6 +328,8 @@ export type LiveEvent =
   | { type: "stopped" };
 
 export type PromptInput = {
+  /** Record voice provenance on delivery, not queue admission. */
+  voice?: boolean;
   images?: ImageAttachment[];
   skills?: SkillSelection[];
   /** How to deliver the message while a turn runs. Default: steer. */
@@ -341,6 +343,8 @@ export type LiveSession = {
   snapshot(): LiveSnapshot;
   prompt(text: string, input?: PromptInput): Promise<void>;
   abort(): Promise<void>;
+  /** Abort active work only. Never dispose of an unwritten draft. */
+  interrupt(): Promise<boolean>;
   setModel(provider: string, modelId: string): Promise<void>;
   setThinkingLevel(level: ThinkingLevel): void;
   setName(name: string): void;

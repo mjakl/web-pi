@@ -25,6 +25,7 @@ import { createCompletionTracker } from "@core/turn-completion";
 import { toolParameters } from "@core/tools";
 import { toolProgress, toolSubagentLive } from "@core/transcript";
 import { isBusy, STAR_TYPE, starTarget } from "@core/session-entries";
+import { voicePrompts } from "./voice-prompts.ts";
 import { selectedSkillPrompt } from "./selected-skills.ts";
 import { stopsInTime, type SessionSummary } from "@core/sessions";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
@@ -56,9 +57,10 @@ import { checkSettingsErrors } from "./settings-errors.ts";
 const PARTIAL_ARGUMENT_CHARS = 4096;
 
 type Partial = Extract<AgentMessage, { role: "assistant" }>;
+type PromptOptions = { hasSkills: boolean; voice: boolean };
 type DeferredPrompt = {
   message: QueuedMessage;
-  hasSkills: boolean;
+  options: PromptOptions;
   cancelled: boolean;
   recalled?: boolean;
 };
@@ -128,6 +130,7 @@ class PiLiveSession implements LiveSession {
   readonly services: AgentSessionServices;
   private readonly invalidatePreparation: () => void;
   private readonly inner: AgentSession;
+  private voice?: ReturnType<typeof voicePrompts>;
   private readonly shellOperations: () => BashOperations;
   private readonly onStop: () => void;
   private readonly onHistoryChange: () => void;
@@ -245,7 +248,17 @@ class PiLiveSession implements LiveSession {
         if (event.message.role === "user") {
           // Pi notifies listeners before appending the entry synchronously.
           // Wait for that recording, not queue admission or token activity.
-          queueMicrotask(this.onHistoryChange);
+          queueMicrotask(() => {
+            try {
+              this.voice?.recorded(event.message);
+            } catch {
+              this.ui.context.notify(
+                "Could not record voice prompt origin.",
+                "error",
+              );
+            }
+            this.onHistoryChange();
+          });
         }
         this.partial = undefined;
         this.partialArguments.clear();
@@ -526,13 +539,14 @@ class PiLiveSession implements LiveSession {
       behavior: input.behavior ?? "steer",
       ...(input.images ? { images: [...input.images] } : {}),
     };
+    const options = { hasSkills, voice: input.voice === true };
     if (this.manualCompaction || this.dispatchTask || this.deferred.length) {
-      this.deferred.push({ message, hasSkills, cancelled: false });
+      this.deferred.push({ message, options, cancelled: false });
       this.emit({ type: "activity" });
       if (!this.manualCompaction && !this.dispatchTask) this.dispatchDeferred();
       return Promise.resolve();
     }
-    return this.submitPrompt(message, hasSkills);
+    return this.submitPrompt(message, options);
   }
 
   private queuedMessages(): QueuedMessage[] {
@@ -548,7 +562,7 @@ class PiLiveSession implements LiveSession {
 
   private submitPrompt(
     message: QueuedMessage,
-    hasSkills: boolean,
+    { hasSkills, voice }: PromptOptions,
     deferred?: DeferredPrompt,
   ): Promise<void> {
     if (!this.inner.isStreaming) {
@@ -572,7 +586,10 @@ class PiLiveSession implements LiveSession {
         reject(error instanceof Error ? error : new Error(String(error)));
       };
       let cancellation: Promise<void> | undefined;
-      void this.inner
+      const sender = voice
+        ? (this.voice ??= voicePrompts(this.inner))
+        : this.inner;
+      void sender
         .prompt(message.text, {
           ...(hasSkills ? { expandPromptTemplates: false } : {}),
           streamingBehavior: message.behavior,
@@ -638,6 +655,19 @@ class PiLiveSession implements LiveSession {
     });
   }
 
+  private abortTurn(): Promise<void> {
+    this.pauseDeferred();
+    this.compactionCancelled = true;
+    return this.inner.abort();
+  }
+
+  async interrupt(): Promise<boolean> {
+    if (this.bash || this.inner.isBashRunning) this.abortBash();
+    else if (this.inner.isStreaming) await this.abortTurn();
+    else return false;
+    return true;
+  }
+
   /**
    * Stop on a session Pi never wrote to disk is the reader saying they are
    * done with it: pi-web's `forceShutdownOnIdle`. It shuts down instead of
@@ -646,10 +676,8 @@ class PiLiveSession implements LiveSession {
    * Pi refused, and whose page still offers Stop and Escape.
    */
   async abort(): Promise<void> {
-    this.pauseDeferred();
-    this.compactionCancelled = true;
     const draft = !this.hasTranscript();
-    await this.inner.abort();
+    await this.abortTurn();
     if (
       draft &&
       !this.busy &&
@@ -805,7 +833,7 @@ class PiLiveSession implements LiveSession {
         item.cancelled = false;
         this.dispatching = item;
         try {
-          await this.submitPrompt(item.message, item.hasSkills, item);
+          await this.submitPrompt(item.message, item.options, item);
         } catch {
           this.pauseDeferred();
           break;

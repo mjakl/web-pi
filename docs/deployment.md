@@ -192,11 +192,13 @@ validating the Access JWT before forwarding. Keep the entire host protected,
 including both paths; never publish an unprotected route. No Access secrets,
 OAuth callbacks or JWT validation belong in this process.
 
-- Use a backend from this change or later (voice RPC version 1). The old prompt
-  RPC can reopen stopped sessions and its page reads are not a compact overview.
-  MCP refuses to start against an older backend. A web-only update is **not** a
-  backend upgrade. Wait for a separately planned backend restart; it interrupts
-  work. No existing deployment command starts or restarts MCP.
+- MCP requires **voice RPC version 2** at startup. Version 1 lacks active-only
+  interrupt and prompt provenance. Stop the old MCP before upgrading: the
+  version check runs at startup, not on every call. Plan a full deployment
+  (`--full`, interrupts backend work), then start MCP separately from the same
+  release. A web-only update does not upgrade the running backend, and no
+  deployment command starts or restarts MCP. Keep the pair matched on rollback
+  too. The five public tools and their inputs are unchanged.
 - For a deployed start, the updated `web-pi-service mcp` launcher selects
   `web-current` without promoting `backend-next`. The independent
   [user unit](../deploy/web-pi-mcp.service) is opt-in. Install the updated
@@ -250,8 +252,10 @@ silently dropping part of the requested page.
   unambiguous project/folder name. Ask which checkout to use if there are
   several choices, then pass the exact cwd. Creation and prompt admission are
   separate. Keep the returned ID even if the first prompt fails.
-- `interrupt_session(session)` requests abort of the turn or running shell. It
-  neither shuts down nor deletes the session and does not dismiss dialogs.
+- `interrupt_session(session)` requests abort of the turn or running shell. If
+  neither is active when the backend checks, it returns `abort_requested: false`
+  and leaves even an unwritten draft open. It neither shuts down nor deletes the
+  session and does not dismiss dialogs. Browser Stop is unchanged.
 
 Prompt acceptance (including queueing) is **not completion**. After a lost reply
 or uncertain admission, check the session, queue and list before doing anything
@@ -259,19 +263,33 @@ else. Never blindly repeat a write.
 
 ### Voice read markers
 
-Every completed user or assistant text entry starts unread for voice, including
-old history. Only IDs in the `messages` array of a successful `get_session`
-without `before` count as delivered. The count and flags describe the snapshot
-before this delivery. The unit of delivery is a preview (up to 1,000 characters,
-possibly an omission notice), not every source character. Thinking, tool
-payloads, streaming partials and non-conversation entries are excluded; code,
-diffs and HTML are filtered best-effort. Text filtering is **not** redaction.
+Prompts recorded from `create_session` and `send_message` (including queued
+steering and follow-ups) appear in normal history with `unread: false`, never in
+`unread_only`. Other user messages and completed assistant replies start unread,
+even with identical text. Recalling a queued prompt and sending it from the
+browser makes it browser input. Pi stores the origin as a separate
+`web-pi:voice-prompt` custom entry referencing the user entry ID, not as prompt
+text. Old history has no such provenance and is not guessed or backfilled. A
+missing origin record (for example after an interrupted write or an extension
+queuing additional user input during the same admission) likewise leaves the
+message subject to ordinary delivery marks. Resetting delivery marks does not
+erase origin records.
+
+Only IDs in the `messages` array of a successful `get_session` without `before`
+count as delivered. The count and flags describe the snapshot before this
+delivery. The unit is a preview (up to 1,000 characters, possibly an omission
+notice), not every source character. Long assistant previews keep the opening
+and closing prose, also in the 220-character overview. A final question mark in
+that prose can flag a possible decision; questions in the omitted middle may
+still be missed. Thinking, tool payloads, streaming partials and
+non-conversation entries are excluded; code, diffs and HTML are filtered
+best-effort. Text filtering is **not** redaction.
 
 Listing and older paging never mark anything. Repeat `unread_only: true`
 **without** `before` to drain remaining gaps, newest page first. A short page
 never acknowledges intervening entries. Branch switches and rewinds use exact
 entry identities: shared entries retain their marks, departed entries don't
-count, and new IDs are unread. Concurrent calls may repeat entries.
+count, and new IDs have no delivery marks. Concurrent calls may repeat entries.
 
 MCP records delivery when the HTTP response finishes writing locally, not when
 Claude speaks or the listener hears it. A later network failure can lose that

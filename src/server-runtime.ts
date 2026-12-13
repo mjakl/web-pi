@@ -7,7 +7,11 @@ import { loadConfig } from "./config.ts";
 import { createDeps, createMcpHandler } from "./container.ts";
 import { configureHttpDispatcher } from "./http.ts";
 import { bundledPiVersion, webPiVersion } from "./pi-version.ts";
-import { connectWorkspace, workspaceServer } from "./workspace-rpc.ts";
+import {
+  connectWorkspace,
+  workspaceServer,
+  VOICE_RPC_VERSION,
+} from "./workspace-rpc.ts";
 import { listenBackend } from "./backend-socket.ts";
 
 const piVersion = bundledPiVersion();
@@ -38,7 +42,7 @@ if (config.role === "backend") {
   server = workspaceServer(local.workspace, {
     pi: piVersion,
     web: webPiVersion(),
-    voice: 1,
+    voice: VOICE_RPC_VERSION,
   });
   await listenBackend(server, config.socketPath);
   process.stdout.write(
@@ -48,8 +52,10 @@ if (config.role === "backend") {
 } else if (config.role === "mcp") {
   const remote = connectWorkspace(config.socketPath);
   const backend = await remote.info();
-  if (backend.voice !== 1)
-    throw new Error("MCP requires a backend with voice RPC support");
+  if (backend.voice !== VOICE_RPC_VERSION)
+    throw new Error(
+      `MCP requires voice RPC version ${String(VOICE_RPC_VERSION)} on the backend`,
+    );
   const fetch = createMcpHandler(config, remote.workspace, webPiVersion());
   server = serve(
     {

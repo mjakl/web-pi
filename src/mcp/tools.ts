@@ -275,7 +275,7 @@ export function voiceTools(
     "get_session",
     {
       description:
-        "Latest active-branch user/assistant previews, oldest first. Marks only returned messages read for voice. Use next_before as before for non-consuming older pages; repeat unread_only without before to catch up.",
+        "Latest active-branch user/assistant previews, oldest first. Voice prompts are already read. Marks only returned messages read for voice. Use next_before as before for non-consuming older pages; repeat unread_only without before to catch up.",
       inputSchema: detailInput,
     },
     (input) => run(() => detail(input)),
@@ -321,7 +321,7 @@ export function voiceTools(
     "interrupt_session",
     {
       description:
-        "Request abort of the current turn or shell, not session shutdown or deletion. Does not close dialogs.",
+        "Request abort of the current turn or shell, not session shutdown or deletion. Idle sessions return abort_requested: false. Does not close dialogs.",
       inputSchema: z.strictObject({ session }),
     },
     ({ session }) =>
@@ -329,8 +329,8 @@ export function voiceTools(
         const rows = await active();
         if (!rows.some((row) => row.id === session))
           return unknown(session, rows);
-        await workspace.abort(session);
-        return result({ id: session, abort_requested: true });
+        const requested = await workspace.interruptLive(session);
+        return result({ id: session, abort_requested: requested });
       }, true),
   );
   return server;

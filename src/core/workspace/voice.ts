@@ -29,7 +29,7 @@ export function voiceUseCases({
       return summaries.flatMap((summary) => {
         const snapshot = snapshots.get(summary.id);
         return snapshot && !isSubagentSession(summary)
-          ? [voiceOverviewRow(summary, snapshot.branch, snapshot.status)]
+          ? [voiceOverviewRow(summary, snapshot)]
           : [];
       });
     },
@@ -43,7 +43,11 @@ export function voiceUseCases({
         live && new Map([[id, live]]),
         !live,
       );
-      return summary && voiceDetail(summary, read.branch, live?.status, page);
+      return summary && voiceDetail(summary, read, live?.status, page);
+    },
+    async interruptLive(id: string) {
+      const live = await ownedRuntime(id);
+      return live ? live.interrupt() : false;
     },
     // Unlike ordinary send(), never open a writer, even if Stop won a race
     // with an earlier lookup. Naming a new session also requires a live owner.
@@ -57,7 +61,7 @@ export function voiceUseCases({
       const live = deps.runtime.get(id);
       if (!live) return false;
       if (name) live.setName(name);
-      await live.prompt(text, { behavior });
+      await live.prompt(text, { behavior, voice: true });
       return true;
     },
   };

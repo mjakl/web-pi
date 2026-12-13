@@ -521,3 +521,43 @@ it("continues to use the SDK queue during automatic compaction", async () => {
   expect(messages(session).at(-1)).toBe("assistant:Queued answer");
   expect(session.snapshot().status.queue).toEqual([]);
 });
+
+it("keeps voice origin through manual compaction without tagging the visible queue", async () => {
+  const session = await seeded();
+  const workspace = createWorkspace({
+    ...createFakeWorld(),
+    runtime: h.runtime,
+    sessions: h.catalog,
+  });
+  const hold = gate();
+  h.script(
+    async (turn) => {
+      turn.text("Summary");
+      await hold.wait;
+      turn.done();
+    },
+    reply("Turn prefix summary"),
+    reply("Answer"),
+  );
+  const done = next(session, "turn_done");
+  const compacting = session.compact();
+  try {
+    await workspace.sendLive(session.id, "later", "followUp");
+    expect(session.snapshot().status.queue).toEqual([
+      { text: "later", behavior: "followUp" },
+    ]);
+  } finally {
+    hold.open();
+  }
+  await compacting;
+  await done;
+  const detail = await workspace.voiceSession(session.id, {
+    count: 2,
+    seen: new Set(),
+    unreadOnly: false,
+  });
+  expect(detail?.messages).toMatchObject([
+    { text: "later", unread: false },
+    { text: "Answer", unread: true },
+  ]);
+});

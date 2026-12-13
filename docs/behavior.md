@@ -77,23 +77,26 @@ answer's paragraphs. web-pi runs it only when all of these hold:
   explicitly closed. An `html` fence, raw HTML, indented code, an example inside
   a quote, a list or a longer fence, and an empty or unfinished block all stay
   text or ordinary code blocks.
-- The text belongs to an assistant message that completed. A stopped or failed
-  answer shows the source it wrote and runs none of it.
+- The text belongs to a completed assistant message. A stopped, truncated or
+  failed answer shows the source it wrote and runs none of it.
 - It is not a request, reasoning, tool input or output, shell output, a
   compaction or branch summary, an extension's message, or a file preview. Those
   never run anything, whatever they contain.
 
-The page itself never parses an answer's HTML. The source reaches the browser
-escaped, inside the usual code block, and that block is what remains whenever a
-visualization cannot run. A running one lives in a sandboxed frame that may run
-scripts and nothing else: it has its own origin, so it cannot read the page,
-cookies, storage or files, and it cannot submit forms, open windows or navigate
-the page. It sends no referrer, and camera, microphone, location, clipboard,
-screen capture, fullscreen and similar permissions are refused. The frame
-reports one thing to the page, the height it wants, which is kept between **48
-and 1,200 px**; taller content scrolls inside. Nothing else crosses in either
-direction: the page sends the frame no data, and what you do in a visualization
-never reaches the model or the saved session.
+Write a self-contained HTML fragment with inline CSS and JavaScript. When the
+source contains the literal name `Chart`, `d3` or `katex`, web-pi loads the
+corresponding bundled library (Chart.js, D3.js or KaTeX) locally and embeds it
+in the document, including the fonts for KaTeX. Use those globals directly, not
+imports, CDNs or other external resources.
+
+The source reaches the page as escaped text in a code block. It runs only in a
+sandboxed frame with an opaque origin. Scripts cannot read the surrounding page,
+its cookies or storage, submit forms, open windows or navigate the top page. The
+frame requests no referrer and denies permissions including camera, microphone,
+location, clipboard, screen capture and fullscreen. The page accepts only a
+height from the frame, clamped to **48–1,200 px**; taller content scrolls
+inside. web-pi does not report interactions to the model or save them in the
+session.
 
 While an answer streams, each `html-ui` block is a quiet **Creating
 visualization…** line, and no unfinished script runs. Visualizations start once,
@@ -114,20 +117,24 @@ The block's header has these actions; at **640 px and below** they are icons:
 - **Expand** opens the same running visualization over the whole page, keeping
   its state. **Close**, or Escape while the focus is outside the visualization,
   returns it to its place.
-- **Download** saves a standalone `visualization.html` that works without
-  web-pi.
+- **Download** saves a standalone `visualization.html` with the source and
+  libraries, not your interaction state. **Opening it runs active HTML outside
+  web-pi’s sandbox.** Only open files you trust.
 - **Copy** copies the source, in every state.
 
-If the visualization cannot be prepared, the block shows its source with
-**Restart** and **Copy**. If the frame loads anything other than the document it
-was given, for instance because its script tried to navigate away, web-pi
-removes the frame and shows the source in the same way.
+If preparation fails or the frame fires a second load event, web-pi removes the
+frame and shows the source with **Restart** and **Copy**. This load guard cannot
+prevent a request or detect a navigation that replaces the first load.
 
-Known limits: Escape pressed inside a visualization is delivered to it, not to
-the page. A script can still ask its own frame to navigate; web-pi then stops
-that visualization, but only the server's response headers can refuse the
-request itself. Where the browser lacks scroll anchoring, a visualization that
-starts above the reading position can move the text below it.
+The frame’s own content security policy restricts resources and connections, not
+navigation of the frame itself. The embedding page also sends `frame-src 'self'`
+to block cross-origin frame navigation while allowing inline documents and
+same-origin PDF previews. This is not a network firewall: same-origin
+navigations are still possible, and enforcement depends on the browser.
+
+Escape pressed inside a visualization is delivered to it, not to the page. Where
+the browser lacks scroll anchoring, a visualization that starts above the
+reading position can move the text below it.
 
 ## Composer
 

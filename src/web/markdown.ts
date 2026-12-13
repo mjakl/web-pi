@@ -173,9 +173,8 @@ function languageOf(token: Tokens.Code): string {
 /** Marked ends an unclosed fence at the end of the text, as CommonMark does. */
 function fenceClosed(raw: string): boolean {
   const open = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
-  return (
-    open !== undefined && new RegExp(`\\n {0,3}${open}[~\`]* *\\n*$`).test(raw)
-  );
+  const close = /\n {0,3}(`{3,}|~{3,})[ \t]*\n?$/.exec(raw)?.[1];
+  return open !== undefined && close !== undefined && close.startsWith(open);
 }
 
 /**

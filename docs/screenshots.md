@@ -77,9 +77,9 @@ after rebuilding the assets, whose URLs are fixed at startup.
   afterwards, with the earlier counts unchanged; a message containing `tool`
   also writes one before a tool call. Switch appearance in Settings → General
   and compare a restarted visualization with a running one. **Download** and
-  open the saved file by itself. The second saved visualization draws with
-  KaTeX, Chart.js and D3 when the document runtime provides them, and names the
-  ones it does not.
+  open the saved fixture file by itself. The second visualization of the last
+  answer should show a KaTeX formula, a Chart.js line chart and five D3 dots,
+  both inline and in the standalone file.
 - `/sessions/boundaries`: nothing on this page may run. A request, an `html`
   fence, quoted, listed, nested and indented examples, raw HTML, an unclosed
   fence, a stopped answer and reasoning all show as text or code blocks with

@@ -140,7 +140,9 @@ describe("opening", () => {
     const original = await h.open();
     const defaultAddition = DEFAULT_SYSTEM_PROMPT_ADDITION;
     expect(original.systemPrompt()).toContain("html-ui fenced block");
-    expect(original.systemPrompt()).toContain("Chart, d3 and katex");
+    expect(original.systemPrompt()).toContain(
+      "Chart.js (Chart), D3.js (d3), KaTeX (katex)",
+    );
     expect(original.systemPrompt()).toContain(defaultAddition);
     // Pi owns the wording; settings changes must preserve its whole preamble.
     const piPreamble = original

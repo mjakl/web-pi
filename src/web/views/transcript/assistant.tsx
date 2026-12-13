@@ -84,12 +84,14 @@ function Blocks({
   item: AssistantItem;
   actions?: ItemActions;
 }) {
-  // A stopped or failed answer shows what it wrote, and runs none of it.
-  const successful =
-    item.stopReason !== "aborted" &&
-    item.stopReason !== "error" &&
-    item.errorMessage === undefined;
   const pending = item.entryId === "partial" || actions?.live === true;
+  // Only completed messages may run. A streaming message can only draw a
+  // placeholder; a truncated, stopped or failed one keeps its source.
+  const eligible =
+    item.errorMessage === undefined &&
+    (item.stopReason === "stop" ||
+      item.stopReason === "toolUse" ||
+      (pending && item.stopReason === "pending"));
   const key = `${itemKey(item)}${item.processHalf ? "-process" : ""}`;
   return (
     <div class="assistant-blocks">
@@ -103,7 +105,7 @@ function Blocks({
                 variant="markdown-assistant-message"
                 citeable
                 htmlUi={
-                  successful
+                  eligible
                     ? artifactFences(`${key}-${String(position)}`, pending)
                     : undefined
                 }

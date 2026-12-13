@@ -58,6 +58,9 @@ describe("html-ui fences in Markdown", () => {
     ["a trailing newline only", "```html-ui\n<b>x</b>\n"],
     ["a shorter closing fence", "````html-ui\n<b>x</b>\n```"],
     ["the other fence character", "```html-ui\n<b>x</b>\n~~~"],
+    ["mixed backticks and tilde", "```html-ui\n<b>x</b>\n```~"],
+    ["mixed tildes and backtick", "~~~html-ui\n<b>x</b>\n~~~`\n"],
+    ["text on the marker line", "```html-ui\n<b>x</b>\n``` after"],
     ["a closing fence still being typed", "```html-ui\n<b>x</b>\n``"],
     ["only the opening line", "```html-ui"],
   ])("reports %s as unclosed", (_name, source) => {
@@ -190,6 +193,21 @@ describe("visualizations in the transcript", () => {
     expect(document.body.textContent).toContain("After");
   });
 
+  it.each([
+    ["```", "```\t"],
+    ["````", "   ````` \t "],
+    ["~~~", "~~~~\t"],
+  ])("closes %s with %s and keeps subsequent prose outside", (open, close) => {
+    const source = `${open}html-ui\n${HOSTILE}\n${close}`;
+    for (const suffix of ["", "\n", "\nAfter", "\n\nAfter"]) {
+      const document = page(answer(source + suffix));
+      const host = required(document.querySelector("[data-artifact]"));
+      expect(host.querySelector("code")?.textContent).toBe(HOSTILE);
+      if (suffix.includes("After"))
+        expect(host.nextElementSibling?.textContent).toBe("After");
+    }
+  });
+
   it("gives every fence of every block and half its own id", () => {
     const item = answer("", {
       blocks: [
@@ -216,6 +234,9 @@ describe("visualizations in the transcript", () => {
     ["a fence the answer never closed", answer("```html-ui\n<b>cut off</b>")],
     ["an empty fence", answer("```html-ui\n\n```")],
     ["a stopped answer", answer(fence(), { stopReason: "aborted" })],
+    ["a truncated answer", answer(fence(), { stopReason: "length" })],
+    ["a pending saved message", answer(fence(), { stopReason: "pending" })],
+    ["a deferred message", answer(fence(), { stopReason: "deferred" })],
     ["a failed answer", answer(fence(), { stopReason: "error" })],
     [
       "an answer with an error message",
@@ -349,6 +370,7 @@ describe("visualizations in the transcript", () => {
       { kind: "user", entryId: "u1", text: "draw", images: [], timestamp },
       answer(fence("<b>early</b>"), {
         entryId: "a1",
+        stopReason: "toolUse",
         blocks: [
           { kind: "text", text: fence("<b>early</b>") },
           {

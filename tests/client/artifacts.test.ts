@@ -431,7 +431,7 @@ describe("a running visualization", () => {
     expect(height(frame)).toBe("");
   });
 
-  it("downloads the runtime's document as a file the browser will not render", async () => {
+  it("downloads the standalone HTML as bytes rather than a renderable page URL", async () => {
     const host = await started();
     const blobs: Blob[] = [];
     const create = vi

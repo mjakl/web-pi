@@ -19,6 +19,12 @@ import { getCookie } from "hono/cookie";
 
 export type WebApp = Hono;
 
+/** A srcdoc policy governs its contents, not navigation of the frame itself.
+ * The embedding page allows srcdoc and same-origin previews (including PDFs). */
+export function documentPolicy(c: Context): void {
+  c.header("Content-Security-Policy", "frame-src 'self'", { append: true });
+}
+
 export type WebDeps = {
   workspace: WorkspaceConnection;
   /** Directory served under /static. */

@@ -116,9 +116,8 @@ async function start(host: HTMLElement): Promise<void> {
   frame.srcdoc = html;
   let loaded = false;
   frame.addEventListener("load", () => {
-    // The first load is the document above. A later one means the frame left
-    // it: a script navigated, or the browser reloaded a frame it had to move.
-    // Either way what it holds now is not the answer's running document.
+    // A second load means a navigation or reload. This guard cannot prevent
+    // the request or tell which document loaded first.
     if (loaded && frame.isConnected)
       stop(host, "This visualization stopped. Restart it to run it again.");
     loaded = true;

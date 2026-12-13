@@ -58,38 +58,24 @@ const COUNTER = fence(
 </script>`,
 );
 
-/** Uses the runtime's bundled libraries when its document provides them. */
+/** Exercises all three bundled globals, including in the standalone file. */
 const LIBRARIES = fence(
   "html-ui",
   `
 <p id="formula"></p>
 <canvas id="chart" height="160"></canvas>
 <svg id="dots" width="240" height="40"></svg>
-<ul id="missing"></ul>
 <script>
-  addEventListener("load", () => {
-    const missing = (name) => {
-      const item = document.createElement("li");
-      item.textContent = name + " is not provided by this runtime.";
-      document.getElementById("missing").append(item);
-    };
-    if (window.katex)
-      katex.render("\\\\bar{x} = \\\\frac{1}{n}\\\\sum_{i=1}^{n} x_i", document.getElementById("formula"));
-    else missing("KaTeX");
-    if (window.Chart)
-      new Chart(document.getElementById("chart"), {
-        type: "line",
-        data: {
-          labels: ["June", "July", "August", "September"],
-          datasets: [{ label: "Open issues", data: [31, 24, 18, 9] }],
-        },
-      });
-    else missing("Chart.js");
-    if (window.d3)
-      d3.select("#dots").selectAll("circle").data([20, 70, 120, 170, 220]).join("circle")
-        .attr("cx", (x) => x).attr("cy", 20).attr("r", 8).attr("fill", "currentColor");
-    else missing("D3");
+  katex.render("\\\\bar{x} = \\\\frac{1}{n}\\\\sum_{i=1}^{n} x_i", document.getElementById("formula"));
+  new Chart(document.getElementById("chart"), {
+    type: "line",
+    data: {
+      labels: ["June", "July", "August", "September"],
+      datasets: [{ label: "Open issues", data: [31, 24, 18, 9] }],
+    },
   });
+  d3.select("#dots").selectAll("circle").data([20, 70, 120, 170, 220]).join("circle")
+    .attr("cx", (x) => x).attr("cy", 20).attr("r", 8).attr("fill", "currentColor");
 </script>`,
 );
 

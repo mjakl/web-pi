@@ -368,8 +368,11 @@ describe("installable app", () => {
 
   it("serves an offline page the worker can precache", async () => {
     const { app } = scriptedApp(() => []);
-    const html = await (await app.request("/offline.html")).text();
-    expect(html).toContain("web-pi is offline");
+    const response = await app.request("/offline.html");
+    expect(response.headers.get("content-security-policy")).toBe(
+      "frame-src 'self'",
+    );
+    expect(await response.text()).toContain("web-pi is offline");
   });
 
   it("links the manifest from every page", async () => {

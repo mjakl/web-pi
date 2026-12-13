@@ -5,7 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { testApp } from "#/web/fixtures/test-app";
 
-describe("dynamic page caching", () => {
+describe("dynamic page responses", () => {
   describe.each(["/", "/new", "/sessions/s1", "/settings?section=general"])(
     "%s",
     (path) => {
@@ -32,6 +32,9 @@ describe("dynamic page caching", () => {
           expect(html).toContain('id="session-region"');
           expect(html).toContain('id="session-sidebar"');
         }
+        expect(response.headers.get("content-security-policy")).toBe(
+          "HX-Request" in headers ? null : "frame-src 'self'",
+        );
         if ("HX-Request" in headers) {
           expect(html).not.toContain("<html");
           expect(html).not.toContain('<link rel="stylesheet"');
@@ -152,6 +155,10 @@ describe("response compression", () => {
     expect(response.status).toBe(200);
     expect(response.headers.has("content-encoding")).toBe(false);
     expect(response.headers.has("vary")).toBe(false);
+    if (path.endsWith("/image/0"))
+      expect(response.headers.get("content-security-policy")).toBe(
+        "sandbox; default-src 'none'",
+      );
     await response.body?.cancel();
   });
 });

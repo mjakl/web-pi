@@ -326,7 +326,7 @@ export function voiceTools(
     "interrupt_session",
     {
       description:
-        "Request abort of the current turn or shell in a live session, not session shutdown or deletion. Idle sessions return abort_requested: false. Does not close dialogs.",
+        "Request abort of an active turn, retry, shell, compaction or deferred prompt dispatch. Unsent prompts remain recallable. Idle sessions return abort_requested: false, even with a paused queue. Does not close dialogs, shut down or delete the session.",
       inputSchema: z.strictObject({ session }),
     },
     ({ session }) =>

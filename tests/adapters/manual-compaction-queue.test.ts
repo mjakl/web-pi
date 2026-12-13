@@ -212,7 +212,7 @@ it("preserves selected skills, exact text and attachments through dispatch and r
   expect(session.snapshot().status.queue).toEqual([]);
 });
 
-it.each(["cancel", "stop", "failure"])(
+it.each(["cancel", "stop", "interrupt", "failure"])(
   "keeps queued messages recallable after %s",
   async (action) => {
     const session = await seeded();
@@ -231,8 +231,14 @@ it.each(["cancel", "stop", "failure"])(
     await session.prompt("Keep me", { behavior: "followUp", images });
     if (action === "cancel") session.abortCompaction();
     if (action === "stop") await session.abort();
+    if (action === "interrupt") {
+      expect(await session.interrupt()).toBe(true);
+      expect(h.calls.at(-1)?.options?.signal?.aborted).toBe(true);
+    }
     hold.open();
     await outcome;
+    expect(await session.interrupt()).toBe(false);
+    expect(h.runtime.get(session.id)).toBe(session);
     expect(session.snapshot().status.queue).toEqual([
       { text: "Keep me", behavior: "followUp", images },
     ]);
@@ -293,6 +299,22 @@ it("reserves compaction before its SDK event and honors cancellation in that gap
   expect(h.calls).toHaveLength(2);
 });
 
+it("interrupts reserved compaction before Pi starts it without closing the owner", async () => {
+  const session = await seeded();
+  const compacting = session.compact().catch((error: unknown) => error);
+  const queued = session.prompt("Keep me");
+  // Interrupt in the same tick, before the SDK has an abort controller.
+  expect(await session.interrupt()).toBe(true);
+  await queued;
+  await compacting;
+  expect(h.calls).toHaveLength(2);
+  expect(await session.interrupt()).toBe(false);
+  expect(h.runtime.get(session.id)).toBe(session);
+  expect(session.clearQueue()).toEqual([
+    { text: "Keep me", behavior: "steer" },
+  ]);
+});
+
 it("retains unaccepted deferred dispatch failures but does not replay accepted run failures", async () => {
   const session = await seeded();
   const hold = gate();
@@ -334,7 +356,7 @@ it("retains unaccepted deferred dispatch failures but does not replay accepted r
   );
 });
 
-it.each(["recall", "stop"])(
+it.each(["recall", "stop", "interrupt"])(
   "does not run deferred work after %s during its input hook",
   async (action) => {
     const entered = gate();
@@ -359,22 +381,31 @@ it.each(["recall", "stop"])(
     });
     const compacting = session.compact();
     await session.prompt("delayed");
+    await session.prompt("later", { behavior: "followUp" });
     holdSummary.open();
     await compacting;
     await entered.wait;
-    if (action === "recall")
-      expect(session.clearQueue()).toEqual([
-        { text: "delayed", behavior: "steer" },
-      ]);
-    else await session.abort();
+    const queued = [
+      { text: "delayed", behavior: "steer" },
+      { text: "later", behavior: "followUp" },
+    ];
     const callsBefore = h.calls.length;
-    const done = next(session, "turn_done");
-    holdInput.open();
-    await done;
+    try {
+      if (action === "recall") expect(session.clearQueue()).toEqual(queued);
+      if (action === "stop") await session.abort();
+      if (action === "interrupt") {
+        expect(await session.interrupt()).toBe(true);
+        expect(await session.interrupt()).toBe(false);
+      }
+    } finally {
+      holdInput.open();
+    }
+    await next(session, "turn_done");
     expect(h.calls).toHaveLength(callsBefore);
-    expect(session.snapshot().status.queue).toEqual(
-      action === "recall" ? [] : [{ text: "delayed", behavior: "steer" }],
-    );
+    expect(h.runtime.get(session.id)).toBe(session);
+    const remaining = action === "recall" ? [] : queued;
+    expect(session.snapshot().status.queue).toEqual(remaining);
+    expect(session.clearQueue()).toEqual(remaining);
   },
 );
 

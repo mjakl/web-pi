@@ -731,7 +731,7 @@ class FakeLiveSession implements LiveSession {
 
   async interrupt(): Promise<boolean> {
     if (this.bashRunning) this.abortBash();
-    else if (this.running) await this.abort();
+    else if (this.running || this.compacting) await this.abort();
     else return false;
     return true;
   }

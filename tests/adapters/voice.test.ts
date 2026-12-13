@@ -75,6 +75,22 @@ it("voice leaves idle drafts open and interrupts real turns and shell work witho
   expect(h.runtime.get(id)).toBe(live);
 });
 
+it("interrupts retry backoff without another provider call or session shutdown", async () => {
+  h = await createHarness({
+    settings: { retry: { enabled: true, maxRetries: 1, baseDelayMs: 30_000 } },
+  });
+  const live = await h.open();
+  h.script((turn) => {
+    turn.error("overloaded");
+  });
+  await live.prompt("try once");
+  await until(live, (s) => s.status.retry !== null);
+  expect(await workspaceFor(h).interruptLive(live.id)).toBe(true);
+  expect(live.snapshot().status.retry).toBeNull();
+  expect(h.calls).toHaveLength(1);
+  expect(h.runtime.get(live.id)).toBe(live);
+});
+
 it("keeps the closing decision in both bounded previews of a scripted reply", async () => {
   h = await createHarness();
   const workspace = workspaceFor(h);

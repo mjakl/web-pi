@@ -663,7 +663,14 @@ class PiLiveSession implements LiveSession {
 
   async interrupt(): Promise<boolean> {
     if (this.bash || this.inner.isBashRunning) this.abortBash();
-    else if (this.inner.isStreaming) await this.abortTurn();
+    else if (
+      this.inner.isStreaming ||
+      this.inner.isRetrying ||
+      this.inner.isCompacting ||
+      this.manualCompaction ||
+      (this.dispatchTask && !this.dispatchCancelled)
+    )
+      await this.abortTurn();
     else return false;
     return true;
   }

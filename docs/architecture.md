@@ -733,7 +733,9 @@ cap. Only a writable stopped target uses `send` to resume, with `voice: true`.
 Live and newly created sessions use `sendLive`, which sets the same flag and
 never falls back to `send` after a concurrent stop. Browser sends omit the flag.
 Voice RPC v2 also separates active-only interrupt from browser abort: the owner
-checks the current turn or shell and cannot enter draft cleanup. All roles enter
+checks for a running shell, turn, retry, compaction (including the manual
+reservation) or active dispatch of deferred prompts. Interrupt pauses dispatch
+without entering draft cleanup. A paused queue alone is idle. All roles enter
 through the guarded bootstrap.
 
 Only MCP writes delivery marks. Prompt origin is separate, in Pi session

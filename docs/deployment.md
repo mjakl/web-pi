@@ -257,11 +257,12 @@ silently dropping part of the requested page.
   unambiguous project/folder name. Ask which checkout to use if there are
   several choices, then pass the exact cwd. Creation and prompt admission are
   separate. Keep the returned ID even if the first prompt fails.
-- `interrupt_session(session)` requests abort of a live turn or running shell.
-  If neither is active, the backend returns `abort_requested: false` and leaves
-  even an unwritten draft open. It neither shuts down nor deletes the session
-  and does not dismiss dialogs. Like listing and reading, it never resumes a
-  stopped session. Browser Stop is unchanged.
+- `interrupt_session(session)` requests abort of an active turn, retry, shell,
+  compaction or deferred prompt dispatch. It pauses dispatch and leaves unsent
+  prompts available for recall. An idle session, even one with a paused queue,
+  returns `abort_requested: false`. The tool leaves unwritten drafts open, never
+  shuts down, deletes or resumes a session, and does not dismiss dialogs.
+  Browser Stop is unchanged.
 
 Prompt acceptance (including queueing) is **not completion**. After a lost reply
 or uncertain admission, check the session, queue and list before doing anything

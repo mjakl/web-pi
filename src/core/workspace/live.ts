@@ -134,7 +134,7 @@ export function liveUseCases({
     async send(
       id: string,
       text: string,
-      input?: Omit<PromptInput, "voice"> & { files?: FileUpload[] },
+      input?: PromptInput & { files?: FileUpload[] },
     ): Promise<void> {
       await requireFolder(id);
       const live = await openRuntime(id);

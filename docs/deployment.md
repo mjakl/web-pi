@@ -246,16 +246,22 @@ silently dropping part of the requested page.
   it. Stopped sessions can be inspected by exact ID. Queue, dialog, pending
   errors and background process reports come from the live snapshot when
   available. Absence of a report is not evidence of health or inactivity.
-- `send_message(session, text, mode?)`: `follow_up` by default, or `steer` to
-  redirect ongoing work. No implicit resume. Delegated sessions are excluded.
+- `send_message(session, text, mode?)` sends to a live session or resumes a
+  writable stopped session with the same ID and history. Find stopped sessions
+  with `list_sessions` and `include_stopped: true`. A known exact ID works even
+  beyond the search cap. The working directory must still exist. Delegated
+  sessions are excluded. The default `follow_up` waits behind current work;
+  `steer` redirects it. If a live session stops before it accepts the prompt,
+  the send fails without reopening it.
 - `create_session(project, prompt, name?)`: use a known working directory or
   unambiguous project/folder name. Ask which checkout to use if there are
   several choices, then pass the exact cwd. Creation and prompt admission are
   separate. Keep the returned ID even if the first prompt fails.
-- `interrupt_session(session)` requests abort of the turn or running shell. If
-  neither is active when the backend checks, it returns `abort_requested: false`
-  and leaves even an unwritten draft open. It neither shuts down nor deletes the
-  session and does not dismiss dialogs. Browser Stop is unchanged.
+- `interrupt_session(session)` requests abort of a live turn or running shell.
+  If neither is active, the backend returns `abort_requested: false` and leaves
+  even an unwritten draft open. It neither shuts down nor deletes the session
+  and does not dismiss dialogs. Like listing and reading, it never resumes a
+  stopped session. Browser Stop is unchanged.
 
 Prompt acceptance (including queueing) is **not completion**. After a lost reply
 or uncertain admission, check the session, queue and list before doing anything
@@ -263,9 +269,10 @@ else. Never blindly repeat a write.
 
 ### Voice read markers
 
-Prompts recorded from `create_session` and `send_message` (including queued
-steering and follow-ups) appear in normal history with `unread: false`, never in
-`unread_only`. Other user messages and completed assistant replies start unread,
+Prompts recorded from `create_session` and `send_message` appear in normal
+history with `unread: false`, never in `unread_only` or unread counts. This
+includes the prompt that resumes a saved session, queued steering and
+follow-ups. Other user messages and completed assistant replies start unread,
 even with identical text. Recalling a queued prompt and sending it from the
 browser makes it browser input. Pi stores the origin as a separate
 `web-pi:voice-prompt` custom entry referencing the user entry ID, not as prompt

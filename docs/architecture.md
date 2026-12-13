@@ -22,10 +22,9 @@ how it works and why.
   edits Pi's `SessionManager` writes), `live.ts` (the running agent and what
   only its entries can answer), `files.ts` (the file panel and `@` completion),
   `config.ts` (folder choice, `/new`, trust, skills, packages), `dictation.ts`
-  (recorded speech) and `voice.ts` (compact session reads and live-only
-  prompts). `deps.ts` holds what several families need: session lookup and
-  decoration, folder availability and `authorize`. `views.ts` defines what pages
-  render.
+  (recorded speech) and `voice.ts` (compact session reads and `sendLive`).
+  `deps.ts` holds what several families need: session lookup and decoration,
+  folder availability and `authorize`. `views.ts` defines what pages render.
 - The outbound ports are the fields of `WorkspaceDeps` in
   `src/core/workspace/deps.ts`. Their types live in `src/core/ports.ts`, apart
   from `WebSettingsStore` in `src/core/web-settings.ts`. `src/adapters`
@@ -727,10 +726,15 @@ page or SSE: one overview RPC returns live previews and entry IDs for voice
 unread counts; details render only a bounded message page. Neither prepares
 models nor consumes pending notices. Assistant previews filter the whole
 selected reply before retaining its beginning and end, so the tail cannot start
-partway through a skipped fence. A live-only submission never opens a session
-after a concurrent stop. Voice RPC v2 also separates active-only interrupt from
-browser abort: the owner checks the current turn or shell and cannot enter draft
-cleanup. All roles enter through the guarded bootstrap.
+partway through a skipped fence.
+
+MCP resolves `send_message` by exact ID with `row`, independent of the sidebar
+cap. Only a writable stopped target uses `send` to resume, with `voice: true`.
+Live and newly created sessions use `sendLive`, which sets the same flag and
+never falls back to `send` after a concurrent stop. Browser sends omit the flag.
+Voice RPC v2 also separates active-only interrupt from browser abort: the owner
+checks the current turn or shell and cannot enter draft cleanup. All roles enter
+through the guarded bootstrap.
 
 Only MCP writes delivery marks. Prompt origin is separate, in Pi session
 history. `src/adapters/pi/voice-prompts.ts` uses Pi's admission result: a

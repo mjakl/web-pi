@@ -192,11 +192,11 @@ validating the Access JWT before forwarding. Keep the entire host protected,
 including both paths; never publish an unprotected route. No Access secrets,
 OAuth callbacks or JWT validation belong in this process.
 
-- Use a backend from this change or later (voice RPC version 1). The old prompt
-  RPC can reopen stopped sessions and its page reads are not a compact overview.
-  MCP refuses to start against an older backend. A web-only update is **not** a
-  backend upgrade. Wait for a separately planned backend restart; it interrupts
-  work. No existing deployment command starts or restarts MCP.
+- MCP requires voice RPC version 1 and refuses to start against an older
+  backend. If the backend already supports v1, only MCP needs updating to resume
+  saved sessions. A web-only update is **not** a backend upgrade. Plan any
+  backend restart separately; it interrupts work. No existing deployment command
+  starts or restarts MCP.
 - For a deployed start, the updated `web-pi-service mcp` launcher selects
   `web-current` without promoting `backend-next`. The independent
   [user unit](../deploy/web-pi-mcp.service) is opt-in. Install the updated
@@ -244,14 +244,20 @@ silently dropping part of the requested page.
   it. Stopped sessions can be inspected by exact ID. Queue, dialog, pending
   errors and background process reports come from the live snapshot when
   available. Absence of a report is not evidence of health or inactivity.
-- `send_message(session, text, mode?)`: `follow_up` by default, or `steer` to
-  redirect ongoing work. No implicit resume. Delegated sessions are excluded.
+- `send_message(session, text, mode?)` sends to a live session or resumes a
+  writable stopped session with the same ID and history. Find stopped sessions
+  with `list_sessions` and `include_stopped: true`. A known exact ID works even
+  beyond the search cap. The working directory must still exist. Delegated
+  sessions are excluded. The default `follow_up` waits behind current work;
+  `steer` redirects it. If a live session stops before it accepts the prompt,
+  the send fails without reopening it.
 - `create_session(project, prompt, name?)`: use a known working directory or
   unambiguous project/folder name. Ask which checkout to use if there are
   several choices, then pass the exact cwd. Creation and prompt admission are
   separate. Keep the returned ID even if the first prompt fails.
-- `interrupt_session(session)` requests abort of the turn or running shell. It
-  neither shuts down nor deletes the session and does not dismiss dialogs.
+- `interrupt_session(session)` requests abort of a live turn or running shell.
+  It neither shuts down nor deletes the session and does not dismiss dialogs.
+  Like listing and reading, it never resumes a stopped session.
 
 Prompt acceptance (including queueing) is **not completion**. After a lost reply
 or uncertain admission, check the session, queue and list before doing anything

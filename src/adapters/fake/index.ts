@@ -21,6 +21,7 @@ import {
   packageStatus,
   resourceTotals,
 } from "@core/packages";
+import { VOICE_PROMPT } from "@core/voice";
 import type { SkillInfo } from "@core/skills";
 import { encodeSkillPrompt } from "@core/skill-prompt";
 import type { ProjectInfo } from "@core/workspaces";
@@ -713,9 +714,26 @@ class FakeLiveSession implements LiveSession {
         input.images?.length ?? 0,
       ),
     );
+    const parentId = input.voice ? this.nextId() : userId;
+    if (input.voice)
+      this.append({
+        type: "custom",
+        customType: VOICE_PROMPT,
+        id: parentId,
+        parentId: userId,
+        data: userId,
+        timestamp: new Date().toISOString(),
+      });
     this.emit({ type: "activity" });
-    void this.play(userId, this.script(text));
+    void this.play(parentId, this.script(text));
     return Promise.resolve();
+  }
+
+  async interrupt(): Promise<boolean> {
+    if (this.bashRunning) this.abortBash();
+    else if (this.running || this.compacting) await this.abort();
+    else return false;
+    return true;
   }
 
   abort(): Promise<void> {

@@ -19,7 +19,11 @@ import { createVoiceReads } from "@adapters/fs/voice-reads";
 import { createWorkspace } from "@core/workspace";
 import { plainProject } from "@core/workspaces";
 import { listenBackend } from "@/backend-socket";
-import { connectWorkspace, workspaceServer } from "@/workspace-rpc";
+import {
+  connectWorkspace,
+  workspaceServer,
+  VOICE_RPC_VERSION,
+} from "@/workspace-rpc";
 import { mcpHandler } from "@/mcp/http";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -70,7 +74,7 @@ async function fixture(sessions = [saved("live")]) {
   const backend = workspaceServer(workspace, {
     pi: "test",
     web: "test",
-    voice: 1,
+    voice: VOICE_RPC_VERSION,
   });
   await listenBackend(backend, socket);
   cleanups.push(async () => {
@@ -280,7 +284,7 @@ it("keeps exact delivery gaps over fresh clients, restarts, older pages and bran
       {
         id: "r",
         role: "assistant",
-        text: expect.stringMatching(/^Done .*…$/) as unknown,
+        text: expect.stringMatching(/^Done .*… .*ok$/) as unknown,
       },
     ],
   });
@@ -355,6 +359,10 @@ it("shows live dialog, queue and process reports without consuming UI content; a
     id: session,
     abort_requested: true,
   });
+  expect(await call("interrupt_session", { session })).toEqual({
+    id: session,
+    abort_requested: false,
+  });
   expect(world.runtime.get(session)).toBe(live);
   expect(live.snapshot().status.running).toBe(false);
   const browser = workspace.unreadActivity();
@@ -406,20 +414,53 @@ it("resumes an exact saved ID beyond capped history without consuming unread mes
   });
   expect(send).toHaveBeenCalledExactlyOnceWith(session, text, {
     behavior: "followUp",
+    voice: true,
   });
   expect(sidebar).not.toHaveBeenCalled();
   expect(views).not.toHaveBeenCalled();
   expect(await call("list_sessions")).toMatchObject({
-    sessions: [{ id: session, unread: 3, queued: 0 }],
+    sessions: [{ id: session, unread: 2, queued: 0 }],
   });
   expect(await call("get_session", { session })).toMatchObject({
     messages: [
       { id: "u", text: "Build the map" },
       { id: "a", text: "Use blue?" },
-      { role: "user", text },
+      { role: "user", text, unread: false },
     ],
   });
 });
+
+it.each([false, true])(
+  "distinguishes a saved-session voice resume from identical browser input (unread_only: %s)",
+  async (unread_only) => {
+    const session = "saved";
+    const text = "Use green";
+    const { workspace, call } = await fixture([saved(session)]);
+    await workspace.send(session, text, { behavior: "followUp" });
+    const browserId = (await workspace.voiceOverview())[0]?.last_update?.id;
+    await workspace.stop(session);
+    expect(await call("list_sessions")).toMatchObject({ sessions: [] });
+
+    await call("send_message", { session, text });
+    expect(await call("list_sessions")).toMatchObject({
+      sessions: [{ id: session, unread: 3 }],
+    });
+    const unread = [
+      { id: "u", unread: true },
+      { id: "a", unread: true },
+      { id: browserId, role: "user", text, unread: true },
+    ];
+    expect(await call("get_session", { session, unread_only })).toMatchObject({
+      unread: 3,
+      messages: unread_only
+        ? unread
+        : [...unread, { role: "user", text, unread: false }],
+    });
+    expect(await call("list_sessions")).toMatchObject({
+      sessions: [{ id: session, unread: 0 }],
+    });
+  },
+);
 
 it("does not retry a resumed steer when acceptance is uncertain", async () => {
   const session = "saved";
@@ -446,6 +487,7 @@ it("does not retry a resumed steer when acceptance is uncertain", async () => {
   expect(JSON.stringify(reply)).not.toContain("private error");
   expect(attempt).toHaveBeenCalledExactlyOnceWith(session, text, {
     behavior: "steer",
+    voice: true,
   });
   expect(await call("list_sessions")).toMatchObject({
     sessions: [{ id: session, queued: 0 }],
@@ -534,6 +576,12 @@ it("disambiguates worktrees, creates only in known folders, and returns the new 
     cwd: "/trees/feature",
     name: "Feature",
   });
+  expect(
+    await call("get_session", { session: "new-1", unread_only: true }),
+  ).toMatchObject({ unread: 0, messages: [] });
+  expect(await call("get_session", { session: "new-1" })).toMatchObject({
+    messages: [{ role: "user", text: "Go", unread: false }],
+  });
   const failed = vi
     .spyOn(workspace, "sendLive")
     .mockRejectedValue(new Error("private error"));
@@ -583,4 +631,72 @@ it("defaults to eight complete messages, reports the last failure and omits sour
   expect(await call("list_sessions")).toMatchObject({
     sessions: [{ unread: 2, error: "Provider unavailable" }],
   });
+});
+
+it("uses the filtered ending beyond 32k, never a clipped question or the tail of source", async () => {
+  const item = saved("live");
+  const hidden = "hidden".repeat(6000);
+  item.entries.push(
+    assistantEntry(
+      "closed",
+      "a",
+      `Ready.\n\`\`\`ts\n${hidden}?\n\`\`\`\n<script>${hidden}?</script>\n**Deploy now?**`,
+      1,
+    ),
+    assistantEntry(
+      "cut",
+      "closed",
+      `OK${" ".repeat(31997)}? No, done.\n~~~html\n${hidden}?`,
+      1,
+    ),
+  );
+  const { call, workspace } = await fixture([item]);
+  const session = "live";
+  const list = await call("list_sessions");
+  expect(list).toMatchObject({
+    sessions: [{ last_update: { text: "OK ? No, done." } }],
+  });
+  expect(JSON.stringify(list)).not.toContain("possible_question");
+  expect(await call("get_session", { session, count: 2 })).toMatchObject({
+    messages: [{ text: "Ready. Deploy now?" }, { text: "OK ? No, done." }],
+  });
+  await workspace.navigateTree(session, "closed");
+  expect(await call("list_sessions")).toMatchObject({
+    sessions: [
+      {
+        attention: "possible_question",
+        last_update: { text: "Ready. Deploy now?" },
+      },
+    ],
+  });
+});
+
+it("does not consume gaps or suppress identical non-voice messages when submitting or paging", async () => {
+  const { call, root, restart, connect, workspace } = await fixture();
+  const session = "live";
+  const file = join(root, "web-pi/voice-reads.json");
+  await call("send_message", { session, text: "Build the map" });
+  expect(await call("list_sessions")).toMatchObject({
+    sessions: [{ unread: 2 }],
+  });
+  await expect(stat(file)).rejects.toMatchObject({ code: "ENOENT" });
+  const own = await call("get_session", { session, count: 1 });
+  expect(own).toMatchObject({
+    unread: 2,
+    messages: [{ role: "user", text: "Build the map", unread: false }],
+  });
+  const id = (own as { messages: [{ id: string }] }).messages[0].id;
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ live: [id] });
+  restart();
+  const fresh = (await connect()).call;
+  expect(
+    await fresh("get_session", { session, before: id, unread_only: true }),
+  ).toMatchObject({ messages: [{ id: "u" }, { id: "a" }] });
+  expect(
+    await fresh("get_session", { session, unread_only: true }),
+  ).toMatchObject({ unread: 2, messages: [{ id: "u" }, { id: "a" }] });
+  await workspace.navigateTree(session, "a");
+  expect(
+    await fresh("get_session", { session, before: id }, true),
+  ).toMatchObject({ error: expect.stringContaining("cursor") as unknown });
 });

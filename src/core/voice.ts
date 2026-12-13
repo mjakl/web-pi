@@ -1,18 +1,19 @@
 import { stripAnsi } from "./ansi.ts";
 import { baseName } from "./file-types.ts";
-import type { LiveStatus } from "./ports.ts";
+import type { LiveSnapshot, LiveStatus } from "./ports.ts";
 import { processBadge } from "./processes.ts";
 import { projectKeyOf, type SessionSummary } from "./sessions.ts";
 import { displaySkillPrompt } from "./skill-prompt.ts";
 import { preview } from "./transcript.ts";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+
+export const VOICE_PROMPT = "web-pi:voice-prompt";
 
 // A speech preview, not a markdown renderer. Drop source blocks rather than
 // spending the whole budget on the beginning of a diff or an HTML artifact.
-function speech(text: string, limit: number): string {
+function prose(text: string): string {
   const lines: string[] = [];
   let fence = "";
-  for (const line of stripAnsi(text.slice(0, 32000)).split("\n")) {
+  for (const line of stripAnsi(text).split("\n")) {
     const trimmed = line.trim();
     if (fence) {
       if (trimmed.startsWith(fence)) fence = "";
@@ -32,20 +33,34 @@ function speech(text: string, limit: number): string {
     if (/^(?: {4}|\t|[+-]\S)/.test(line)) continue;
     lines.push(line);
   }
-  return preview(
-    lines
-      .join(" ")
-      .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, " ")
-      .replaceAll(
-        /<(script|style|pre|code|svg)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,
-        " ",
-      )
-      .replaceAll(/<[^>]+>/g, " ")
-      .replaceAll(/`[^`]*`/g, " ")
-      .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-      .replaceAll(/[*#]+/g, " "),
-    limit,
-  );
+  return lines
+    .join(" ")
+    .replaceAll(/<!--[\s\S]*?(?:-->|$)/g, " ")
+    .replaceAll(
+      /<(script|style|pre|code|svg)\b[^<>]*>[\s\S]*?(?:<\/\1>|$)/gi,
+      " ",
+    )
+    .replaceAll(/<[^<>]+>/g, " ")
+    .replaceAll(/`[^`]*`/g, " ")
+    .replaceAll(/!?\[([^[\]]*)\]\([^)[]*\)/g, "$1")
+    .replaceAll(/[*#]+/g, " ")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+}
+
+function speech(text: string, limit: number): string {
+  return preview(prose(text.slice(0, 32000)), limit);
+}
+
+// Filter before cutting: an arbitrary tail could start inside source. Keep
+// the actual end of the prose, never a question mark at a clipping boundary.
+function answer(text: string, limit: number): string {
+  const line = prose(text);
+  if (line.length <= limit) return line;
+  const lead = Math.floor(limit / 3);
+  const tail = preview(line, -(limit - lead));
+  // preview adds an ellipsis at each cut; keep just one between the parts.
+  return `${preview(line, lead)} ${tail.slice(1)}`;
 }
 
 export function voiceIdentity(summary: SessionSummary, first: string) {
@@ -66,7 +81,20 @@ export function voiceIdentity(summary: SessionSummary, first: string) {
 
 // Keep references until we know the page: don't render every message, serialize
 // tools, or inspect a streaming partial to answer an overview request.
-function conversation(branch: readonly SessionEntry[]) {
+type History = Pick<LiveSnapshot, "branch" | "entries">;
+function conversation({ branch, entries }: History) {
+  // Provenance belongs to the exact user entry, even on a branch that
+  // shares that entry but not its subsequent metadata.
+  const own = new Set<string>();
+  for (const entry of entries) {
+    if (
+      entry.type === "custom" &&
+      entry.customType === VOICE_PROMPT &&
+      entry.parentId &&
+      entry.data === entry.parentId
+    )
+      own.add(entry.parentId);
+  }
   const messages = [];
   let failure: string | undefined;
   for (const entry of branch) {
@@ -89,7 +117,12 @@ function conversation(branch: readonly SessionEntry[]) {
           )
     )
       continue;
-    messages.push({ id: entry.id, at: entry.timestamp, message });
+    messages.push({
+      id: entry.id,
+      at: entry.timestamp,
+      message,
+      own: message.role === "user" && own.has(entry.id),
+    });
   }
   const first = messages.find((item) => item.message.role === "user");
   return { messages, failure, first };
@@ -107,20 +140,23 @@ function rawText({ message }: Message) {
   return message.role === "user" ? displaySkillPrompt(raw).text : raw;
 }
 function spoken(item: Message, limit: number) {
+  const raw = rawText(item);
+  const text =
+    item.message.role === "assistant" ? answer(raw, limit) : speech(raw, limit);
   return {
     id: item.id,
     at: item.at,
     role: item.message.role,
-    text: speech(rawText(item), limit) || "[non-prose omitted]",
+    text: text || "[non-prose omitted]",
   };
 }
 
 export function voiceOverviewRow(
   summary: SessionSummary,
-  branch: readonly SessionEntry[],
-  status: LiveStatus,
+  snapshot: LiveSnapshot,
 ) {
-  const { messages, failure, first } = conversation(branch);
+  const { status } = snapshot;
+  const { messages, failure, first } = conversation(snapshot);
   const last = messages.at(-1);
   const update = last && spoken(last, 220);
   return {
@@ -139,7 +175,7 @@ export function voiceOverviewRow(
     queued: status.queue.length,
     error: currentErrors(failure, status)[0],
     last_update: update,
-    entryIds: messages.map((item) => item.id),
+    entryIds: messages.filter((item) => !item.own).map((item) => item.id),
   };
 }
 
@@ -178,17 +214,17 @@ export type VoicePage = {
 
 export function voiceDetail(
   summary: SessionSummary,
-  branch: readonly SessionEntry[],
+  history: History,
   status: LiveStatus | undefined,
   options: VoicePage,
 ) {
-  const { messages, failure, first } = conversation(branch);
+  const { messages, failure, first } = conversation(history);
   const end =
     options.before === undefined
       ? messages.length
       : messages.findIndex((item) => item.id === options.before);
   if (end < 0) throw new RangeError("Cursor not on the active branch");
-  const unread = (item: Message) => !options.seen.has(item.id);
+  const unread = (item: Message) => !item.own && !options.seen.has(item.id);
   const earlier = messages.slice(0, end);
   const matches = options.unreadOnly ? earlier.filter(unread) : earlier;
   const page = matches.slice(-options.count);

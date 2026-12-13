@@ -234,7 +234,8 @@ export function voiceTools(
     try {
       // Only a known stopped target may open a writer. Never fall back to
       // send() if Stop wins a race with a live submission.
-      if (target === "stopped") await workspace.send(id, prompt, { behavior });
+      if (target === "stopped")
+        await workspace.send(id, prompt, { behavior, voice: true });
       else if (!(await workspace.sendLive(id, prompt, behavior, name)))
         return problem("Session no longer live; prompt not sent.", details);
       return result({ ...details, accepted: true });
@@ -276,7 +277,7 @@ export function voiceTools(
     "get_session",
     {
       description:
-        "Latest active-branch user/assistant previews, oldest first. Marks only returned messages read for voice. Use next_before as before for non-consuming older pages; repeat unread_only without before to catch up.",
+        "Latest active-branch user/assistant previews, oldest first. Voice prompts are already read. Marks only returned messages read for voice. Use next_before as before for non-consuming older pages; repeat unread_only without before to catch up.",
       inputSchema: detailInput,
     },
     (input) => run(() => detail(input)),
@@ -325,7 +326,7 @@ export function voiceTools(
     "interrupt_session",
     {
       description:
-        "Request abort of the current turn or shell in a live session, not session shutdown or deletion. Does not close dialogs.",
+        "Request abort of an active turn, retry, shell, compaction or deferred prompt dispatch. Unsent prompts remain recallable. Idle sessions return abort_requested: false, even with a paused queue. Does not close dialogs, shut down or delete the session.",
       inputSchema: z.strictObject({ session }),
     },
     ({ session }) =>
@@ -337,8 +338,8 @@ export function voiceTools(
             rows,
             "Use an exact live session ID to interrupt.",
           );
-        await workspace.abort(session);
-        return result({ id: session, abort_requested: true });
+        const requested = await workspace.interruptLive(session);
+        return result({ id: session, abort_requested: requested });
       }, true),
   );
   return server;

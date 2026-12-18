@@ -170,7 +170,7 @@ describe("web-pi flags", () => {
         ),
       ).rejects.toMatchObject({
         code: 1,
-        stderr: `web-pi: port ${String(port)} is already in use\n`,
+        stderr: `web-pi standalone: shutting down (port ${String(port)} is already in use)\n`,
       });
       expect(await readdir(home)).toEqual([]);
     } finally {

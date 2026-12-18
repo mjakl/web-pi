@@ -6,12 +6,13 @@ import {
   type LoadExtensionsResult,
   type SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { SERVICE_NOTIFICATION_ENV } from "@/service-notifications";
 import { delimiter, join } from "node:path";
 
 // A shell command a project runs must see the project's environment, not the
 // web server's. See docs/adr/0001-project-command-environment.md.
 
-const DROPPED = new Set(["PORT", "NODE_ENV"]);
+const DROPPED = new Set(["PORT", "NODE_ENV", ...SERVICE_NOTIFICATION_ENV]);
 
 function isDropped(name: string, platform: NodeJS.Platform): boolean {
   const key = platform === "win32" ? name.toUpperCase() : name;

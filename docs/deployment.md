@@ -89,6 +89,22 @@ ready, so `systemctl restart` reports failed startup. Node 24 and
 `systemd-notify` must already be installed; mise selects the installed Node, not
 a system Pi.
 
+Keep `NotifyAccess=all` in the units so the startup helper can announce
+readiness. The same message sets `NOTIFYACCESS=main` (systemd 254+), so the
+manager ignores later notifications such as a tool's `STOPPING=1`.
+
+On all versions, `web-pi-service` keeps the notification environment out of
+release selection. Every role removes `NOTIFY_SOCKET`, `WATCHDOG_PID` and
+`WATCHDOG_USEC` before loading Pi and passes the socket only to the readiness
+helper. On older managers this is the only protection. When upgrading, also
+replace the installed `web-pi-service` launcher. Each role picks up the changes
+on restart.
+
+The journal records the role and reason for shutdown, including a received
+`SIGINT` or `SIGTERM`. A manager can enter its stop sequence without sending
+those signals. `SIGKILL` cannot be caught or logged by web-pi; check the unit
+journal for timeouts and forced kills.
+
 `mise exec` puts its selected tools first on `PATH`. If an upgrade removes a
 startup path or a tool is added later, both services can find it through
 `%h/.local/share/mise/shims`. If mise uses a different shims directory (for

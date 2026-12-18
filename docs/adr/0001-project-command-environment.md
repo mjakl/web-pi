@@ -16,11 +16,20 @@ commands look right and behave differently than they would in a terminal.
 
 ## Decision
 
-`src/adapters/pi/bash-env.ts` sanitises the environment for both paths:
+A tool that inherits `NOTIFY_SOCKET` can inadvertently stop the service with
+`STOPPING=1`. Before loading the SDK or extensions, `src/server.ts` removes
+`NOTIFY_SOCKET`, `WATCHDOG_PID` and `WATCHDOG_USEC` from the ambient
+environment. Only a private readiness callback crosses the bundle boundary. It
+gives the socket solely to the helper that announces readiness and
+[narrows notification access](../deployment.md#systemd-installation-and-first-cutover).
 
-- `PORT`, `NODE_ENV`, and every `WEB_PI_*` variable are removed (compared
-  case-insensitively on Windows, where variable names are). That helper behavior
-  does not imply Windows support; web-pi currently targets POSIX systems.
+`src/adapters/pi/bash-env.ts` sanitises both built-in shell paths, including
+explicit command environments:
+
+- The three notification variables, `PORT`, `NODE_ENV`, and every `WEB_PI_*`
+  variable are removed (compared case-insensitively on Windows, where variable
+  names are). That helper behavior does not imply Windows support; web-pi
+  currently targets POSIX systems.
 - `<agentDir>/bin` is prepended to `PATH` when it is not already there, so tools
   an extension installed are found, as they are in Pi's terminal.
 - Everything else — `PATH`, Pi's own `PI_*` session metadata, per-command

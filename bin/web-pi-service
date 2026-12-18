@@ -1,6 +1,11 @@
 #!/bin/sh
 # Installed beside web-pi-release.js; systemd puts Node 24 on PATH via mise.
 set -eu
+# Keep the channel out of flock and release selection. Only the final exec
+# hands it to the guarded Node bootstrap; web-pi does not run a watchdog.
+unset notify_socket
+notify_socket=${NOTIFY_SOCKET-}
+unset NOTIFY_SOCKET WATCHDOG_PID WATCHDOG_USEC
 role=${1:?Expected web, backend or mcp}
 shift
 root=${WEB_PI_RELEASE_ROOT:-"$HOME/.local/share/web-pi"}
@@ -16,4 +21,5 @@ selection=$role
 if [ "$role" = mcp ]; then selection=web; fi
 package=$(/usr/bin/flock "$root/.publication.lock" node "$(dirname "$0")/web-pi-release.js" select "$root" "$selection")
 cd "$package"
+if [ -n "$notify_socket" ]; then export NOTIFY_SOCKET="$notify_socket"; fi
 exec node "$package/bin/web-pi.js" --role "$role" "$@"

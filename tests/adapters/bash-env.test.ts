@@ -8,6 +8,9 @@ describe("sanitizeCommandEnvironment", () => {
         PATH: "/usr/bin",
         PORT: "30141",
         NODE_ENV: "production",
+        NOTIFY_SOCKET: "@fake",
+        WATCHDOG_PID: "123",
+        WATCHDOG_USEC: "1000",
         WEB_PI_RUNTIME: "fake",
         PI_SESSION_ID: "abc",
         HOME: "/home/dev",
@@ -17,6 +20,9 @@ describe("sanitizeCommandEnvironment", () => {
     );
     expect(clean["PORT"]).toBeUndefined();
     expect(clean["NODE_ENV"]).toBeUndefined();
+    expect(clean["NOTIFY_SOCKET"]).toBeUndefined();
+    expect(clean["WATCHDOG_PID"]).toBeUndefined();
+    expect(clean["WATCHDOG_USEC"]).toBeUndefined();
     expect(clean["WEB_PI_RUNTIME"]).toBeUndefined();
     expect(clean["PI_SESSION_ID"]).toBe("abc");
     expect(clean["HOME"]).toBe("/home/dev");

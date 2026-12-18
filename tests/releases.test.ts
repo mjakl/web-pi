@@ -175,3 +175,30 @@ it("the optional MCP launcher follows web-current without promoting the pending 
   expect(stdout).toContain('"--role","mcp"');
   expect(await readlink(join(root, "backend-next"))).toBe(web);
 });
+
+it("keeps notification variables out of release selection and hands only the socket to Node", async () => {
+  await fixture();
+  // Stand in for both the selector and selected package. Nothing is started.
+  await writeFile(
+    join(root, "node"),
+    `#!/bin/sh
+if [ "$2" = select ]; then
+    test -z "$NOTIFY_SOCKET$WATCHDOG_PID$WATCHDOG_USEC" || exit 1
+    echo "$WEB_PI_RELEASE_ROOT"
+else
+    echo "$NOTIFY_SOCKET:$WATCHDOG_PID:$WATCHDOG_USEC"
+fi
+`,
+    { mode: 0o755 },
+  );
+  const { stdout } = await execute("sh", ["bin/web-pi-service", "backend"], {
+    env: {
+      PATH: `${root}:/usr/bin`,
+      WEB_PI_RELEASE_ROOT: root,
+      NOTIFY_SOCKET: join(root, "notify"),
+      WATCHDOG_PID: "123",
+      WATCHDOG_USEC: "1000",
+    },
+  });
+  expect(stdout.trim()).toBe(`${join(root, "notify")}::`);
+});

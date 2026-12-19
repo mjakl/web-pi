@@ -64,6 +64,44 @@ describe("host configuration", () => {
   );
 });
 
+describe("session link origins", () => {
+  it("only reads public aliases for the web and standalone roles", () => {
+    expect(loadConfig({}).sessionLinkOrigins).toBeUndefined();
+    const env = {
+      WEB_PI_SESSION_LINK_ORIGINS:
+        " https://pi.example, http://localhost:30143 ",
+    };
+    for (const role of ["web", "standalone"])
+      expect(
+        loadConfig({ ...env, WEB_PI_ROLE: role }).sessionLinkOrigins,
+      ).toEqual(["https://pi.example", "http://localhost:30143"]);
+    for (const role of ["backend", "mcp"])
+      expect(
+        loadConfig({ WEB_PI_ROLE: role, WEB_PI_SESSION_LINK_ORIGINS: "*" })
+          .sessionLinkOrigins,
+      ).toBeUndefined();
+  });
+
+  it.each([
+    "",
+    "*",
+    "https://*.example",
+    "ftp://pi.example",
+    "pi.example",
+    "https://user:pass@pi.example",
+    "https://pi.example/",
+    "https://pi.example/path",
+    "https://pi.example?query",
+    "https://pi.example#hash",
+    "https://PI.example",
+    "https://pi.example:443",
+  ])("rejects a noncanonical or unsafe entry %j", (entry) => {
+    expect(() =>
+      loadConfig({ WEB_PI_SESSION_LINK_ORIGINS: `http://localhost,${entry}` }),
+    ).toThrow("WEB_PI_SESSION_LINK_ORIGINS");
+  });
+});
+
 describe("MCP configuration", () => {
   it("has a separate loopback default and accepts only exact HTTPS tunnel origins", () => {
     const env = { WEB_PI_ROLE: "mcp" };

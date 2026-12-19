@@ -14,6 +14,43 @@ import { htmxBrowser } from "#/web/htmx4-browser";
 import { open, streamingFixture } from "#/web/fixtures/streaming";
 import { disconnectable } from "#/web/fixtures/disconnect";
 
+it("localizes session links in existing answers, live morphs and settled history", async () => {
+  const origin = "http://htmx.test";
+  const alias = "https://pi.example";
+  const f = await streamingFixture(1, [origin, alias]);
+  f.finish(`[saved](${alias}/sessions/old)`, false);
+  f.agentRun([]);
+  const { document, firstFrame } = await open(f);
+  await firstFrame;
+  const link = (region: string) =>
+    document.querySelector(`${region} a[data-markdown-link]`);
+  expect(link("#messages")?.getAttribute("href")).toBe(
+    `${origin}/sessions/old`,
+  );
+  for (const id of ["worker", "worker-2"]) {
+    f.update(
+      {
+        partial: {
+          ...required(f.snapshot.partial),
+          content: [
+            { type: "text", text: `[running](${alias}/sessions/${id})` },
+          ],
+        },
+      },
+      "activity",
+    );
+    await expect
+      .poll(() => link("#turn-live")?.getAttribute("href"))
+      .toBe(`${origin}/sessions/${id}`);
+    expect(link("#turn-live")?.getAttribute("target")).toBe("_self");
+  }
+  f.finish(`${alias}/sessions/result#done`);
+  await expect
+    .poll(() => link("#entry-a2")?.getAttribute("href"))
+    .toBe(`${origin}/sessions/result#done`);
+  expect(link("#entry-a2")?.getAttribute("target")).toBe("_self");
+});
+
 it("recovers a canonical answer settled between page render and initial subscription", async () => {
   const f = await streamingFixture();
   f.runningTools();

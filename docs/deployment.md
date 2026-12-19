@@ -174,6 +174,25 @@ assume an older terminal Pi can read sessions subsequently changed by a newer
 bundled Pi. Keep backups and one writer per session; downgrading web-pi does not
 undo newer writes.
 
+## Session link aliases
+
+If one instance has multiple addresses (for example, a Tailnet and a Cloudflare
+hostname), list **both** in the web or standalone process environment:
+
+```sh
+WEB_PI_SESSION_LINK_ORIGINS=https://pi.tail.example,https://pi.example.com
+```
+
+Use comma-separated canonical HTTP(S) origins: lowercase scheme and host, port
+only if non-default, no credentials, wildcards, path, trailing slash, query or
+fragment. Invalid entries prevent startup. The list is visible in page HTML.
+
+Restart web or standalone and reload the page. When both the browser origin and
+link origin are listed, absolute `/sessions/<id>` links in Markdown and linked
+tool output open on the current origin in the same tab, including in old
+conversations. Query strings and fragments are kept. Unset by default; this
+changes neither access control nor proxy behavior.
+
 ## Claude Voice MCP (optional)
 
 Claude can manage the same long-lived sessions from separate voice calls. This

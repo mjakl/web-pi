@@ -1,13 +1,16 @@
+import { isSessionId } from "@core/sessions";
 import { settledContent } from "./htmx.ts";
 
-function updateLinks(root: Element): void {
-  const selector = "a[data-markdown-link]";
-  for (const link of [root, ...root.querySelectorAll(selector)]) {
-    if (!(link instanceof HTMLAnchorElement) || !link.matches(selector))
-      continue;
-    // The browser's origin also covers deployments behind a reverse proxy.
-    link.target = link.origin === location.origin ? "_self" : "_blank";
-  }
+/**
+ * Keep the literal query and fragment, and reject credentials and dot segments
+ * that the browser's parsed origin and pathname would otherwise hide.
+ */
+function sessionPath(link: HTMLAnchorElement): string | undefined {
+  const href = link.getAttribute("href") ?? "";
+  const prefix = `${link.origin}/sessions/`;
+  if (!href.startsWith(prefix)) return undefined;
+  const [id] = href.slice(prefix.length).split(/[?#]/, 1);
+  return isSessionId(id) ? href.slice(link.origin.length) : undefined;
 }
 
 /**
@@ -66,6 +69,29 @@ function restoreLoadedImages(): void {
 }
 
 export function setUpMarkdownLinks(): void {
+  const origins = new Set(
+    document.documentElement.dataset["sessionLinkOrigins"]?.split(","),
+  );
+  const enabled = origins.has(location.origin);
+  const selector = enabled
+    ? "a[data-markdown-link], a.tool-inline-url"
+    : "a[data-markdown-link]";
+  function updateLinks(root: Element): void {
+    for (const link of [root, ...root.querySelectorAll(selector)]) {
+      if (!(link instanceof HTMLAnchorElement) || !link.matches(selector))
+        continue;
+      const path =
+        enabled && origins.has(link.origin) ? sessionPath(link) : undefined;
+      if (path !== undefined) {
+        // Rewrite the anchor itself so copying and modified clicks stay native.
+        if (link.origin !== location.origin) link.href = location.origin + path;
+        link.target = "_self";
+      } else if (link.hasAttribute("data-markdown-link")) {
+        link.target = link.origin === location.origin ? "_self" : "_blank";
+      }
+    }
+  }
+
   document.addEventListener("click", loadRemoteImage);
   updateLinks(document.body);
   document.addEventListener("htmx:after:process", (event) => {

@@ -25,8 +25,13 @@ const THEME_SCRIPT = `var t=document.documentElement.dataset.theme;if(t==="dark"
 export function HtmlLayout({
   assets,
   settings,
+  sessionLinkOrigins,
   children,
-}: PropsWithChildren<{ assets: StaticAssets; settings: WebSettings }>) {
+}: PropsWithChildren<{
+  assets: StaticAssets;
+  settings: WebSettings;
+  sessionLinkOrigins?: readonly string[];
+}>) {
   return (
     // `translate=no` on both elements: a page translation would rewrite the
     // transcript under the reader.
@@ -34,6 +39,7 @@ export function HtmlLayout({
       lang="en"
       translate="no"
       class="notranslate"
+      data-session-link-origins={sessionLinkOrigins?.join(",")}
       data-theme={settings.theme}
       data-sound={String(settings.sound)}
     >

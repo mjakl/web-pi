@@ -187,6 +187,7 @@ export function createWebApp(deps: WebDeps) {
       return (
         <HtmlLayout
           assets={assets}
+          sessionLinkOrigins={deps.sessionLinkOrigins}
           settings={await deps.workspace.webSettings()}
         >
           {children}

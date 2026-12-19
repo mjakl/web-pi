@@ -87,6 +87,7 @@ if (config.role === "backend") {
   const app = createWebApp({
     workspace: connection.workspace,
     staticRoot: config.staticRoot,
+    sessionLinkOrigins: config.sessionLinkOrigins,
     defaultCwd: config.defaultCwd,
     home: homedir(),
   });

@@ -29,6 +29,7 @@ export type WebDeps = {
   workspace: WorkspaceConnection;
   /** Directory served under /static. */
   staticRoot: string;
+  sessionLinkOrigins?: readonly string[];
   /** Suggested working folder for new sessions. */
   defaultCwd: string;
   /** The reader's home folder, for shortening paths on screen. */

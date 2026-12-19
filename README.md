@@ -222,7 +222,9 @@ before starting a rebuilt version against your existing data.
 
 Environment: `WEB_PI_HOST`, `WEB_PI_PORT`, `WEB_PI_RUNTIME`,
 `WEB_PI_DEFAULT_CWD` (home by default), `PI_CODING_AGENT_DIR` (defaults to Pi's
-agent directory), and `WEB_PI_NOTIFICATION_GRACE_PERIOD` (see
+agent directory), `WEB_PI_SESSION_LINK_ORIGINS` (see
+[session link aliases](docs/deployment.md#session-link-aliases)), and
+`WEB_PI_NOTIFICATION_GRACE_PERIOD` (see
 [the grace period](docs/deployment.md#completion-notification-grace-period)).
 Server-side HTTP honors `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`.
 

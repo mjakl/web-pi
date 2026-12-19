@@ -13,7 +13,10 @@ import { nextEvent, required } from "#/web/helpers";
 import { htmxBrowser } from "#/web/htmx4-browser";
 
 /** Manually advanced snapshots, real workspace projections and HTTP routes. */
-export async function streamingFixture(renderIntervalMs = 1) {
+export async function streamingFixture(
+  renderIntervalMs = 1,
+  sessionLinkOrigins?: string[],
+) {
   const world = createFakeWorld();
   const workspace = createWorkspace(world);
   const id = await workspace.createSession("/fixture");
@@ -51,6 +54,7 @@ export async function streamingFixture(renderIntervalMs = 1) {
     defaultCwd: "/fixture",
     staticRoot: "static",
     renderIntervalMs,
+    sessionLinkOrigins,
   });
   const emit = (type: LiveEvent["type"] = "activity") => {
     for (const listener of listeners) listener({ type });

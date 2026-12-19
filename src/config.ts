@@ -7,6 +7,8 @@ export type Config = {
   port: number;
   role: "standalone" | "web" | "backend" | "mcp";
   mcpOrigin?: string;
+  /** Public origins of this instance, shared with the browser. */
+  sessionLinkOrigins?: string[];
   socketPath: string;
   /** Pi's agent directory (~/.pi/agent or PI_CODING_AGENT_DIR). */
   agentDir: string;
@@ -38,6 +40,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(
       "WEB_PI_MCP_ORIGIN must be an HTTPS origin without a path or trailing slash",
     );
+  const sessionLinkOrigins =
+    role === "web" || role === "standalone"
+      ? env["WEB_PI_SESSION_LINK_ORIGINS"]
+          ?.split(",")
+          .map((value) => value.trim())
+      : undefined;
+  for (const origin of sessionLinkOrigins ?? []) {
+    if (
+      !/^https?:\/\//.test(origin) ||
+      origin.includes("*") ||
+      URL.parse(origin)?.origin !== origin
+    )
+      throw new Error(
+        "WEB_PI_SESSION_LINK_ORIGINS must list comma-separated canonical HTTP(S) origins without wildcards, paths or trailing slashes",
+      );
+  }
   const host = env["WEB_PI_HOST"] ?? "127.0.0.1";
   // listen() takes an empty host as every interface.
   if (host.trim() === "") throw new Error("WEB_PI_HOST must not be empty");
@@ -70,6 +88,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     notificationGracePeriodMs: Number(graceMinutes) * 60_000,
     role,
     mcpOrigin,
+    sessionLinkOrigins,
     socketPath,
     host,
     port,

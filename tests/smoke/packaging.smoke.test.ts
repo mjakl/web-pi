@@ -166,6 +166,7 @@ beforeAll(async () => {
     PATH: path,
     HOME: home,
     PI_CODING_AGENT_DIR: agentDir,
+    WEB_PI_SESSION_LINK_ORIGINS: "https://pi.example,https://alias.example",
     PI_OFFLINE: "1",
     PI_SKIP_VERSION_CHECK: "1",
   };
@@ -346,9 +347,19 @@ it("serves the index and the stored session", async () => {
   const index = await fetch(origin);
   expect(index.status).toBe(200);
   expect(await index.text()).toContain("<html");
-  const session = await fetch(`${origin}/sessions/${sessionId}`);
+  const session = await fetch(`${origin}/sessions/${sessionId}`, {
+    headers: {
+      "X-Forwarded-Host": "other.example",
+      "X-Forwarded-Proto": "https",
+    },
+  });
   expect(session.status).toBe(200);
-  expect(await session.text()).toContain("Packaged fixture session");
+  const html = await session.text();
+  expect(html).toContain("Packaged fixture session");
+  expect(html).not.toContain("other.example");
+  expect(/data-session-link-origins="([^"]*)"/.exec(html)?.[1]).toBe(
+    "https://pi.example,https://alias.example",
+  );
 });
 
 it("serves the built assets and the manifest", async () => {

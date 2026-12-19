@@ -1,3 +1,4 @@
+import { linkifyPlainText } from "@core/linkify";
 import { renderMarkdown } from "@web/markdown";
 import { setUpTranscript } from "@web/client/transcript";
 import { setUpFiles } from "@web/client/files";
@@ -9,6 +10,14 @@ function anchor(): HTMLAnchorElement {
   if (!(link instanceof HTMLAnchorElement))
     throw new Error("Expected an anchor");
   return link;
+}
+
+const alias = "https://pi.example";
+const path = "/sessions/worker_1.a-b?key=a%2Fb&key=c+d#answer";
+
+function enableAliases(): void {
+  document.documentElement.dataset["sessionLinkOrigins"] =
+    `${location.origin},${alias}`;
 }
 
 describe("Markdown web links", () => {
@@ -45,8 +54,11 @@ describe("Markdown web links", () => {
   });
 
   it("leaves primary, modified, middle-click and context-menu handling to the browser", () => {
-    mount(renderMarkdown(`[go](${location.origin}/elsewhere#answer)`));
+    enableAliases();
+    mount(renderMarkdown(`[go](${alias}${path})`));
     setUpTranscript();
+    expect(anchor().href).toBe(location.origin + path);
+    expect(anchor().target).toBe("_self");
     const current = location.href;
     for (const [type, init] of [
       ["click", {}],
@@ -83,6 +95,89 @@ describe("Markdown web links", () => {
     const before = document.body.innerHTML;
     setUpTranscript();
     expect(document.body.innerHTML).toBe(before);
+  });
+});
+
+describe("session link aliases", () => {
+  it("localizes autolinks and tool URLs without changing transcript text", () => {
+    enableAliases();
+    const url = alias + path;
+    mount(renderMarkdown(`${url} <${url}>`) + linkifyPlainText(url));
+    const before = document.body.textContent;
+    setUpTranscript();
+    const links = document.querySelectorAll("a");
+    expect(links).toHaveLength(3);
+    for (const link of links) {
+      expect(link.href).toBe(location.origin + path);
+      expect(link.target).toBe("_self");
+    }
+    expect(document.body.textContent).toBe(before);
+  });
+
+  it("keeps same-origin tool links in a new tab by default", () => {
+    mount(linkifyPlainText(location.origin + path));
+    setUpTranscript();
+    expect(anchor().target).toBe("_blank");
+  });
+
+  it.each([undefined, alias, location.origin])(
+    "requires both origins in the list (%s)",
+    (origins) => {
+      if (origins)
+        document.documentElement.dataset["sessionLinkOrigins"] = origins;
+      mount(
+        renderMarkdown(`[go](${alias}${path})`) +
+          linkifyPlainText(alias + path),
+      );
+      const before = document.body.innerHTML;
+      setUpTranscript();
+      expect(document.body.innerHTML).toBe(before);
+    },
+  );
+
+  it("leaves lookalikes, credentials, unrelated links and invalid session paths alone", () => {
+    enableAliases();
+    const urls = [
+      `http://pi.example${path}`,
+      `${alias}:8443${path}`,
+      `${alias}.other.test${path}`,
+      `https://user:pass@pi.example${path}`,
+      `${alias}@other.test${path}`,
+      `${alias}/other/..${path}`,
+      `${alias}/settings?next=${path}`,
+      `${alias}/sessions/`,
+      `${alias}/sessions/-bad`,
+      `${alias}/sessions/${"a".repeat(129)}`,
+      `${alias}/sessions/a%2Fb`,
+      `${alias}/sessions/s1/`,
+      `${alias}/sessions/s1/events`,
+    ];
+    mount(
+      `${
+        renderMarkdown(urls.map((url) => `[go](${url})`).join(" ")) +
+        linkifyPlainText(`${alias}/settings ${location.origin}/settings`)
+      }<a href="${alias}/sessions/other" target="_blank">unmarked</a>`,
+    );
+    const before = document.body.innerHTML;
+    setUpTranscript();
+    expect(document.body.innerHTML).toBe(before);
+  });
+
+  it("handles processed tool anchors and same-origin settled siblings", () => {
+    enableAliases();
+    mount('<div id="turn"></div>');
+    setUpTranscript();
+    query("#turn").innerHTML = linkifyPlainText(alias + path);
+    htmxEvent(anchor(), "htmx:after:process");
+    expect(anchor().href).toBe(location.origin + path);
+    expect(anchor().target).toBe("_self");
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      linkifyPlainText(`${location.origin}/sessions/next`),
+    );
+    const sibling = query("body > a");
+    htmxEvent(query("#turn"), "htmx:after:settle", { newContent: [sibling] });
+    expect(sibling.getAttribute("target")).toBe("_self");
   });
 });
 

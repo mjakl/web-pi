@@ -234,14 +234,14 @@ export async function readSubmission(
   const images: ImageAttachment[] = [];
   const files: FileUpload[] = [];
   for (const file of uploads) {
-    const data = new Uint8Array(await file.arrayBuffer());
+    const data = await file.arrayBuffer();
     if (file.type.startsWith("image/")) {
       images.push({
         data: Buffer.from(data).toString("base64"),
         mimeType: file.type,
       });
     } else {
-      files.push({ name: file.name, data });
+      files.push({ name: file.name, data: new Uint8Array(data) });
     }
   }
   // Multipart uses CRLF; textareas expose LF. Keep the editor's line breaks.

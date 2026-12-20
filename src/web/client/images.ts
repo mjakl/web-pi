@@ -229,34 +229,55 @@ export function setUpImages(
       owner.querySelector("#recalled-images") ??
       document.getElementById("recalled-images");
     if (!target?.firstElementChild) return;
+    const room = Math.max(MAX_ATTACHMENTS - attached.length - draft.pending, 0);
     const recalled: File[] = [];
+    const sizes = attached.map((file) => ({ bytes: file.size }));
+    let left = 0;
+    const sizeProblems = new Set<string>();
     for (const item of target.querySelectorAll<HTMLElement>("[data-image]")) {
       const data = item.dataset["image"] ?? "";
       const mime = item.dataset["mime"] ?? "image/png";
       if (data === "") continue;
+      if (recalled.length >= room) {
+        left += 1;
+        continue;
+      }
       try {
-        const bytes = Uint8Array.from(atob(data), (c) => c.codePointAt(0) ?? 0);
+        const binary = atob(data);
+        const size = { bytes: binary.length };
+        const problem = attachmentLimitError([...sizes, size]);
+        if (problem) {
+          sizeProblems.add(problem);
+          continue;
+        }
+        // Avoid materializing an array of individual characters for large images.
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
         recalled.push(
           new File([bytes], `recalled.${mime.split("/")[1] ?? "png"}`, {
             type: mime,
           }),
         );
+        sizes.push(size);
       } catch {
         // A payload the browser cannot decode is simply not restored.
       }
     }
     target.replaceChildren();
-    // They join what is attached already, up to the same limit.
-    const room = Math.max(MAX_ATTACHMENTS - attached.length - draft.pending, 0);
-    const left = recalled.length - room;
+    if (sizeProblems.size > 0) {
+      showToast(
+        `Some recalled images were not attached. ${[...sizeProblems].join(" ")}`,
+        "warning",
+      );
+    }
     if (left > 0) {
       showToast(
         `At most ${String(MAX_ATTACHMENTS)} attachments per message: ${String(left)} recalled image${left === 1 ? " was" : "s were"} not attached.`,
         "warning",
       );
     }
-    if (room > 0 && recalled.length > 0) {
-      attached.push(...recalled.slice(0, room));
+    if (recalled.length > 0) {
+      attached.push(...recalled);
       notify();
     }
   };

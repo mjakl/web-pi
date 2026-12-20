@@ -427,11 +427,13 @@ export function mergeQueue<T extends { text: string; behavior: string }>(
   return [...fromSdk, ...mirrored.filter((message) => !seen.has(key(message)))];
 }
 
+const MIB = 1024 * 1024;
 export const MAX_ATTACHMENTS = 10;
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 50 * MIB;
+// Uploads are buffered, so the message budget is independent of the per-file cap.
+const MAX_TOTAL_ATTACHMENT_BYTES = 100 * MIB;
 // Leave room for multipart headers and the editor's text above the file budget.
-export const MAX_ATTACHMENT_REQUEST_BYTES =
-  MAX_ATTACHMENTS * MAX_ATTACHMENT_BYTES + 1024 * 1024;
+export const MAX_ATTACHMENT_REQUEST_BYTES = MAX_TOTAL_ATTACHMENT_BYTES + MIB;
 
 export function attachmentLimitError(
   attachments: readonly { bytes: number }[],
@@ -439,8 +441,15 @@ export function attachmentLimitError(
   if (attachments.length > MAX_ATTACHMENTS) {
     return `At most ${String(MAX_ATTACHMENTS)} attachments per message.`;
   }
-  if (attachments.some((file) => file.bytes > MAX_ATTACHMENT_BYTES)) {
-    return "Each attachment must be 10 MiB or smaller.";
+  let total = 0;
+  for (const { bytes } of attachments) {
+    if (bytes > MAX_ATTACHMENT_BYTES) {
+      return "Each attachment must be 50 MiB or smaller.";
+    }
+    total += bytes;
+  }
+  if (total > MAX_TOTAL_ATTACHMENT_BYTES) {
+    return "Attachments must total 100 MiB or less per message.";
   }
   return undefined;
 }

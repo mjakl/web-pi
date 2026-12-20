@@ -9,6 +9,7 @@ import {
   extractAtQuery,
   fileSearch,
   attachmentLimitError,
+  MAX_ATTACHMENT_REQUEST_BYTES,
   inputHistory,
   isFilePathQuery,
   parseBuiltin,
@@ -259,16 +260,25 @@ describe("shell commands and attachments", () => {
     expect(bashCommand("no bang")).toBeNull();
   });
 
-  it("limits all attachments to ten files of ten MiB each", () => {
-    const full = { bytes: 10 * 1024 * 1024 };
-    expect(attachmentLimitError(Array(10).fill(full))).toBeUndefined();
-    expect(attachmentLimitError(Array(11).fill(full))).toContain(
+  it("limits messages to ten attachments, including empty files", () => {
+    const empty = { bytes: 0 };
+    expect(attachmentLimitError(Array(10).fill(empty))).toBeUndefined();
+    expect(attachmentLimitError(Array(11).fill(empty))).toContain(
       "10 attachments",
     );
+  });
+
+  it("allows 50 MiB each and 100 MiB combined, with 1 MiB request headroom", () => {
+    const mib = 1024 * 1024;
+    const full = { bytes: 50 * mib };
+    expect(attachmentLimitError([full, full])).toBeUndefined();
     expect(attachmentLimitError([{ bytes: full.bytes + 1 }])).toContain(
-      "10 MiB",
+      "50 MiB",
     );
-    expect(attachmentLimitError([{ bytes: 0 }])).toBeUndefined();
+    expect(attachmentLimitError([full, full, { bytes: 1 }])).toContain(
+      "100 MiB",
+    );
+    expect(MAX_ATTACHMENT_REQUEST_BYTES).toBe(101 * mib);
   });
 });
 

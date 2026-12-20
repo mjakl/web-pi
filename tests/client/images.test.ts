@@ -21,6 +21,18 @@ function image(name: string, bytes = 16, type = "image/png"): File {
   return new File([new Uint8Array(bytes)], name, { type });
 }
 
+// Only the reported size matters for these limits, not the file contents.
+const fullSize = 50 * 1024 * 1024;
+function sizedFile(
+  name: string,
+  size: number,
+  type = "application/octet-stream",
+): File {
+  const file = new File(["x"], name, { type });
+  Object.defineProperty(file, "size", { value: size });
+  return file;
+}
+
 function chips(): HTMLElement[] {
   return [...byId("image-previews").querySelectorAll<HTMLElement>("img")];
 }
@@ -93,26 +105,40 @@ describe("adding attachments", () => {
     expect(images.count()).toBe(10);
   });
 
-  it("refuses an opaque file over ten megabytes without attempting compression", async () => {
+  it("accepts a 50 MiB image and file together but not one more byte", async () => {
+    const { images } = await load();
+    images.add([sizedFile("full.gif", fullSize, "image/gif")]);
+    await flush();
+    images.add([sizedFile("full.zip", fullSize)]);
+    await flush();
+    expect(images.count()).toBe(2);
+    expect(byId("toasts").textContent).toBe("");
+    images.add([image("extra.png", 1)]);
+    await flush();
+    expect(images.count()).toBe(2);
+    expect(input().files).toHaveLength(2);
+    expect(byId("toasts").textContent).toContain("100 MiB");
+  });
+
+  it("refuses an opaque file over 50 MiB without attempting compression", async () => {
     const { images } = await load();
     const bitmap = vi.fn();
     vi.stubGlobal("createImageBitmap", bitmap);
-    const huge = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "huge.zip");
+    const huge = sizedFile("huge.zip", fullSize + 1);
     images.add([huge]);
     await flush();
     expect(images.count()).toBe(0);
-    expect(byId("toasts").textContent).toContain("10 MiB or smaller");
+    expect(byId("toasts").textContent).toContain("50 MiB or smaller");
     expect(bitmap).not.toHaveBeenCalled();
   });
 
-  it("refuses an image over ten megabytes", async () => {
+  it("refuses an image over 50 MiB", async () => {
     const { images } = await load();
-    const huge = image("huge.gif", 1, "image/gif");
-    Object.defineProperty(huge, "size", { value: 11 * 1024 * 1024 });
+    const huge = sizedFile("huge.gif", fullSize + 1, "image/gif");
     images.add([huge]);
     await flush();
     expect(images.count()).toBe(0);
-    expect(byId("toasts").textContent).toContain("10 MiB or smaller");
+    expect(byId("toasts").textContent).toContain("50 MiB or smaller");
   });
 
   it("removes a chip by identity even while a later add is still downscaling", async () => {
@@ -203,9 +229,7 @@ describe("where images come from", () => {
     images.add([existing]);
     await flush();
     const transfer = new DataTransfer();
-    transfer.items.add(
-      new File([new Uint8Array(10 * 1024 * 1024 + 1)], "large.zip"),
-    );
+    transfer.items.add(sizedFile("large.zip", fullSize + 1));
     input().files = transfer.files;
     input().dispatchEvent(new Event("change"));
     await flush();
@@ -244,6 +268,18 @@ describe("where images come from", () => {
     expect(images.count()).toBe(1);
     expect(input().files?.[0]?.name).toBe("recalled.png");
     expect(byId("recalled-images").childElementCount).toBe(0);
+  });
+
+  it("only recalls images that fit alongside the draft's files", async () => {
+    const { images } = await load();
+    images.add([sizedFile("a", fullSize), sizedFile("b", fullSize - 1)]);
+    await flush();
+    byId("recalled-images").innerHTML =
+      `<span data-image="${btoa("a")}"></span>`.repeat(2);
+    htmxEvent(document.body, "htmx:after:settle");
+    expect(images.count()).toBe(3);
+    expect(input().files?.[2]?.name).toBe("recalled.png");
+    expect(byId("toasts").textContent).toContain("100 MiB");
   });
 
   it("adds recalled images after the attached ones, up to ten, and says what was left", async () => {

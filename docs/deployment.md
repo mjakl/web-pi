@@ -389,11 +389,17 @@ alongside sessions. Remove files manually only after confirming that no retained
 session, fork, clone or agent work needs them. Resetting the whole `web-pi/`
 folder also deletes uploads and breaks their recorded paths.
 
-The composer accepts at most **10 attachments of 10 MiB each**, images included,
-and bounds the whole multipart request at **101 MiB**. It buffers uploads in
-memory and has no total disk quota. These limits are not authentication or
-public-service abuse protection; keep the existing trusted-network or external
-authentication boundary described below.
+The composer accepts up to **10 attachments per message**, **50 MiB each** and
+**100 MiB combined**, images included. Uploads are buffered in memory. The **101
+MiB** multipart request limit leaves **1 MiB** for text and multipart headers at
+the full attachment budget. The backend RPC request limit is **150 MiB**,
+including base64-encoded images. There is no total disk quota. Keep the
+trusted-network or external authentication boundary described below; these
+limits do not protect a public service from abuse.
+
+Both web and backend validate attachment sizes. When upgrading, a web-only
+update leaves the old backend's per-file limit in effect until the backend also
+upgrades.
 
 ## Completion-notification grace period
 

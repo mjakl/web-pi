@@ -154,16 +154,17 @@ reading position can move the text below it.
   `src/web/routes/composer.tsx`). The browser filters the first **5,000** paths
   itself and asks the server, which searches the whole listing (up to
   **200,000** Git paths or **50,000** walked files), when a folder has more.
-- Attach up to **10 files, 10 MiB each**, including mixed image/file and
-  file-only messages. The complete multipart request is limited to **101 MiB**.
-  Images keep native inline image behavior and may be downscaled in the browser.
-  Other files are saved unchanged on the server; the message gives the agent
-  absolute filesystem paths, not their contents. Uploading does not execute or
-  extract files or guarantee the agent can understand every format. Attachment
-  drafts survive in-app navigation in memory, not a reload; remove them before
-  sending with their removal buttons. Text drafts persist per session or
-  new-session folder. See [upload retention](deployment.md#uploaded-files)
-  before removing server files.
+- Attach up to **10 files per message**, **50 MiB each** and **100 MiB total**.
+  Images and other files share these limits. The browser may downscale images
+  before checking their size. The complete multipart request, including text and
+  headers, is limited to **101 MiB**. File-only messages are supported. Images
+  remain inline. Other files are saved unchanged on the server; the message
+  gives the agent absolute filesystem paths, not their contents. Uploading does
+  not execute or extract files or guarantee the agent can understand every
+  format. Attachment drafts survive in-app navigation in memory, not a reload;
+  remove them before sending with their removal buttons. Text drafts persist per
+  session or new-session folder. See
+  [upload retention](deployment.md#uploaded-files) before removing server files.
 - **Dictate** records microphone audio after a click and permission grant. Click
   **Stop** to transcribe with OpenAI, then review and edit the appended text.
   Repeated recordings add text; dictation never sends an instruction. Edits made

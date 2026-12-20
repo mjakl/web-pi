@@ -71,9 +71,14 @@ describe("persistent upload store", () => {
     await expect(
       store.save(Array.from({ length: 11 }, () => ({ name: "x", data }))),
     ).rejects.toThrow("10 attachments");
+    const large = new Uint8Array(50 * 1024 * 1024 + 1);
+    await expect(store.save([{ name: "x", data: large }])).rejects.toThrow(
+      "50 MiB",
+    );
+    const full = { name: "full", data: large.subarray(1) };
     await expect(
-      store.save([{ name: "x", data: new Uint8Array(10 * 1024 * 1024 + 1) }]),
-    ).rejects.toThrow("10 MiB");
+      store.save([full, full, { name: "extra", data: large.subarray(0, 1) }]),
+    ).rejects.toThrow("100 MiB");
     expect(await fs.readdir(root)).toEqual([]);
   });
 

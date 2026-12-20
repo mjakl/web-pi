@@ -31,6 +31,9 @@ on restart; the new-session route validates the chosen folder again.
 
 ## Favorite folders
 
+After a web-only update, the regular picker still works with an older backend.
+Favorite slots appear once the backend also supports them.
+
 New Session has two favorite slots below **Working directory**. Choose **+ Add
 favorite** in either slot, then **Use current directory**, pick a folder from
 the list, or browse with **Custom path…**. Choosing a folder saves it and opens

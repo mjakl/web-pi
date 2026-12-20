@@ -120,6 +120,42 @@ describe("the directory picker", () => {
 });
 
 describe("directory favorites", () => {
+  it.each(["/", "/new"])(
+    "keeps the composer and picker on %s without slots from an older backend",
+    async (url) => {
+      const { app, workspace } = repoApp();
+      const view = await workspace.newSession(repo);
+      Reflect.deleteProperty(view, "favorites");
+      vi.spyOn(workspace, "newSession").mockResolvedValue(view);
+
+      const response = await app.request(url);
+      expect(response.status).toBe(200);
+      const page = parseHtml(await response.text());
+      expect(page.querySelector("#composer")).not.toBeNull();
+      expect(
+        page.querySelector('#sidebar-project-menu[hx-get="/sidebar/projects"]'),
+      ).not.toBeNull();
+      expect(page.querySelector("#directory-favorites")).toBeNull();
+    },
+  );
+
+  it("keeps folders selectable when an older backend omits availability", async () => {
+    const { app, workspace } = repoApp();
+    const projects = await workspace.projects();
+    Reflect.deleteProperty(required(projects[0]?.folders[0]), "available");
+    vi.spyOn(workspace, "projects").mockResolvedValue(projects);
+
+    const menu = parseHtml(
+      await (await app.request("/sidebar/projects")).text(),
+    );
+    const row = required(menu.querySelector("button.project-folder-row"));
+    expect(row.hasAttribute("disabled")).toBe(false);
+    expect(row.hasAttribute("data-unavailable")).toBe(false);
+    expect(row.getAttribute("hx-get")).toBe(
+      `/new?cwd=${encodeURIComponent(repo)}`,
+    );
+  });
+
   it("validates before saving, rejects stale or duplicate assignments and clears only the named slot", async () => {
     const { app, world } = repoApp({ trustRequired: [repo] });
     const save = (favorite: string, cwd: string) =>

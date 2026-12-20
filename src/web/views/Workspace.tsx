@@ -279,6 +279,8 @@ export function FavoriteSlots({
   available,
   favorites,
 }: Pick<NewSessionView, "cwd" | "available" | "favorites">) {
+  // Web can update before the backend supports favorite assignments.
+  if (!favorites) return null;
   const alreadySaved = favorites.some(
     (item) => item && samePath(item.path, cwd),
   );
@@ -518,7 +520,7 @@ function ProjectFolderRow({
   activity,
   home,
 }: {
-  folder: ProjectEntry["folders"][number];
+  folder: { path: string; available?: boolean };
   assignment?: Assignment;
   name: string;
   current: boolean;
@@ -526,7 +528,8 @@ function ProjectFolderRow({
   activity?: unknown;
   home?: string;
 }) {
-  const { path, available } = folder;
+  const { path } = folder;
+  const unavailable = folder.available === false;
   const duplicate = assignment?.paths.some(
     (saved) => saved !== null && samePath(path, saved),
   );
@@ -540,8 +543,8 @@ function ProjectFolderRow({
       }
       aria-current={current ? "true" : undefined}
       title={path}
-      disabled={!available || duplicate}
-      data-unavailable={!available || undefined}
+      disabled={unavailable || duplicate}
+      data-unavailable={unavailable || undefined}
       {...chooseFolder(path, assignment?.slot)}
     >
       <ProjectFolderIcon />

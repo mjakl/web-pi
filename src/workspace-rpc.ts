@@ -71,6 +71,7 @@ const calls = [
   "fileView",
   "searchFiles",
   "validateFolder",
+  "clearDirectoryFavorite",
   "folderAvailable",
   "modelSettings",
   "saveModelSettings",

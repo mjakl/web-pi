@@ -1613,6 +1613,71 @@
   background: var(--bg-hover);
   border-color: var(--border);
 }
+.directory-favorites {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  anchor-name: --directory-favorites;
+}
+.directory-favorite {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.directory-favorite.is-empty {
+  border-style: dashed;
+}
+.directory-favorite:has(> .favorite-select[aria-current="true"]) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.directory-favorite > button {
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.directory-favorite > button:enabled:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.directory-favorite > button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.favorite-add,
+.favorite-select {
+  flex: 1;
+}
+.favorite-select {
+  text-align: left;
+  font-family: var(--font-mono);
+}
+.favorite-select:disabled,
+.project-folder-row[data-unavailable] .project-folder-label {
+  color: var(--text-dim);
+  text-decoration: line-through;
+  cursor: default;
+}
+.directory-favorite > .favorite-clear {
+  flex: 0 0 28px;
+  font-size: var(--text-sm);
+}
+@media (pointer: coarse) {
+  .directory-favorite > button {
+    min-height: 40px;
+  }
+  .directory-favorite > .favorite-clear {
+    flex-basis: 40px;
+  }
+}
 .sidebar-project-placeholder {
   flex: 1;
   overflow: hidden;
@@ -1677,6 +1742,11 @@
   height: auto;
   max-height: max-content;
   bottom: var(--space-4);
+}
+/* Keep Use current directory in place as the lazy rows arrive. */
+.directory-favorite .menu-sidebar-project {
+  position-anchor: --directory-favorites;
+  overflow-y: auto;
 }
 .menu-sidebar-project:not(:popover-open) {
   display: none;

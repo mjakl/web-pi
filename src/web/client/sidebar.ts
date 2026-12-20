@@ -404,41 +404,33 @@ function setUpSessionTree(): void {
 }
 
 /** The project menu's own filter, shown once there are many projects. */
-function applyProjectFilter(): void {
-  const input = document.querySelector<HTMLInputElement>("#project-filter");
-  if (!input) return;
-  const needle = input.value.trim().toLowerCase();
-  let matches = 0;
-  for (const group of document.querySelectorAll<HTMLElement>(
-    "#sidebar-project-menu .project-folder-group[data-project-key]",
-  )) {
-    const key = (group.dataset["projectKey"] ?? "").toLowerCase();
-    group.hidden = needle !== "" && !key.includes(needle);
-    if (!group.hidden) matches += 1;
-  }
-  const empty = document.getElementById("project-empty");
-  if (empty) empty.hidden = matches > 0 || needle === "";
-}
-
-function setUpProjectFilter(): void {
-  document.addEventListener("input", (event) => {
-    if ((event.target as HTMLElement).id === "project-filter") {
-      applyProjectFilter();
+function mountProjectFilter(input: HTMLElement, signal: AbortSignal): void {
+  const menu = input.closest<HTMLElement>(".menu-sidebar-project");
+  if (!menu || !(input instanceof HTMLInputElement)) return;
+  const filter = () => {
+    const needle = input.value.trim().toLowerCase();
+    let matches = 0;
+    for (const group of menu.querySelectorAll<HTMLElement>(
+      ".project-folder-group[data-project-key]",
+    )) {
+      const key = (group.dataset["projectKey"] ?? "").toLowerCase();
+      group.hidden = needle !== "" && !key.includes(needle);
+      if (!group.hidden) matches += 1;
     }
-  });
-  document.addEventListener("keydown", (event) => {
-    const input = event.target;
-    if (
-      event.key !== "Escape" ||
-      !(input instanceof HTMLInputElement) ||
-      input.id !== "project-filter"
-    ) {
-      return;
-    }
-    input.value = "";
-    applyProjectFilter();
-    document.getElementById("sidebar-project-menu")?.hidePopover();
-  });
+    const empty = menu.querySelector<HTMLElement>("[data-project-empty]");
+    if (empty) empty.hidden = matches > 0 || needle === "";
+  };
+  input.addEventListener("input", filter, { signal });
+  input.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      input.value = "";
+      filter();
+      menu.hidePopover();
+    },
+    { signal },
+  );
 }
 
 const EXPLORER_OPEN_KEY = "web-pi:file-explorer:open";
@@ -684,7 +676,7 @@ export function setUpSidebar(): void {
   setUpFolderMemory();
   setUpUnread();
   setUpSessionTree();
-  setUpProjectFilter();
+  setUpRegion("[data-project-filter]", mountProjectFilter);
   setUpRegion("#explorer-toggle", mountExplorerFold);
   setUpRowMenus();
   setUpShortcuts();

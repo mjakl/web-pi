@@ -119,6 +119,98 @@ describe("the directory picker", () => {
   });
 });
 
+describe("directory favorites", () => {
+  it("validates before saving, rejects stale or duplicate assignments and clears only the named slot", async () => {
+    const { app, world } = repoApp({ trustRequired: [repo] });
+    const save = (favorite: string, cwd: string) =>
+      app.request("/workspaces/validate", form({ favorite, cwd }));
+    expect((await save("2", repo)).status).toBe(400);
+    expect((await save("0", "relative")).status).toBe(400);
+    expect((await save("1", join(repo, "gone"))).status).toBe(404);
+    expect(world.webSettings.get().directoryFavorites).toEqual([null, null]);
+    const results = await Promise.all([save("1", repo), save("1", repo)]);
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      200, 400,
+    ]);
+    expect((await save("0", `${join(repo, "src")}/..`)).status).toBe(400);
+    expect((await save("1", root)).status).toBe(400);
+    expect((await save("0", root)).status).toBe(200);
+    expect(world.webSettings.get().directoryFavorites).toEqual([root, repo]);
+    expect(await (await app.request("/new")).text()).toContain(
+      "Restricted mode",
+    );
+    const clear = (path: string) =>
+      app.request("/workspaces/favorites/clear", form({ favorite: "0", path }));
+    expect((await clear(repo)).headers.get("HX-Trigger")).toContain(
+      "favorite changed",
+    );
+    const response = await clear(root);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(response.headers.get("HX-Location")).toBeNull();
+    expect(world.webSettings.get().directoryFavorites).toEqual([null, repo]);
+  });
+
+  it("checks only saved paths alongside the current folder without validating them or loading projects", async () => {
+    const { app, world } = repoApp();
+    const other = join(root, "other");
+    await mkdir(other);
+    world.webSettings.update({ directoryFavorites: [root, other] });
+    const pending = Promise.withResolvers<boolean>();
+    const available = vi
+      .spyOn(world.projects, "available")
+      .mockImplementation(() => pending.promise);
+    const stat = vi.spyOn(world.files, "stat");
+    const list = vi.spyOn(world.sessions, "list");
+    const page = app.request("/new", {
+      headers: { "HX-Request": "true", "HX-Target": "div#session-region" },
+    });
+    await expect
+      .poll(() => available.mock.calls)
+      .toEqual([[repo], [root], [other]]);
+    pending.resolve(true);
+    expect((await page).status).toBe(200);
+    expect(stat).toHaveBeenCalledExactlyOnceWith(repo);
+    expect(list).not.toHaveBeenCalled();
+    const files = await app.request(
+      `/workspaces/file-index?cwd=${encodeURIComponent(other)}&q=`,
+    );
+    expect(files.status).toBe(403);
+  });
+
+  it("disables a missing favorite and project row, allows removal and restores selection on reload", async () => {
+    const { app, world } = repoApp({ missingFolders: [repo] });
+    world.webSettings.update({ directoryFavorites: [repo, null] });
+    const page = async () =>
+      parseHtml(await (await app.request("/new")).text());
+    const missing = await page();
+    const select = required(missing.querySelector(".favorite-select"));
+    expect(select.textContent).toBe("repo");
+    expect(select.getAttribute("title")).toBe(repo);
+    expect(select.hasAttribute("disabled")).toBe(true);
+    const clear = required(missing.querySelector(".favorite-clear"));
+    expect(clear.hasAttribute("disabled")).toBe(false);
+    expect(clear.getAttribute("aria-label")).toContain(repo);
+    for (const url of ["/sidebar/projects", "/sidebar/projects?favorite=1"]) {
+      const menu = parseHtml(await (await app.request(url)).text());
+      expect(
+        menu.querySelector(
+          "button.project-folder-row[disabled][data-unavailable]",
+        ),
+      ).not.toBeNull();
+    }
+    world.projects.available = () => Promise.resolve(true);
+    expect(
+      (await page()).querySelector(".favorite-select:not([disabled])"),
+    ).not.toBeNull();
+    world.projects.available = () => Promise.resolve(false);
+    await app.request(
+      "/workspaces/favorites/clear",
+      form({ favorite: "0", path: repo }),
+    );
+    expect(world.webSettings.get().directoryFavorites).toEqual([null, null]);
+  });
+});
+
 describe("the new-session page", () => {
   it("answers the folder's slash menu and file completion", async () => {
     const { app } = repoApp();

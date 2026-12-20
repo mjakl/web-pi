@@ -510,7 +510,7 @@ describe("the sidebar", () => {
     // A plain text box that opens unfocused, as pi-web's does: its autoFocus
     // fires when the sidebar mounts, long before the popover is opened, so
     // the field shows neither a focus ring nor a caret.
-    const filter = menu.slice(menu.indexOf('id="project-filter"'));
+    const filter = menu.slice(menu.indexOf("data-project-filter"));
     expect(filter.slice(0, filter.indexOf(">"))).not.toMatch(
       /autofocus|type="search"/,
     );
@@ -557,7 +557,7 @@ describe("the sidebar", () => {
   it("drops the filter box when there are few projects", async () => {
     const { app } = testApp();
     const menu = await (await app.request("/sidebar/projects")).text();
-    expect(menu).not.toContain('id="project-filter"');
+    expect(menu).not.toContain("data-project-filter");
     expect(menu).toContain("Custom path…");
   });
 

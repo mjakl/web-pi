@@ -120,6 +120,7 @@ export type SidebarView = {
 export type NewSessionView = {
   cwd: string;
   available: boolean;
+  favorites: ({ path: string; available: boolean } | null)[];
   /** The folder passed validation, so completion and models are offered. */
   usable: boolean;
   models: ModelOption[];

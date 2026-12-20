@@ -110,6 +110,23 @@ describe("session input autofocus", () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps focus intent when the winning folder swap removes the focused shortcut", async () => {
+    await page();
+    frame();
+    const region = byId("session-region");
+    region.insertAdjacentHTML(
+      "beforeend",
+      '<div class="new-session-directory"><button id="favorite">repo</button></div>',
+    );
+    byId("favorite").focus();
+    request("/new?cwd=%2Frepo");
+    region.classList.add("htmx-swapping");
+    byId("favorite").blur();
+    arrive("");
+    frame();
+    expect(document.activeElement).toBe(area());
+  });
+
   it("focuses after history navigation", async () => {
     await page();
     frame();

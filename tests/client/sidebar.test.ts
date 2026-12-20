@@ -60,7 +60,7 @@ function page(options: { current?: string; rows?: string[] } = {}): void {
       `<aside id="sidebar">` +
       `<button type="button" class="new-session-shortcut" hidden></button>` +
       `<span class="new-session-plus">+</span>` +
-      `<div id="sidebar-project-menu"></div>` +
+      `<div id="sidebar-project-menu" class="menu-sidebar-project"></div>` +
       `<div id="session-list">${rows}</div>` +
       `<div id="sidebar-stream"></div>` +
       `</aside>`,
@@ -362,10 +362,10 @@ describe("unread sessions", () => {
 
 describe("the project menu", () => {
   const MENU =
-    '<input id="project-filter">' +
+    '<input id="project-filter" data-project-filter>' +
     '<div class="project-folder-group" data-project-key="/home/me/alpha"></div>' +
     '<div class="project-folder-group" data-project-key="/home/me/beta"></div>' +
-    '<div id="project-empty" hidden>No matching projects</div>';
+    '<div id="project-empty" data-project-empty hidden>No matching projects</div>';
 
   it("filters project rows and says when nothing matches", async () => {
     page();

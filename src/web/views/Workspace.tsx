@@ -1,4 +1,7 @@
 import { baseName } from "@core/file-types";
+import { samePath } from "@core/path-access";
+import type { NewSessionView } from "@core/workspace";
+import type { DirectoryFavorites } from "@core/web-settings";
 import type { ProjectEntry } from "@core/sessions";
 import { shortPath } from "@core/workspaces";
 import {
@@ -137,6 +140,8 @@ export function BrowsePane({
           title="Select current directory"
           hx-post="/workspaces/validate"
           hx-vals={JSON.stringify({ cwd: path })}
+          hx-include="#directory-picker [name=favorite]"
+          hx-target="#session-region"
           hx-swap="none"
         >
           Select this folder
@@ -148,6 +153,7 @@ export function BrowsePane({
 
 /** The dialog the panel lives in. `client/dialogs.ts` makes it a real modal. */
 export function DirectoryPicker(props: {
+  favorite?: number;
   path: string;
   parentPath: string | null;
   directories: { name: string; path: string }[];
@@ -157,10 +163,18 @@ export function DirectoryPicker(props: {
     <dialog
       id="directory-picker"
       class="directory-picker-dialog"
-      aria-label="Select directory"
+      aria-label={
+        props.favorite === undefined
+          ? "Select directory"
+          : "Select favorite directory"
+      }
       data-modal
       open
     >
+      {/* The slot belongs to this dialog, outside every navigation swap. */}
+      {props.favorite !== undefined ? (
+        <input type="hidden" name="favorite" value={props.favorite} />
+      ) : null}
       <BrowsePane {...props} />
     </dialog>
   );
@@ -195,18 +209,134 @@ export function ProjectSelect({ cwd, home }: { cwd: string; home?: string }) {
         )}
         <ChevronDownIcon />
       </button>
-      <div
-        id="sidebar-project-menu"
-        class="anchored-menu menu-surface opens-down menu-sidebar-project"
-        popover="auto"
-        hx-get="/sidebar/projects"
-        hx-trigger="toggle once"
-        hx-swap="innerHTML"
-      >
-        <div class="sidebar-project-message" role="status">
-          Loading...
-        </div>
+      <ProjectMenu id="sidebar-project-menu" />
+    </div>
+  );
+}
+
+function chooseFolder(cwd: string, favorite?: number) {
+  return favorite === undefined
+    ? {
+        "hx-get": `/new?${new URLSearchParams({ cwd }).toString()}`,
+        "hx-target": "#session-region",
+        "hx-swap": "outerHTML",
+        "hx-push-url": "true",
+      }
+    : {
+        "hx-post": "/workspaces/validate",
+        "hx-vals": JSON.stringify({ cwd, favorite }),
+        "hx-target": "#session-region",
+        "hx-swap": "none",
+      };
+}
+
+/** Each native trigger owns its mode, even if another menu is still loading. */
+function ProjectMenu({
+  id,
+  favorite,
+  cwd,
+  disabled,
+}: {
+  id: string;
+  favorite?: number;
+  cwd?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      id={id}
+      class="anchored-menu menu-surface opens-down menu-sidebar-project"
+      popover="auto"
+      hx-get={
+        favorite === undefined
+          ? "/sidebar/projects"
+          : `/sidebar/projects?favorite=${String(favorite)}`
+      }
+      hx-trigger="toggle once"
+      hx-target={`#${id}-loading`}
+      hx-swap="outerHTML"
+    >
+      {favorite !== undefined && cwd !== undefined ? (
+        <button
+          type="button"
+          class="menu-item"
+          disabled={disabled}
+          title={cwd}
+          {...chooseFolder(cwd, favorite)}
+        >
+          Use current directory
+        </button>
+      ) : null}
+      <div id={`${id}-loading`} class="sidebar-project-message" role="status">
+        Loading...
       </div>
+    </div>
+  );
+}
+
+export function FavoriteSlots({
+  cwd,
+  available,
+  favorites,
+}: Pick<NewSessionView, "cwd" | "available" | "favorites">) {
+  const alreadySaved = favorites.some(
+    (item) => item && samePath(item.path, cwd),
+  );
+  return (
+    <div id="directory-favorites" class="directory-favorites">
+      {favorites.map((item, slot) => {
+        const menu = `favorite-menu-${String(slot)}`;
+        const action = `favorite-action-${String(slot)}`;
+        if (!item)
+          return (
+            <div class="directory-favorite is-empty">
+              <button
+                type="button"
+                id={action}
+                class="favorite-add"
+                popovertarget={menu}
+                aria-label={`Add favorite ${String(slot + 1)}`}
+              >
+                + Add favorite
+              </button>
+              <ProjectMenu
+                id={menu}
+                favorite={slot}
+                cwd={cwd}
+                disabled={!available || alreadySaved}
+              />
+            </div>
+          );
+        const { path } = item;
+        return (
+          <div class="directory-favorite">
+            <button
+              type="button"
+              class="favorite-select"
+              title={path}
+              aria-current={samePath(path, cwd) ? "true" : undefined}
+              disabled={!item.available}
+              {...chooseFolder(path)}
+            >
+              {baseName(path) || path}
+            </button>
+            <button
+              type="button"
+              id={action}
+              class="favorite-clear"
+              title="Clear favorite"
+              aria-label={`Clear favorite ${String(slot + 1)}: ${path}`}
+              hx-post="/workspaces/favorites/clear"
+              hx-sync="#directory-favorites:drop"
+              hx-vals={JSON.stringify({ favorite: slot, path })}
+              hx-target="#directory-favorites"
+              hx-swap="outerHTML"
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -223,13 +353,17 @@ function PathLabel({ text }: { text: string }) {
   );
 }
 
+type Assignment = { slot: number; paths: DirectoryFavorites };
+
 /** The menu's contents: every project, with a filter box once there are many. */
 export function ProjectPicker({
   projects,
+  assignment,
   cwd,
   home,
 }: {
   projects: ProjectEntry[];
+  assignment?: Assignment;
   cwd?: string;
   home?: string;
 }) {
@@ -241,7 +375,7 @@ export function ProjectPicker({
               before the popover opens, so React's autoFocus never fires and
               the box opens unfocused, with no ring and no caret. */}
           <input
-            id="project-filter"
+            data-project-filter
             class="menu-filter"
             placeholder="Filter projects…"
             aria-label="Filter projects"
@@ -252,20 +386,26 @@ export function ProjectPicker({
         {projects.map((project) => (
           <ProjectFolderGroup
             project={project}
+            assignment={assignment}
             selected={project.folders.some((folder) => folder.path === cwd)}
             cwd={cwd}
             home={home}
           />
         ))}
-        <div id="project-empty" class="sidebar-project-message" hidden>
+        <div data-project-empty class="sidebar-project-message" hidden>
           No matching projects
         </div>
       </div>
       <button
         type="button"
         class="menu-item"
-        hx-get="/workspaces/picker"
+        hx-get={
+          assignment
+            ? `/workspaces/picker?favorite=${String(assignment.slot)}`
+            : "/workspaces/picker"
+        }
         hx-target="#dialogs"
+        hx-sync="#dialogs:replace"
         hx-swap="innerHTML"
       >
         <SmallPlusIcon />
@@ -296,11 +436,13 @@ function ProjectActivity({ running }: { running: number }) {
 /** One project row, and the working folders under it when there are several. */
 function ProjectFolderGroup({
   project,
+  assignment,
   selected,
   cwd,
   home,
 }: {
   project: ProjectEntry;
+  assignment?: Assignment;
   selected: boolean;
   cwd?: string;
   home?: string;
@@ -322,7 +464,8 @@ function ProjectFolderGroup({
           </summary>
           {project.folders.map((folder) => (
             <ProjectFolderRow
-              path={folder.path}
+              folder={folder}
+              assignment={assignment}
               name={baseName(folder.path)}
               current={folder.path === chosen}
               child
@@ -332,7 +475,8 @@ function ProjectFolderGroup({
         </details>
       ) : (
         <ProjectFolderRow
-          path={only.path}
+          folder={only}
+          assignment={assignment}
           name={baseName(project.key)}
           current={only.path === chosen}
           activity={<ProjectActivity running={project.running} />}
@@ -366,21 +510,26 @@ function FolderLabel({
 }
 
 function ProjectFolderRow({
-  path,
+  folder,
+  assignment,
   name,
   current,
   child,
   activity,
   home,
 }: {
-  path: string;
+  folder: ProjectEntry["folders"][number];
+  assignment?: Assignment;
   name: string;
   current: boolean;
   child?: boolean;
   activity?: unknown;
   home?: string;
 }) {
-  const query = new URLSearchParams({ cwd: path });
+  const { path, available } = folder;
+  const duplicate = assignment?.paths.some(
+    (saved) => saved !== null && samePath(path, saved),
+  );
   return (
     <button
       type="button"
@@ -391,10 +540,9 @@ function ProjectFolderRow({
       }
       aria-current={current ? "true" : undefined}
       title={path}
-      hx-get={`/new?${query.toString()}`}
-      hx-target="#session-region"
-      hx-swap="outerHTML"
-      hx-push-url="true"
+      disabled={!available || duplicate}
+      data-unavailable={!available || undefined}
+      {...chooseFolder(path, assignment?.slot)}
     >
       <ProjectFolderIcon />
       <FolderLabel name={name} path={path} home={home} />

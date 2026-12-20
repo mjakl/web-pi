@@ -23,6 +23,7 @@ const defaults = {
   warnTokens: 100000,
   theme: "auto",
   sound: true,
+  directoryFavorites: [null, null],
   systemPromptAddition: null,
 };
 
@@ -82,6 +83,7 @@ describe("shared web settings routes", () => {
     { theme: "sepia" },
     { sound: "true" },
     { systemPromptAddition: 123, sound: false },
+    { directoryFavorites: ["/repo", null], sound: false },
     { other: true },
     null,
   ])("rejects the whole invalid edit %j", async (invalid) => {

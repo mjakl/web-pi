@@ -1,6 +1,7 @@
 import { createWebSettingsStore } from "@adapters/fs/web-settings";
 import { createSessionActivityStore } from "@adapters/fs/session-activity";
 import { createFakeWorld } from "@adapters/fake";
+import { webSettingsPatch } from "@core/web-settings";
 import { createWorkspace } from "@core/workspace";
 import { createPiProjectResolver } from "@adapters/pi/projects";
 import { createWebPushNotifier } from "@adapters/pi/web-push";
@@ -216,6 +217,7 @@ describe("web state cutover", () => {
     });
     rmSync(join(f.agentDir, "web-pi"), { recursive: true });
     expect(createWebSettingsStore(f.agentDir).get()).toEqual({
+      directoryFavorites: [null, null],
       systemPromptAddition: null,
       warnTokens: 100000,
       theme: "auto",
@@ -245,6 +247,7 @@ describe("shared settings storage", () => {
         theme: "light",
         sound: false,
         warnTokens: 42,
+        directoryFavorites: [null, null],
         systemPromptAddition: value,
       });
     }
@@ -255,14 +258,16 @@ describe("shared settings storage", () => {
     const one = createWebSettingsStore(agentDir);
     const two = createWebSettingsStore(agentDir);
     expect(one.get()).toEqual({
+      directoryFavorites: [null, null],
       systemPromptAddition: null,
       warnTokens: 100000,
       theme: "auto",
       sound: true,
     });
-    one.update({ theme: "dark" });
+    one.update({ theme: "dark", directoryFavorites: [null, agentDir] });
     two.update({ sound: false });
     expect(one.get()).toEqual({
+      directoryFavorites: [null, agentDir],
       systemPromptAddition: null,
       warnTokens: 100000,
       theme: "dark",
@@ -280,6 +285,14 @@ describe("shared settings storage", () => {
     const path = join(agentDir, "web-pi", "settings.json");
     const before = readFileSync(path, "utf8");
     expect(() => store.update({ theme: "dark", warnTokens: 0 })).toThrow();
+    for (const directoryFavorites of [
+      [null],
+      [null, null, null],
+      [null, "relative"],
+      [agentDir, `${agentDir}/`],
+    ]) {
+      expect(() => webSettingsPatch({ directoryFavorites })).toThrow();
+    }
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(createWebSettingsStore(agentDir).get()).toEqual(saved);
   });

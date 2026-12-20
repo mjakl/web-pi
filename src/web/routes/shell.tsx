@@ -226,6 +226,9 @@ export function shellRoutes(app: WebApp, ctx: RouteContext): void {
     let patch;
     try {
       patch = webSettingsPatch(await c.req.json());
+      // Only a validated folder choice may fill an empty slot.
+      if (patch.directoryFavorites)
+        return c.json({ error: "Use the directory picker" }, 400);
     } catch {
       return c.json(
         {

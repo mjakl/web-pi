@@ -75,6 +75,7 @@ describe("sidebar project grouping", () => {
         cwd: "/repo/wt",
         projectRoot: "/repo/main",
         branch: "feature",
+        cwdAvailable: false,
       }),
       summary("b", { cwd: "/repo/main", projectRoot: "/repo/main" }),
       // A second session in a folder already listed adds nothing.
@@ -82,11 +83,11 @@ describe("sidebar project grouping", () => {
       summary("d", { cwd: "/other" }),
     ]);
     expect(projects.find((p) => p.key === "/repo/main")?.folders).toEqual([
-      { path: "/repo/main", branch: null },
-      { path: "/repo/wt", branch: "feature" },
+      { path: "/repo/main", branch: null, available: true },
+      { path: "/repo/wt", branch: "feature", available: false },
     ]);
     expect(projects.find((p) => p.key === "/other")?.folders).toEqual([
-      { path: "/other", branch: null },
+      { path: "/other", branch: null, available: true },
     ]);
   });
 

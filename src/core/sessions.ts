@@ -56,7 +56,7 @@ export type ProjectEntry = {
    * Working folders in path order, derived from session headers rather than
    * a Git scan for each repository.
    */
-  folders: { path: string; branch: string | null }[];
+  folders: { path: string; branch: string | null; available: boolean }[];
 };
 
 /** Sessions group by the git top level of their folder, else by the folder. */
@@ -90,6 +90,7 @@ export function recentProjects(
       entry.folders.push({
         path: session.cwd,
         branch: session.branch ?? null,
+        available: session.cwdAvailable !== false,
       });
     }
     byKey.set(key, entry);

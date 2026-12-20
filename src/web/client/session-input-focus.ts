@@ -17,8 +17,24 @@ export function setUpSessionInputFocus(): void {
     requestSessionInputFocus();
   // Capture runs before the click/submit handler admits a new navigation, so
   // its initiating interaction cancels the old request, not the new one.
-  for (const name of ["pointerdown", "keydown", "focusin", "focusout"])
+  for (const name of ["pointerdown", "keydown", "focusin"])
     document.addEventListener(name, cancelSessionInputFocus, true);
+  document.addEventListener(
+    "focusout",
+    (event) => {
+      // Removing the focused folder button during the winning swap can emit a
+      // focusout. It isn't a new interaction; keep the composer's pending focus.
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          "#session-region.htmx-swapping :is(.new-session-directory, #directory-picker)",
+        )
+      )
+        return;
+      cancelSessionInputFocus();
+    },
+    true,
+  );
   addEventListener("blur", cancelSessionInputFocus);
   addEventListener("pagehide", cancelSessionInputFocus);
   document.addEventListener("visibilitychange", () => {

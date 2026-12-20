@@ -13,6 +13,7 @@ import {
 import {
   BrowsePane,
   DirectoryPicker,
+  FavoriteSlots,
   ProjectPicker,
 } from "@web/views/Workspace";
 import { Partial } from "@web/views/Partial";
@@ -24,11 +25,18 @@ import {
   starredOnly,
   errorText,
   field,
+  rawField,
   html,
   hxTrigger,
   sessionLocation,
   toastHeader,
 } from "./shared.ts";
+
+function favoriteSlot(value: unknown): 0 | 1 {
+  if (value === "0") return 0;
+  if (value === "1") return 1;
+  throw new FileAccessError("Invalid favorite slot", 400);
+}
 
 export function sidebarRoutes(app: WebApp, ctx: RouteContext): void {
   const { deps, sidebarOf, remember, currentCwd, newCwd, row, guard } = ctx;
@@ -53,14 +61,25 @@ export function sidebarRoutes(app: WebApp, ctx: RouteContext): void {
   });
 
   /** Session-derived options, without reading any transcript metadata. */
-  app.get("/sidebar/projects", async (c) =>
-    c.html(
-      <ProjectPicker
-        projects={await deps.workspace.projects()}
-        cwd={await currentCwd(c)}
-        home={deps.home}
-      />,
-    ),
+  app.get("/sidebar/projects", (c) =>
+    guard(c, async () => {
+      const favorite = c.req.query("favorite");
+      const assignment =
+        favorite === undefined
+          ? undefined
+          : {
+              slot: favoriteSlot(favorite),
+              paths: (await deps.workspace.webSettings()).directoryFavorites,
+            };
+      return c.html(
+        <ProjectPicker
+          assignment={assignment}
+          projects={await deps.workspace.projects()}
+          cwd={await currentCwd(c)}
+          home={deps.home}
+        />,
+      );
+    }),
   );
 
   app.get("/sidebar/rows", async (c) => {
@@ -164,12 +183,16 @@ export function sidebarRoutes(app: WebApp, ctx: RouteContext): void {
     });
   });
 
-  app.get("/workspaces/picker", async (c) => {
-    const browse = await deps.workspace
-      .browse(await currentCwd(c))
-      .catch(() => deps.workspace.browse());
-    return c.html(<DirectoryPicker {...browse} />);
-  });
+  app.get("/workspaces/picker", (c) =>
+    guard(c, async () => {
+      const favorite = c.req.query("favorite");
+      const slot = favorite === undefined ? undefined : favoriteSlot(favorite);
+      const browse = await deps.workspace
+        .browse(await currentCwd(c))
+        .catch(() => deps.workspace.browse());
+      return c.html(<DirectoryPicker {...browse} favorite={slot} />);
+    }),
+  );
 
   // Browsing exposes names only. Validation, not browsing, grants file access.
   app.get("/workspaces/browse", async (c) => {
@@ -185,10 +208,29 @@ export function sidebarRoutes(app: WebApp, ctx: RouteContext): void {
     }
   });
 
+  app.post("/workspaces/favorites/clear", (c) =>
+    guard(c, async () => {
+      const form = await c.req.formData();
+      const cwd = await currentCwd(c);
+      const choices = await deps.workspace.clearDirectoryFavorite(
+        favoriteSlot(form.get("favorite")),
+        rawField(form, "path"),
+        cwd,
+      );
+      return c.html(<FavoriteSlots cwd={cwd} {...choices} />);
+    }),
+  );
+
   app.post("/workspaces/validate", async (c) => {
     const form = await c.req.formData();
     try {
-      const chosen = await deps.workspace.validateFolder(field(form, "cwd"));
+      const favorite = form.has("favorite")
+        ? favoriteSlot(form.get("favorite"))
+        : undefined;
+      const chosen = await deps.workspace.validateFolder(
+        favorite === undefined ? field(form, "cwd") : rawField(form, "cwd"),
+        favorite,
+      );
       if (c.req.header("HX-Request") !== "true") {
         remember(c, CWD_COOKIE, chosen.cwd);
         return c.json({ ...chosen, projectKey: chosen.projectRoot });

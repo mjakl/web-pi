@@ -20,7 +20,7 @@ import {
 } from "./icons.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-import { ProjectSelect } from "./Workspace.tsx";
+import { FavoriteSlots, ProjectSelect } from "./Workspace.tsx";
 import {
   compactDisabled,
   CompactButton,
@@ -433,6 +433,11 @@ export function NewSessionPage({
                       Working directory
                     </span>
                     <ProjectSelect cwd={view.cwd} home={home} />
+                    <FavoriteSlots
+                      cwd={view.cwd}
+                      available={view.available}
+                      favorites={view.favorites}
+                    />
                   </div>
                 </header>
               </div>

@@ -9,6 +9,7 @@ import type {
   SkillSearchHit,
   SkillUpdate,
 } from "@core/skills";
+import type { DirectoryFavorites } from "@core/web-settings";
 import type { Shared } from "./deps.ts";
 import type { NewSessionView } from "./views.ts";
 
@@ -45,12 +46,39 @@ export function configUseCases({
     }
   }
 
+  // Check and write together after validation: another tab may have filled
+  // either slot while the file system was answering.
+  function editFavorite(
+    slot: 0 | 1,
+    expected: string | null,
+    next: string | null,
+  ) {
+    const directoryFavorites: DirectoryFavorites = [
+      ...deps.webSettings.get().directoryFavorites,
+    ];
+    if (directoryFavorites[slot] !== expected)
+      throw new FileAccessError(
+        expected === null
+          ? "Clear this favorite before replacing it."
+          : "This favorite changed. Reload to try again.",
+        400,
+      );
+    if (
+      next !== null &&
+      directoryFavorites.some((path) => path !== null && samePath(path, next))
+    )
+      throw new FileAccessError("This directory is already a favorite.", 400);
+    directoryFavorites[slot] = next;
+    deps.webSettings.update({ directoryFavorites });
+  }
+
   /**
    * A folder the reader picked. Validating it is what makes it reachable;
    * the set is in memory, so a restart forgets it, as pi-web does.
    */
   async function validateFolder(
     path: string,
+    favorite?: 0 | 1,
   ): Promise<{ cwd: string; projectRoot: string }> {
     if (!isAbsolutePath(path)) {
       throw new FileAccessError(`Not an absolute path: ${path}`, 400);
@@ -63,11 +91,35 @@ export function configUseCases({
       throw new FileAccessError(`Not a folder: ${path}`, 400);
     }
     const cwd = (await deps.files.realpath(path)) ?? path;
+    if (favorite !== undefined) {
+      if (!(await folderAvailable(cwd)))
+        throw new FileAccessError(`Folder not found: ${cwd}`, 404);
+      editFavorite(favorite, null, cwd);
+    }
     validatedRoots.add(cwd);
     const projectRoot = (await projectRootOf(cwd)) ?? cwd;
     validatedRoots.add(projectRoot);
     refreshRoots();
     return { cwd, projectRoot };
+  }
+
+  // Favorites are shortcuts, not access grants. Reuse the current folder's
+  // availability and never enumerate sessions or resolve projects for them.
+  async function folderChoices(cwd: string) {
+    const current = folderAvailable(cwd);
+    const paths = deps.webSettings.get().directoryFavorites;
+    const [available, ...favorites] = await Promise.all([
+      current,
+      ...paths.map(async (path) =>
+        path === null
+          ? null
+          : {
+              path,
+              available: await (path === cwd ? current : folderAvailable(path)),
+            },
+      ),
+    ]);
+    return { available, favorites };
   }
 
   async function writableRuntimes(cwd: string) {
@@ -108,6 +160,11 @@ export function configUseCases({
 
     // --- Workspace selection ---------------------------------------------
 
+    clearDirectoryFavorite(slot: 0 | 1, expected: string, cwd: string) {
+      editFavorite(slot, expected, null);
+      return folderChoices(cwd);
+    },
+
     /** Directory names only, for the picker's browse pane. */
     browse(path?: string) {
       return deps.browser.browse(path);
@@ -118,8 +175,8 @@ export function configUseCases({
       cwd: string,
       choice: StartupChoice = {},
     ): Promise<NewSessionView> {
-      const [available, trust] = await Promise.all([
-        folderAvailable(cwd),
+      const [{ available, favorites }, trust] = await Promise.all([
+        folderChoices(cwd),
         deps.trust.status(cwd).catch(() => ({
           requiresTrust: false,
           trusted: true,
@@ -150,6 +207,7 @@ export function configUseCases({
       return {
         cwd,
         available,
+        favorites,
         usable,
         models: listing.models,
         modelWarnings: listing.warnings,

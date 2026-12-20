@@ -29,6 +29,24 @@ Validation grants file access to the selected folder for the running server
 process. It does not rewrite an existing session's cwd. The grant is forgotten
 on restart; the new-session route validates the chosen folder again.
 
+## Favorite folders
+
+After a web-only update, the regular picker still works with an older backend.
+Favorite slots appear once the backend also supports them.
+
+New Session has two favorite slots below **Working directory**. Choose **+ Add
+favorite** in either slot, then **Use current directory**, pick a folder from
+the list, or browse with **Custom path…**. Choosing a folder saves it and opens
+its draft. Canceling leaves the slot empty. You can use the current folder even
+while the project list is loading.
+
+Select a favorite by name to open its draft directly. Hover for the full path.
+Use **×** to clear just that slot without changing the working folder. Clear a
+slot before replacing it; the same folder cannot occupy both slots.
+
+Favorites are shared across browsers through the server's web settings. Listing
+one does not grant file access or trust its project.
+
 ## Changes made by other tools
 
 Reopening the picker or expanding a repository does not discover worktrees
@@ -36,8 +54,10 @@ created by another tool. The picker fetches its session-derived list once per
 mounted menu; expanding a group only reveals its existing choices. Use **Custom
 path…** to select a new working folder.
 
-The picker can list a folder that no longer exists, because its session history
-still does.
+A missing folder can still appear in the picker because its session history
+remains. Missing folders are crossed out and cannot be selected in the picker or
+the favorite slots. You can still clear a missing favorite. Restore the folder
+and reload New Session to use it again.
 
 web-pi records observed folder-to-repository associations in
 `web-pi/worktree-projects.json` inside the Pi agent directory. This keeps

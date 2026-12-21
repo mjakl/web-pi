@@ -11,6 +11,13 @@
   font-size: var(--text-sm);
   cursor: pointer;
 }
+.transcript-cite.is-touch {
+  min-width: 44px;
+  height: 44px;
+  padding-inline: var(--space-6);
+  touch-action: manipulation;
+  user-select: none;
+}
 .transcript-cite:hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--bg));
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));

@@ -31,10 +31,12 @@ it("cites streamed content, rejects a stale range after a real SSE morph, and cl
             hx-trigger="web-pi:sse-start"
             hx-swap="none"
           ></div>
-          <div id="log">
-            <div id="turn-live">${answer("Initial answer")}</div>
-          </div>
-          ${Composer({ sessionId: "s1", cwd: "/repo" })}`,
+          <main data-session-id="s1">
+            <div id="log">
+              <div id="turn-live">${answer("Initial answer")}</div>
+            </div>
+            ${Composer({ sessionId: "s1", cwd: "/repo" })}
+          </main>`,
       ),
     ),
     () => stream.response,
@@ -68,8 +70,19 @@ it("cites streamed content, rejects a stale range after a real SSE morph, and cl
     .toBe(200);
   select();
   expect(button().hidden).toBe(false);
-  // Retain the candidate across normal focus loss; the morph must still invalidate it.
+  // A morph during contact must invalidate even a retained, collapsed selection.
   button().focus();
+  button().dispatchEvent(
+    new window.PointerEvent("pointerdown", {
+      pointerType: "touch",
+      pointerId: 7,
+      isPrimary: true,
+      bubbles: true,
+    }),
+  );
+  button().blur();
+  window.getSelection().removeAllRanges();
+  expect(button().hidden).toBe(false);
   stream.send(
     String(
       await html`<hx-partial hx-target="#turn-live" hx-swap="innerMorph"
@@ -81,6 +94,14 @@ it("cites streamed content, rejects a stale range after a real SSE morph, and cl
     .poll(() => document.querySelector("[data-cite-answer] p")?.textContent)
     .toBe("Replacement answer");
   expect(button().hidden).toBe(true);
+  button().dispatchEvent(
+    new window.PointerEvent("pointerup", {
+      pointerType: "touch",
+      pointerId: 7,
+      isPrimary: true,
+      bubbles: true,
+    }),
+  );
   button().click();
   expect(area().value).toBe("");
   select();

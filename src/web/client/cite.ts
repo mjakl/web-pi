@@ -1,6 +1,8 @@
 import { replaceRange, textarea } from "./editor.ts";
 import { setUpRegion } from "./lifecycle.ts";
 
+const TAP_SLOP = 10;
+const HANDLE_CLEARANCE = 48;
 const ANSWER = ".assistant-blocks > [data-cite-answer]";
 const CONTROL =
   ".markdown-code-header, .artifact-status, button:not(.markdown-file-ref), input, select, textarea, summary, [hidden]";
@@ -39,6 +41,99 @@ function answerRange(range: Range, log: HTMLElement): Range | null {
   return content;
 }
 
+function editorFor(log: HTMLElement) {
+  const main = log.closest("main");
+  const area = textarea();
+  const composer = area?.closest<HTMLElement>("#composer");
+  const session = composer?.dataset["sessionId"];
+  if (
+    !area ||
+    area.readOnly ||
+    area.matches(":disabled") ||
+    area.closest("[hidden], [inert]") ||
+    !composer ||
+    !session ||
+    !log.isConnected ||
+    !main?.contains(composer) ||
+    main.dataset["sessionId"] !== session
+  )
+    return null;
+  return { area, composer, session };
+}
+
+function positionCite(
+  button: HTMLButtonElement,
+  range: Range,
+  log: HTMLElement,
+  touch: boolean,
+): void {
+  const bounds = log.getBoundingClientRect();
+  const view = window.visualViewport;
+  const left = Math.max(bounds.left, view?.offsetLeft ?? 0);
+  const top = Math.max(bounds.top, view?.offsetTop ?? 0);
+  const right = Math.min(
+    bounds.right,
+    view ? view.offsetLeft + view.width : innerWidth,
+  );
+  const bottom = Math.min(
+    bounds.bottom,
+    view ? view.offsetTop + view.height : innerHeight,
+  );
+  const visible = Array.from(range.getClientRects()).filter(
+    (rect) =>
+      rect.bottom > top &&
+      rect.top < bottom &&
+      rect.right > left &&
+      rect.left < right,
+  );
+  const first = visible[0];
+  const last = visible.at(-1);
+  if (!first || !last) {
+    button.hidden = true;
+    return;
+  }
+  button.classList.toggle("is-touch", touch);
+  button.hidden = false;
+  const width = button.offsetWidth;
+  const height = button.offsetHeight;
+  if (right - left < width || bottom - top < height) {
+    button.hidden = true;
+    return;
+  }
+  const insetX = Math.min(8, (right - left - width) / 2);
+  const insetY = Math.min(8, (bottom - top - height) / 2);
+  if (touch) {
+    // Leave the native selection handles and Copy menu alone. Jump to latest
+    // occupies the other side of the log, just above the composer.
+    const below = bottom - last.bottom;
+    const above = first.top - top;
+    const useTop = below < height + HANDLE_CLEARANCE && above > below;
+    button.style.left = `${String(left + insetX)}px`;
+    button.style.top = `${String(useTop ? top + insetY : bottom - height - insetY)}px`;
+  } else {
+    const x = Math.min(last.right - width, right - width - insetX);
+    const below = last.bottom + 6;
+    const above = Math.min(last.top, bottom) - height - 6;
+    button.style.left = `${String(Math.max(left + insetX, x))}px`;
+    button.style.top = `${String(below + height <= bottom ? below : Math.max(top, above))}px`;
+  }
+}
+
+function appendQuote(area: HTMLTextAreaElement, selected: string): void {
+  const separator =
+    area.value === "" || area.value.endsWith("\n\n")
+      ? ""
+      : area.value.endsWith("\n")
+        ? "\n"
+        : "\n\n";
+  const quote = selected
+    .split(/\r?\n/)
+    .map((line) => `> ${line}`)
+    .join("\n");
+  const text = `${separator}Regarding\n${quote}\n\n`;
+  replaceRange(area, area.value.length, area.value.length, text, text.length);
+}
+
 export function setUpCite(): void {
   setUpRegion("#log", (log, signal) => {
     const button = document.createElement("button");
@@ -52,80 +147,67 @@ export function setUpCite(): void {
     button.hidden = true;
     document.body.append(button);
 
+    const coarse = matchMedia("(pointer: coarse)");
+    let touchSelection = false;
+    let tap: PointerEvent | null = null;
     let pending: {
       range: Range;
       text: string;
       source: string;
-      composer: Element;
-      session: string | undefined;
+      composer: HTMLElement;
+      area: HTMLTextAreaElement;
+      session: string;
     } | null = null;
 
     const clear = () => {
+      tap = null;
       pending = null;
       button.hidden = true;
     };
-    const editable = () => {
-      const area = textarea();
-      return area && !area.readOnly && !area.matches(":disabled") ? area : null;
-    };
     const valid = () => {
-      const area = editable();
+      if (!pending) return false;
+      const editor = editorFor(log);
       return (
-        pending &&
-        log.isConnected &&
-        area &&
-        area.closest("#composer") === pending.composer &&
-        (pending.composer as HTMLElement).dataset["sessionId"] ===
-          pending.session &&
+        editor?.area === pending.area &&
+        editor.composer === pending.composer &&
+        editor.session === pending.session &&
         answerRange(pending.range, log) &&
         pending.range.toString() === pending.source
       );
     };
-    const position = () => {
-      if (!pending) return;
-      const rects = Array.from(pending.range.getClientRects());
-      const bounds = log.getBoundingClientRect();
-      const top = Math.max(0, bounds.top);
-      const bottom = Math.min(innerHeight, bounds.bottom);
-      const rect = rects.findLast(
-        (rect) => rect.bottom > top && rect.top < bottom,
-      );
-      if (!rect) {
-        button.hidden = true;
-        return;
-      }
-      button.hidden = false;
-      const width = button.offsetWidth;
-      const height = button.offsetHeight;
-      button.style.left = `${String(Math.max(8, Math.min(rect.right - width, innerWidth - width - 8)))}px`;
-      const below = rect.bottom + 6;
-      button.style.top = `${String(Math.max(8, below + height <= bottom ? below : Math.min(rect.top, bottom) - height - 6))}px`;
+    const position = (range: Range) => {
+      positionCite(button, range, log, touchSelection || coarse.matches);
     };
     const refresh = () => {
-      if (!valid()) clear();
-      else position();
+      if (!pending) return;
+      if (valid()) position(pending.range);
+      else clear();
+    };
+    const sameSelection = (selection: Selection) => {
+      if (!pending || selection.rangeCount !== 1) return false;
+      const range = answerRange(selection.getRangeAt(0), log);
+      return (
+        range &&
+        range.startContainer === pending.range.startContainer &&
+        range.startOffset === pending.range.startOffset &&
+        range.endContainer === pending.range.endContainer &&
+        range.endOffset === pending.range.endOffset &&
+        selection.toString().trim() === pending.text
+      );
     };
     document.addEventListener(
       "selectionchange",
       () => {
         const selection = getSelection();
-        // Focusing the action can collapse the browser selection. The captured
-        // range remains valid until its content, composer or owner changes.
-        if (
-          (!selection || selection.isCollapsed) &&
-          document.activeElement === button
-        )
+        // A touch can collapse the native selection without ever focusing Cite.
+        if (!selection || selection.isCollapsed) {
+          if (!tap && document.activeElement !== button) clear();
           return;
+        }
+        if (tap && sameSelection(selection)) return;
         clear();
-        const area = editable();
-        const composer = area?.closest<HTMLElement>("#composer");
-        if (
-          !selection ||
-          selection.isCollapsed ||
-          selection.rangeCount !== 1 ||
-          !composer
-        )
-          return;
+        const editor = editorFor(log);
+        if (selection.rangeCount !== 1 || !editor) return;
         const range = answerRange(selection.getRangeAt(0), log);
         const text = selection.toString().trim();
         if (!text || !range) return;
@@ -133,57 +215,101 @@ export function setUpCite(): void {
           range,
           text,
           source: range.toString(),
-          composer,
-          session: composer.dataset["sessionId"],
+          ...editor,
         };
-        position();
+        position(range);
       },
       { signal },
     );
-    button.addEventListener(
-      "pointerdown",
-      (event) => {
-        event.preventDefault();
-        button.focus({ preventScroll: true });
-      },
-      { signal },
-    );
-    button.addEventListener(
-      "click",
-      () => {
-        const area = editable();
-        if (!valid() || !pending || !area) {
-          clear();
-          return;
-        }
-        const separator =
-          area.value === "" || area.value.endsWith("\n\n")
-            ? ""
-            : area.value.endsWith("\n")
-              ? "\n"
-              : "\n\n";
-        const quote = pending.text
-          .split(/\r?\n/)
-          .map((line) => `> ${line}`)
-          .join("\n");
-        const text = `${separator}Regarding\n${quote}\n\n`;
+    const append = () => {
+      const selection = getSelection();
+      if (
+        button.hidden ||
+        !pending ||
+        !valid() ||
+        (selection && !selection.isCollapsed && !sameSelection(selection))
+      ) {
         clear();
-        getSelection()?.removeAllRanges();
-        replaceRange(
-          area,
-          area.value.length,
-          area.value.length,
-          text,
-          text.length,
-        );
-      },
-      { signal },
-    );
+        return;
+      }
+      const { area, text } = pending;
+      clear();
+      selection?.removeAllRanges();
+      appendQuote(area, text);
+    };
     document.addEventListener(
       "pointerdown",
       (event) => {
-        if (!(event.target instanceof Node) || !button.contains(event.target))
+        if (tap) clear();
+        if (event.target instanceof Node && !button.contains(event.target)) {
+          // A finger down in the log can start a scroll or handle adjustment.
+          // Let selectionchange report a dismissal instead of guessing here.
+          touchSelection =
+            event.pointerType === "touch" && log.contains(event.target);
+          if (!touchSelection) clear();
+        }
+      },
+      { capture: true, signal },
+    );
+    button.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (button.hidden || !pending) return;
+        event.preventDefault();
+        if (event.pointerType === "touch") {
+          if (event.isPrimary) tap = event;
+          else clear();
+        } else button.focus({ preventScroll: true });
+      },
+      { signal },
+    );
+    // Touch implicitly captures the pointer. Reject a drag even if it comes
+    // back to the button, and commit on release, not a later synthetic click.
+    const track = (event: PointerEvent) => {
+      if (
+        !tap ||
+        tap.pointerId !== event.pointerId ||
+        event.pointerType !== "touch"
+      )
+        return;
+      if (
+        Math.hypot(event.clientX - tap.clientX, event.clientY - tap.clientY) >
+        TAP_SLOP
+      ) {
+        clear();
+      } else if (event.type === "pointerup") {
+        const rect = button.getBoundingClientRect();
+        if (
+          event.clientX < rect.left ||
+          event.clientX > rect.right ||
+          event.clientY < rect.top ||
+          event.clientY > rect.bottom
+        )
           clear();
+        else append();
+      }
+    };
+    button.addEventListener("pointermove", track, { signal });
+    button.addEventListener("pointerup", track, { signal });
+    const cancelTap = () => {
+      if (tap) clear();
+    };
+    button.addEventListener("pointercancel", cancelTap, { signal });
+    button.addEventListener("lostpointercapture", cancelTap, { signal });
+    button.addEventListener("contextmenu", cancelTap, { signal });
+    addEventListener("blur", cancelTap, { signal });
+    // Do not let a compatibility click land on what the hidden button revealed.
+    button.addEventListener(
+      "touchend",
+      (event) => {
+        if (event.cancelable) event.preventDefault();
+      },
+      { passive: false, signal },
+    );
+    button.addEventListener(
+      "click",
+      (event) => {
+        if (!tap && event.pointerType !== "touch") append();
       },
       { signal },
     );
@@ -206,13 +332,33 @@ export function setUpCite(): void {
       },
       { signal },
     );
-    button.addEventListener("blur", clear, { signal });
-    document.addEventListener("scroll", refresh, {
+    button.addEventListener(
+      "blur",
+      () => {
+        if (!tap) clear();
+      },
+      { signal },
+    );
+    const reposition = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        !log.contains(event.target) &&
+        !event.target.contains(log)
+      )
+        return;
+      if (tap) clear();
+      else refresh();
+    };
+    document.addEventListener("scroll", reposition, {
       capture: true,
       passive: true,
       signal,
     });
-    addEventListener("resize", refresh, { signal });
+    addEventListener("resize", reposition, { signal });
+    window.visualViewport?.addEventListener("resize", reposition, { signal });
+    window.visualViewport?.addEventListener("scroll", reposition, { signal });
+    const resize = new ResizeObserver(refresh);
+    resize.observe(log);
     document.addEventListener("htmx:after:settle", refresh, { signal });
     const observer = new MutationObserver(refresh);
     observer.observe(log, {
@@ -223,9 +369,10 @@ export function setUpCite(): void {
     signal.addEventListener(
       "abort",
       () => {
+        resize.disconnect();
         observer.disconnect();
+        clear();
         button.remove();
-        pending = null;
       },
       { once: true },
     );

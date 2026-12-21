@@ -190,6 +190,34 @@ describe("saved session polling", () => {
     },
   );
 
+  it("discards a pre-switch poll but checks for ownership during a picker POST", async () => {
+    const { fetch, swap, owner } = await page();
+    const pending = deferred();
+    fetch
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(response("owned"));
+    await vi.advanceTimersByTimeAsync(2000);
+    const row = document.createElement("button");
+    row.className = "shell-branch-row";
+    const target = byId("session-region");
+    target.prepend(row);
+    htmxEvent(row, "htmx:before:request", {
+      ctx: {
+        sourceElement: row,
+        target,
+        request: { method: "POST", action: "/sessions/s1/navigate" },
+      },
+    });
+    expect(callAt(fetch.mock.calls, 0)[1]?.signal?.aborted).toBe(true);
+    pending.resolve(changed());
+    await flush();
+    expect(swap).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(transport(owner).getAttribute("hx-sse:connect")).toContain(
+      "saved=1",
+    );
+  });
+
   it("discards a stale loaded-window response when earlier history loads", async () => {
     const { fetch, swap } = await page();
     const pending = deferred();

@@ -1,5 +1,5 @@
 import type { ConversationBranch } from "@core/conversation-branches";
-import { CloseIcon, ForkIcon } from "./icons.tsx";
+import { ChevronDownIcon, CloseIcon, ForkIcon } from "./icons.tsx";
 
 /** Only the list is replaced: opening can focus Close before the read finishes. */
 export function BranchSwitcher({ sessionId }: { sessionId: string }) {
@@ -14,6 +14,7 @@ export function BranchSwitcher({ sessionId }: { sessionId: string }) {
       >
         <ForkIcon size={17} />
         <span>Branches</span>
+        <ChevronDownIcon colour="currentColor" />
       </button>
       <section
         id="branches-panel"

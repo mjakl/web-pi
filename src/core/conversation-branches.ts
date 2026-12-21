@@ -26,7 +26,14 @@ export function conversationBranches(
   current: string | null,
 ): ConversationBranch[] {
   const children = new Map<string | null, SessionEntry[]>();
+  const ids = new Set<string>();
   for (const entry of entries) {
+    // Repeated parents would enqueue their entire subtree for every copy.
+    if (ids.has(entry.id))
+      throw new Error(
+        "Cannot list branches: conversation has duplicate entry IDs.",
+      );
+    ids.add(entry.id);
     const group = children.get(entry.parentId) ?? [];
     group.push(entry);
     children.set(entry.parentId, group);

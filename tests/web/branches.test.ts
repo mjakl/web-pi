@@ -1,5 +1,10 @@
-import { assistantEntry, userEntry } from "@adapters/fake";
+import { assistantEntry, createFakeWorld, userEntry } from "@adapters/fake";
 import { encodeSkillPrompt } from "@core/skill-prompt";
+import { createWorkspace } from "@core/workspace";
+import { createWebApp } from "@web/app";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { join } from "node:path";
+import { createHarness, MODEL_ID, PROVIDER } from "#/adapters/pi-harness";
 import { storedSession, testApp } from "#/web/fixtures/test-app";
 import { parseHtml, requestFinished, required } from "#/web/helpers";
 import { htmxBrowser, type Transport } from "#/web/htmx4-browser";
@@ -10,7 +15,7 @@ import type {
   HTMLTextAreaElement,
   HTMLElement,
 } from "happy-dom";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 const skill = { id: "/fake/skills/testing/SKILL.md", name: "testing" };
 function branched() {
@@ -40,6 +45,8 @@ it("reads all tips on opening without activating or rendering the session", asyn
     ),
   );
   expect(trigger.getAttribute("popovertarget")).toBe("branches-panel");
+  expect(trigger.textContent).toBe("Branches");
+  expect(trigger.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
   expect(trigger.closest("#top-bar-tabs")).toBeNull();
   expect(page.querySelector("#branches-panel")?.getAttribute("popover")).toBe(
     "auto",
@@ -67,6 +74,22 @@ it("reads all tips on opening without activating or rendering the session", asyn
   ).toEqual(["u3", "a2"]);
   expect(world.runtime.get("s1")).toBeUndefined();
   expect(view).not.toHaveBeenCalled();
+});
+
+it("refuses duplicate IDs instead of expanding a saved chain into repeated branches", async () => {
+  const session = storedSession();
+  let parent: string | null = null;
+  for (let i = 0; i < 9; i++) {
+    const id = `duplicate-${String(i)}`;
+    const entry = userEntry(id, parent, "Repeated");
+    session.entries.push(entry, { ...entry });
+    parent = id;
+  }
+  const { app, world } = testApp({ sessions: [session] });
+  const result = await app.request(branches);
+  expect(result.headers.get("HX-Reswap")).toBe("none");
+  expect(result.headers.get("HX-Trigger")).toContain("duplicate entry IDs");
+  expect(world.runtime.get("s1")).toBeUndefined();
 });
 
 it("keeps the switcher out of historical, missing-folder and inspection-only views", async () => {
@@ -125,7 +148,7 @@ it("refuses busy and outdated choices without moving or interrupting the runtime
 });
 
 async function browser(wrap: (transport: Transport) => Transport = (t) => t) {
-  const { app, world } = testApp({
+  const { app, world, workspace } = testApp({
     sessions: [branched(), storedSession({ id: "s2" })],
   });
   const b = await htmxBrowser(
@@ -140,7 +163,7 @@ async function browser(wrap: (transport: Transport) => Transport = (t) => t) {
       },
     },
   );
-  return { ...b, world };
+  return { ...b, world, workspace };
 }
 async function open(document: Document, title: string) {
   const loaded = requestFinished(document, branches);
@@ -159,6 +182,110 @@ async function open(document: Document, title: string) {
     ].find((row) => row.textContent.includes(title)),
   );
 }
+
+it.each([true, false])(
+  "keeps the list's busy=%s until the next session status swap",
+  async (busy) => {
+    const { document, window, workspace } = await browser();
+    const swap = async (text: string) => {
+      await window.eval(`htmx.swap({
+        sourceElement: document.body, target: document.body, swap: 'none',
+        text: ${JSON.stringify(text)}
+      })`);
+    };
+    const opposite = `<hx-partial hx-target="#status"><span id="session-state" ${busy ? "" : "data-running"}></span></hx-partial>`;
+    await swap(opposite);
+    const list = await workspace.branches("s1");
+    vi.spyOn(workspace, "branches").mockResolvedValue({ ...list, busy });
+    const row = await open(document, "Try <another>");
+    const notice = required(
+      document.querySelector<HTMLElement>("#branch-list [role=status]"),
+    );
+    const check = (expected: boolean) => {
+      expect(row.disabled).toBe(expected);
+      expect(notice.hidden).toBe(!expected);
+    };
+    check(busy);
+    await swap('<hx-partial hx-target="#turn">Unrelated update</hx-partial>');
+    check(busy);
+    await swap(opposite);
+    check(!busy);
+  },
+);
+
+it("hands a saved picker switch to SSE while session_before_tree awaits confirmation", async () => {
+  const h = await createHarness({
+    extensions: [
+      (pi) => {
+        pi.on("session_before_tree", async (_event, ctx) => {
+          const confirmed = await ctx.ui.confirm(
+            "Switch now?",
+            "Change branch",
+          );
+          return { cancel: !confirmed };
+        });
+      },
+    ],
+  });
+  onTestFinished(() => h.dispose());
+  const manager = SessionManager.create(
+    h.cwd,
+    join(h.agentDir, "sessions", "saved"),
+    { id: "s1" },
+  );
+  const root = manager.appendMessage({
+    role: "user",
+    content: "Question",
+    timestamp: 1,
+  });
+  const answer = assistantEntry("ignored", null, "First answer", 100);
+  if (answer.type !== "message" || answer.message.role !== "assistant")
+    throw new Error("Missing fixture answer");
+  const first = { ...answer.message, provider: PROVIDER, model: MODEL_ID };
+  const target = manager.appendMessage(first);
+  manager.branch(root);
+  const current = manager.appendMessage({
+    ...first,
+    content: [{ type: "text", text: "Second answer" }],
+  });
+  const app = createWebApp({
+    workspace: createWorkspace({
+      ...createFakeWorld(),
+      runtime: h.runtime,
+      sessions: h.catalog,
+    }),
+    defaultCwd: h.cwd,
+    staticRoot: h.root,
+    renderIntervalMs: 1,
+  });
+  const { document, window, requests } = await htmxBrowser(
+    await (await app.request(url)).text(),
+    (req) => app.request(req),
+  );
+  const row = await open(document, "First answer");
+  expect(h.runtime.get("s1")).toBeUndefined();
+  const switched = requestFinished(document, navigate);
+  row.click();
+  const snapshot = () => h.runtime.get("s1")?.snapshot();
+  await expect.poll(() => snapshot()?.status.dialog?.title).toBe("Switch now?");
+  // Wake the normal saved-session poll without waiting for its two-second tick.
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  const confirm = () =>
+    document.querySelector<HTMLButtonElement>(
+      '#extension-dialog button[name="confirmed"]',
+    );
+  await expect.poll(confirm).not.toBeNull();
+  expect(requests.some((req) => req.url.includes("/events?saved=1"))).toBe(
+    true,
+  );
+  expect(snapshot()?.branch.map((entry) => entry.id)).toContain(current);
+  required(confirm()).click();
+  await switched;
+  expect(snapshot()?.branch.at(-1)?.id).toBe(target);
+  expect(document.querySelector(`#entry-${target}`)).not.toBeNull();
+  expect(h.calls).toHaveLength(0);
+});
+
 it("switches back and forth through HTMX, retaining the session draft and shell", async () => {
   const { document, window, world } = await browser();
   const sidebar = document.querySelector("#session-sidebar");

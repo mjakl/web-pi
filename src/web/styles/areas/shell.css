@@ -856,7 +856,17 @@
     container: branch-bar / inline-size;
   }
 }
+.shell-branches-trigger > svg:last-child {
+  display: none;
+}
 @container branch-bar (max-width: 399px) {
+  .shell-branches-trigger {
+    gap: 0;
+    padding-inline: var(--space-1);
+  }
+  .shell-branches-trigger > svg:last-child {
+    display: block;
+  }
   .shell-branches-trigger > span {
     display: none;
   }

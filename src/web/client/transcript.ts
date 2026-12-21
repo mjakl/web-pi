@@ -129,13 +129,14 @@ export function setUpTranscript(): void {
 }
 
 /** Settled messages survive status swaps, including pages loaded while busy. */
-function syncHistoryActions(view: HTMLElement): void {
+function syncHistoryActions(view: HTMLElement, statusUpdated = false): void {
   const state = document.getElementById("session-state");
   const busy =
     state?.hasAttribute("data-running") === true ||
     state?.hasAttribute("data-bash-running") === true ||
     state?.hasAttribute("data-compacting") === true;
-  const list = document.getElementById("branch-list");
+  // The list carries its own fresh busy state, possibly ahead of this tab.
+  const list = statusUpdated ? document.getElementById("branch-list") : null;
   const notice = list?.querySelector<HTMLElement>("[role=status]");
   if (list && notice?.hidden === busy) {
     notice.hidden = !busy;
@@ -344,8 +345,11 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     "htmx:after:settle",
     (event) => {
       if (signal.aborted || !view.isConnected) return;
-      syncHistoryActions(view);
       const target = event.target;
+      syncHistoryActions(
+        view,
+        target instanceof Element && target.id === "status",
+      );
       // Only the log and the running turn move the reader to the tail. A tool
       // card fetching its own body must leave the scroll position alone.
       const appended =

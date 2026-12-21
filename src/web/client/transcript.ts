@@ -135,6 +135,13 @@ function syncHistoryActions(view: HTMLElement): void {
     state?.hasAttribute("data-running") === true ||
     state?.hasAttribute("data-bash-running") === true ||
     state?.hasAttribute("data-compacting") === true;
+  const list = document.getElementById("branch-list");
+  const notice = list?.querySelector<HTMLElement>("[role=status]");
+  if (list && notice?.hidden === busy) {
+    notice.hidden = !busy;
+    for (const button of list.querySelectorAll("button"))
+      button.disabled = busy;
+  }
   for (const button of view.querySelectorAll<HTMLButtonElement>(
     "[data-history-action]",
   )) {

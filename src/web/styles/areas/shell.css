@@ -831,6 +831,144 @@
   overflow-y: auto;
 }
 
+/* The rail is replaced on saved and live updates, even when it is offscreen.
+   Use its full-tree flag rather than looking for a surviving hover mark. */
+.shell-branches-trigger {
+  anchor-name: --branch-trigger;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  height: 100%;
+  min-width: 36px;
+  padding-inline: var(--space-4);
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.shell-session-region:has(#rail[data-branched="true"]) {
+  .shell-branches-trigger {
+    display: flex;
+  }
+  .shell-top-bar-row:has(.shell-branches-trigger) {
+    container: branch-bar / inline-size;
+  }
+}
+@container branch-bar (max-width: 399px) {
+  .shell-branches-trigger > span {
+    display: none;
+  }
+}
+@container branch-bar (max-width: 480px) {
+  .shell-top-bar-tab > span:not(.shell-panel-icon),
+  .project-trust-badge > span {
+    display: none;
+  }
+  .shell-top-bar-tab {
+    width: 36px;
+    padding: 0;
+  }
+}
+@container branch-bar (max-width: 580px) {
+  .shell-session-stats:has([data-context-readout]) .mobile-session-stat-io,
+  .shell-cache-read {
+    display: none;
+  }
+}
+@container branch-bar (max-width: 360px) {
+  .shell-top-bar-row .shell-session-title,
+  .shell-top-bar-row .shell-session-stats {
+    padding-inline: var(--space-1);
+  }
+  .shell-session-stats:has([data-context-readout]) {
+    min-width: 60px;
+  }
+}
+.shell-branches-trigger:hover,
+.shell-top-bar:has(#branches-panel:popover-open) .shell-branches-trigger {
+  background: var(--bg-selected);
+  color: var(--text);
+}
+.shell-branches-trigger:disabled {
+  cursor: progress;
+}
+.shell-branches:popover-open {
+  display: flex;
+  flex-direction: column;
+  max-width: 460px;
+  max-height: min(
+    560px,
+    calc(
+      var(--app-viewport-height, 100dvh) - anchor-size(height) -
+        var(--app-safe-area-bottom, env(safe-area-inset-bottom)) -
+        var(--space-4)
+    )
+  );
+  overflow: hidden;
+}
+.shell-branches header {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  align-items: center;
+  padding-left: var(--space-6);
+  font-weight: 600;
+}
+#branch-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+#branch-list > p {
+  padding: var(--space-4) var(--space-6);
+  color: var(--text-muted);
+}
+.shell-branch-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  justify-content: space-between;
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-4) var(--space-6);
+  border-top: 1px solid var(--border);
+  text-align: left;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.shell-branch-row small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.shell-branch-row[aria-current] {
+  background: var(--bg-selected);
+}
+.shell-branch-row strong {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+button.shell-branch-row:not(:disabled) {
+  cursor: pointer;
+}
+button.shell-branch-row:not(:disabled):hover,
+.shell-branches .shell-icon-button:hover {
+  background: var(--bg-hover);
+}
+.shell-branch-row:disabled {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+.shell-branches-trigger:focus-visible,
+.shell-branches button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .shell-icon-button {
   display: flex;
   align-items: center;
@@ -1153,6 +1291,11 @@
     background: color-mix(in srgb, var(--bg-panel) 94%, var(--bg));
     box-shadow: 4px 0 18px rgb(0 0 0 / 12%);
     backdrop-filter: blur(10px);
+  }
+  .shell-session-region:has(#rail[data-branched="true"])
+    .shell-branches-trigger
+    ~ .shell-top-bar-tabs {
+    left: anchor(--branch-trigger right, 108px);
   }
   .shell-top-bar-tabs[data-open] {
     display: flex;

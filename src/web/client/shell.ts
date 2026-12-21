@@ -122,6 +122,48 @@ function mountMobileToolbar(button: HTMLElement, signal: AbortSignal): void {
   );
 }
 
+/** The branches header stays mounted while each opening fetches a fresh list. */
+function mountBranches(panel: HTMLElement, signal: AbortSignal): void {
+  const list = panel.querySelector("#branch-list");
+  if (!list) return;
+  panel.addEventListener(
+    "htmx:config:request",
+    (event) => {
+      const ctx = requestContext(event);
+      if (ctx.sourceElement !== panel) return;
+      const leaf =
+        document.querySelector<HTMLElement>("main")?.dataset["savedLeaf"];
+      if (leaf !== undefined && ctx.request.body instanceof FormData)
+        ctx.request.body.set("savedLeaf", leaf);
+      list.textContent = "Loading branches…";
+    },
+    { signal },
+  );
+  panel.addEventListener(
+    "htmx:before:request",
+    (event) => {
+      // Let even a refused send/history guard show its toast above the page.
+      if (requestContext(event).request.method === "POST") panel.hidePopover();
+    },
+    { signal },
+  );
+  panel.addEventListener(
+    "htmx:finally:request",
+    (event) => {
+      const ctx = requestContext(event);
+      if (
+        ctx.sourceElement === panel &&
+        !ctx.request.signal.aborted &&
+        (!ctx.response?.raw.ok ||
+          ctx.response.headers.get("HX-Reswap") === "none")
+      )
+        list.textContent =
+          "Could not load branches. Close and reopen to try again.";
+    },
+    { signal },
+  );
+}
+
 /**
  * System, Tools and Session info are popovers that fetch their content as
  * they open. Closing one empties it, so the next opening never shows the last
@@ -129,17 +171,18 @@ function mountMobileToolbar(button: HTMLElement, signal: AbortSignal): void {
  * state does in pi-web: a prompt or an active tool.
  */
 function setUpTopPanels(): void {
+  setUpRegion("#branches-panel", mountBranches);
   // Popover toggle events do not bubble.
   document.addEventListener(
     "toggle",
     (event) => {
       const panel = event.target;
-      if (
-        panel instanceof HTMLElement &&
-        panel.matches(".shell-top-panel") &&
-        event.newState === "closed"
-      )
-        panel.replaceChildren();
+      if (!(panel instanceof HTMLElement) || !panel.matches(".shell-top-panel"))
+        return;
+      if (panel.id === "branches-panel") {
+        if (event.newState === "open")
+          panel.querySelector("button")?.focus({ preventScroll: true });
+      } else if (event.newState === "closed") panel.replaceChildren();
     },
     true,
   );
@@ -148,7 +191,7 @@ function setUpTopPanels(): void {
       event.target instanceof Element
         ? event.target.closest(".shell-top-panel")
         : null;
-    if (!panel) return;
+    if (!panel || panel.id === "branches-panel") return;
     const loaded =
       panel.querySelector(".system-prompt-text, .tool-definitions-item") !==
       null;

@@ -5,6 +5,7 @@ import { recoverSkillPrompt } from "@core/skill-prompt";
 import { Markdown, StarButton, ToolBody } from "@web/views/Items";
 import { SessionList, SessionRow } from "@web/views/Sidebar";
 import { Partial } from "@web/views/Partial";
+import { BranchList } from "@web/views/Branches";
 import { Rail } from "@web/views/Rail";
 import { SessionHeaderTitle } from "@web/views/Status";
 import { SavedMessages } from "@web/views/Transcript";
@@ -174,18 +175,44 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     });
   });
 
+  app.get("/sessions/:id/branches", async (c) => {
+    const id = c.req.param("id");
+    c.header("Cache-Control", "no-store");
+    return guard(c, async () => {
+      const list = await deps.workspace.branches(id, c.req.query("savedLeaf"));
+      return c.html(<BranchList sessionId={id} {...list} />);
+    });
+  });
+
   // Both "New branch" on a message and switching to another branch: Pi moves
   // the leaf and hands back the text of a user message to edit again.
   app.post("/sessions/:id/navigate", async (c) => {
     const id = c.req.param("id");
     const form = await c.req.formData();
     return guard(c, async () => {
+      const tip = field(form, "branchTip") === "true";
       const draft = await deps.workspace.navigateTree(
         id,
         field(form, "entryId"),
+        tip ? "switch" : undefined,
       );
-      if (draft === undefined) return page(c, id);
-      const restored = recoverSkillPrompt(draft);
+      const restored =
+        draft === undefined || (tip && draft === "")
+          ? undefined
+          : recoverSkillPrompt(draft);
+      if (tip) {
+        // Same session and URL: leave the shell, sidebar and file tabs mounted.
+        const view = await deps.workspace.viewSession(id);
+        if (!view) return c.notFound();
+        return c.html(
+          await ctx.sessionPage(view, {
+            fragment: true,
+            draft: restored?.text,
+            skills: restored?.skills,
+          }),
+        );
+      }
+      if (!restored) return page(c, id);
       return page(c, id, restored.text, [], restored.skills ?? []);
     });
   });

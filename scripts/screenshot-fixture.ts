@@ -599,6 +599,85 @@ function researchSession(): FakeStoredSession {
   return research;
 }
 
+// Opt in so the additional sidebar row never shifts the README captures.
+const showBranches = process.env["WEB_PI_FIXTURE_BRANCHES"] === "on";
+function branchSession() {
+  const stored = session(
+    "branches",
+    "Release alternatives",
+    "How should we roll out Field Notes?",
+    "We can test several release plans before choosing one.",
+  );
+  function turn(id: string, parent: string, prompt: string, reply: string) {
+    stored.entries.push(
+      userEntry(`${id}-u`, parent, prompt),
+      assistantEntry(`${id}-a`, `${id}-u`, reply, 5300),
+    );
+  }
+  const start = "branches-a";
+  turn(
+    "pilot",
+    start,
+    "Start with a small pilot.",
+    "Invite five teams and meet weekly.",
+  );
+  turn(
+    "feedback",
+    "pilot-a",
+    "How do we collect feedback?",
+    "Add an in-app survey after the first checklist.",
+  );
+  turn(
+    "exit",
+    "pilot-a",
+    "Define the exit criteria.",
+    "Graduate once every pilot team ships a release.",
+  );
+  turn(
+    "beta",
+    start,
+    "Try a public beta.",
+    "Open registration to anyone with a project.",
+  );
+  turn(
+    "cost",
+    "beta-a",
+    "Estimate support costs.",
+    "Reserve two afternoons per week for triage.",
+  );
+  turn(
+    "notes",
+    start,
+    "Draft the announcement.",
+    "Welcome to the first Field Notes preview!",
+  );
+  turn(
+    "notes-alt",
+    start,
+    "Draft the announcement.",
+    "Release day just got simpler.",
+  );
+  turn(
+    "rollback",
+    start,
+    "Write a rollback plan.",
+    "Keep the previous binary and snapshot the database.",
+  );
+  turn(
+    "docs",
+    start,
+    "Check the migration guide for teams using the old release-checklist-export-with-custom-fields format.",
+    "Include a conversion table and a sample export.",
+  );
+  turn(
+    "local",
+    start,
+    "Keep the first release local.",
+    "Start with a single offline project and manual exports.",
+  );
+  return stored;
+}
+
 const sessions = [
   release,
   navigation,
@@ -609,6 +688,7 @@ const sessions = [
   releaseNotes,
   legacy,
   ...(examples ? [processSession(), researchSession()] : []),
+  ...(showBranches ? [branchSession()] : []),
   ...delegated,
 ];
 for (const stored of sessions) {
@@ -681,6 +761,10 @@ const server = serve(
     process.stdout.write(
       `Screenshot fixture listening on http://127.0.0.1:${String(address.port)}/sessions/release\n`,
     );
+    if (showBranches)
+      process.stdout.write(
+        `Conversation branches: http://127.0.0.1:${String(address.port)}/sessions/branches\n`,
+      );
     if (examples)
       process.stdout.write(
         `Extension integrations ${mode}: /sessions/processes and /sessions/research\n`,

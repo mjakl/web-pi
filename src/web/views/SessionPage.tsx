@@ -3,6 +3,7 @@ import type { ImageAttachment, SkillSelection } from "@core/ports";
 import { isSubagentSession } from "@core/sessions";
 import type { SessionStats } from "@core/session-entries";
 import type { NewSessionView, SessionView, SidebarView } from "@core/workspace";
+import { BranchSwitcher } from "./Branches.tsx";
 import { Composer, DropZone } from "./Composer.tsx";
 import { FilePanelBody } from "./Files.tsx";
 import { CustomPanel, ExtensionDialog } from "./Extensions.tsx";
@@ -64,7 +65,7 @@ function TopBar({
   compacting,
   inspectionOnly = false,
 }: {
-  session?: Pick<SessionView, "summary" | "title">;
+  session?: Pick<SessionView, "summary" | "title" | "otherBranch">;
   usage?: ContextUsage;
   /** Cumulative totals of the session, for the in / out / cache groups. */
   tokens?: SessionTokens;
@@ -121,6 +122,12 @@ function TopBar({
             </span>
           </button>
         )}
+        {session &&
+          !inspectionOnly &&
+          !session.otherBranch &&
+          session.summary.cwdAvailable !== false && (
+            <BranchSwitcher sessionId={session.summary.id} />
+          )}
         <SessionHeaderTitle session={session} />
         {!inspectionOnly && (
           <div id="top-bar-tabs" class="shell-top-bar-tabs">
@@ -257,7 +264,7 @@ export function Shell({
 }: {
   sidebar?: SidebarView | undefined;
   fragment?: boolean | undefined;
-  session?: Pick<SessionView, "summary" | "title">;
+  session?: Pick<SessionView, "summary" | "title" | "otherBranch">;
   settledCursor?: string;
   savedObservation?: SessionView["savedObservation"];
   /** The folder on screen: the document title is built from it. */

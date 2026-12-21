@@ -8,6 +8,7 @@ import {
   cancelSessionInputFocus,
   requestSessionInputFocus,
 } from "./session-input-focus.ts";
+import { keepBranchDraft } from "./submissions.ts";
 import { showToast } from "./toasts.ts";
 
 function htmx(): Htmx {
@@ -240,16 +241,24 @@ export function setUpNavigation(): void {
   ])
     document.addEventListener(name, rejectObsolete);
   document.addEventListener("htmx:before:swap", (event) => {
-    const source = requestContext(event).sourceEvent;
-    const promote = source && submittedNavigations.get(source)?.promote;
-    if (event.defaultPrevented || !promote) return;
+    if (event.defaultPrevented) return;
+    const { sourceEvent, sourceElement } = requestContext(event);
+    const promote =
+      sourceEvent && submittedNavigations.get(sourceEvent)?.promote;
+    if (!promote && !sourceElement?.matches(".shell-branch-row")) return;
     const tasks = swapTasks(event) as {
       type: string;
       fragment: DocumentFragment;
     }[];
     const task = tasks.find((task) => task.type === "main");
-    const next = task?.fragment.querySelector("#composer-text");
+    const next =
+      task?.fragment.querySelector<HTMLTextAreaElement>("#composer-text");
     if (!next) return;
+    if (!promote) {
+      if (next.hasAttribute("data-restored-draft"))
+        keepBranchDraft(displayedSessionId(), next);
+      return;
+    }
     promote();
     // Keep the actual input and caret through the first-session handoff. The
     // surrounding form is replaced so its menus and stream get the new ID.

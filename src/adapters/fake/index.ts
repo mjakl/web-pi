@@ -213,7 +213,9 @@ export function assistantEntry(
 }
 
 function leafOf(stored: FakeStoredSession): string | null {
-  return stored.leafId ?? stored.entries.at(-1)?.id ?? null;
+  return stored.leafId === undefined
+    ? (stored.entries.at(-1)?.id ?? null)
+    : stored.leafId;
 }
 
 /** The active branch, root first. */
@@ -916,7 +918,7 @@ class FakeLiveSession implements LiveSession {
     this.emit({ type: "activity" });
   }
 
-  navigateTree(targetId: string): Promise<string | undefined> {
+  navigateTree(targetId: string, mode?: "switch"): Promise<string | undefined> {
     if (this.stopTask) {
       return Promise.reject(
         new Error("Cannot navigate a stopping or stopped session."),
@@ -924,11 +926,12 @@ class FakeLiveSession implements LiveSession {
     }
     const entry = entryOf(this.stored, targetId);
     if (!entry) throw new Error("Select an existing conversation message");
-    this.stored.leafId = targetId;
+    const draft = editableUserMessage(entry);
+    // Pi returns an unanswered prompt to edit at its parent, not after it.
+    this.stored.leafId = mode === "switch" && draft ? entry.parentId : targetId;
     this.turnStart = branchOf(this.stored).length;
     this.onHistoryChange();
     this.emit({ type: "activity" });
-    const draft = editableUserMessage(entry);
     return Promise.resolve(
       draft?.skills
         ? encodeSkillPrompt(draft.text, draft.skills, draft.text)

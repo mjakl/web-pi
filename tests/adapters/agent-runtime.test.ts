@@ -451,6 +451,52 @@ describe("opening", () => {
 });
 
 describe("session commands", () => {
+  it("switches to the exact saved tip without prompting, and reports extension vetoes", async () => {
+    let veto = false;
+    h = await createHarness({
+      extensions: [
+        (pi) => {
+          pi.on("session_before_tree", () => ({ cancel: veto }));
+        },
+      ],
+    });
+    const workspace = createWorkspace({
+      ...createFakeWorld(),
+      runtime: h.runtime,
+      sessions: h.catalog,
+    });
+    const session = await h.open();
+    for (const text of ["first", "second"]) {
+      h.script(reply(`${text} answer`));
+      const done = next(session, "turn_done");
+      await session.prompt(text);
+      await done;
+      if (text === "first") {
+        const user = session
+          .snapshot()
+          .branch.find(
+            (entry) =>
+              entry.type === "message" && entry.message.role === "user",
+          );
+        await session.navigateTree(user?.id ?? "");
+      }
+    }
+    const id = session.id;
+    await session.stop();
+    const { rows } = await workspace.branches(id);
+    expect(rows.map((row) => row.title)).toEqual(["second", "first"]);
+    expect(h.runtime.get(id)).toBeUndefined();
+    const target = rows[1]?.target ?? "";
+    veto = true;
+    await expect(workspace.navigateTree(id, target, "switch")).rejects.toThrow(
+      "cancelled by an extension",
+    );
+    veto = false;
+    expect(await workspace.navigateTree(id, target, "switch")).toBeUndefined();
+    expect(h.runtime.get(id)?.snapshot().branch.at(-1)?.id).toBe(target);
+    expect(h.calls).toHaveLength(2);
+  });
+
   it("reopens rewritten history, including an empty branch, without a provider call", async () => {
     h = await createHarness();
     const workspace = createWorkspace({

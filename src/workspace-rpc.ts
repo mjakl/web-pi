@@ -26,6 +26,7 @@ const calls = [
   "row",
   "stop",
   "setStar",
+  "branches",
   "lastAssistantText",
   "projects",
   "sidebar",

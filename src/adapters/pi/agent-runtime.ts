@@ -723,8 +723,13 @@ class PiLiveSession implements LiveSession {
   }
 
   /** Moves the leaf inside the same file; extensions see `session_before_tree`. */
-  async navigateTree(targetId: string): Promise<string | undefined> {
+  async navigateTree(
+    targetId: string,
+    mode?: "switch",
+  ): Promise<string | undefined> {
     const result = await this.navigate(targetId);
+    if (result.cancelled && mode === "switch")
+      throw new Error("Branch switch cancelled by an extension.");
     return result.cancelled ? undefined : result.editorText;
   }
 

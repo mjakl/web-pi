@@ -302,3 +302,234 @@ describe("selection-based Cite", () => {
     expect(document.querySelector(".transcript-cite")).toBeNull();
   });
 });
+
+function touch(
+  name: string,
+  init: PointerEventInit = {},
+  target: Node = cite(),
+) {
+  const event = new PointerEvent(name, {
+    pointerType: "touch",
+    pointerId: 7,
+    isPrimary: true,
+    clientX: 12,
+    clientY: 470,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+async function touchPage() {
+  await page();
+  vi.spyOn(cite(), "getBoundingClientRect").mockReturnValue(
+    new DOMRect(8, 448, 54, 44),
+  );
+  vi.spyOn(cite(), "offsetWidth", "get").mockReturnValue(54);
+  vi.spyOn(cite(), "offsetHeight", "get").mockReturnValue(44);
+  expect(touch("pointerdown", {}, paragraph()).defaultPrevented).toBe(false);
+  select(paragraph());
+}
+
+describe("touch Cite", () => {
+  it("keeps the adjusted selection through scroll and collapse, then appends once on release without focus or click", async () => {
+    await touchPage();
+    const submits = vi.fn();
+    byId("composer").addEventListener("submit", submits);
+    type(area(), "Draft");
+    touch("pointerdown", {}, byId("log"));
+    touch("pointercancel", {}, byId("log"));
+    byId("log").dispatchEvent(new Event("scroll"));
+    expect(cite().hidden).toBe(false);
+    expect(getSelection()?.toString()).toBe("First selected line");
+    select(paragraph(), paragraph(), 6, 14);
+    const mark = required(cite().firstElementChild);
+    touch("pointerdown", {}, mark);
+    document.dispatchEvent(new Event("selectionchange"));
+    required(getSelection()).removeAllRanges();
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(document.activeElement).not.toBe(cite());
+    expect(cite().hidden).toBe(false);
+    touch("pointerup", { pointerId: 8 }, mark);
+    expect(area().value).toBe("Draft");
+    touch("pointerup", {}, mark);
+    expect(area().value).toBe("Draft\n\nRegarding\n> selected\n\n");
+    expect(document.activeElement).toBe(area());
+    expect(cite().hidden).toBe(true);
+    expect(
+      mark.dispatchEvent(
+        new Event("touchend", { bubbles: true, cancelable: true }),
+      ),
+    ).toBe(false);
+    cite().click();
+    select(paragraph("a2"));
+    touch("click");
+    expect(area().value).toBe("Draft\n\nRegarding\n> selected\n\n");
+    expect(submits).not.toHaveBeenCalled();
+  });
+
+  it("survives losing button focus during a tap, but not a dismissed selection", async () => {
+    await touchPage();
+    cite().focus();
+    touch("pointerdown");
+    cite().blur();
+    required(getSelection()).removeAllRanges();
+    touch("pointerup");
+    expect(area().value).toBe("Regarding\n> First selected line\n\n");
+    select(paragraph());
+    required(getSelection()).removeAllRanges();
+    document.dispatchEvent(new Event("selectionchange"));
+    touch("pointerdown");
+    touch("pointerup");
+    expect(area().value).toBe("Regarding\n> First selected line\n\n");
+  });
+
+  it("does not transfer a pending touch to another answer with identical text", async () => {
+    await touchPage();
+    touch("pointerdown");
+    select(paragraph("a2"));
+    touch("pointerup");
+    touch("click");
+    expect(area().value).toBe("");
+    expect(cite().hidden).toBe(false);
+    touch("pointerdown");
+    touch("pointerup");
+    expect(area().value).toBe("Regarding\n> First selected line\n\n");
+  });
+
+  it("allows retry without reselecting when the log scrolls mid-tap", async () => {
+    await touchPage();
+    touch("pointerdown");
+    byId("log").dispatchEvent(new Event("scroll"));
+    touch("pointerup");
+    touch("lostpointercapture");
+    touch("click");
+    cite().click();
+    expect(area().value).toBe("");
+    expect(getSelection()?.toString()).toBe("First selected line");
+    expect(cite().hidden).toBe(false);
+
+    touch("pointerdown");
+    touch("pointerup");
+    touch("click");
+    expect(area().value).toBe("Regarding\n> First selected line\n\n");
+  });
+
+  it.each([
+    ["drag out and back", () => touch("pointermove", { clientY: 490 })],
+    ["release past the edge", () => touch("pointerup", { clientX: 6 })],
+    [
+      "log scroll with a collapsed selection",
+      () => {
+        required(getSelection()).removeAllRanges();
+        byId("log").dispatchEvent(new Event("scroll"));
+      },
+    ],
+    [
+      "log scroll with identical text selected in a different answer",
+      () => {
+        required(getSelection())
+          .getRangeAt(0)
+          .selectNodeContents(paragraph("a2"));
+        byId("log").dispatchEvent(new Event("scroll"));
+      },
+    ],
+    [
+      "log scroll that hides the selection",
+      () => {
+        vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
+          [] as unknown as DOMRectList,
+        );
+        byId("log").dispatchEvent(new Event("scroll"));
+      },
+    ],
+    ["viewport resize", () => window.dispatchEvent(new Event("resize"))],
+    ["pointer cancellation", () => touch("pointercancel")],
+    ["lost capture", () => touch("lostpointercapture")],
+    [
+      "second finger",
+      () => touch("pointerdown", { pointerId: 8, isPrimary: false }),
+    ],
+    ["outside press", () => touch("pointerdown", {}, byId("log"))],
+    ["Escape", () => keydown(document, "Escape")],
+    ["window blur", () => window.dispatchEvent(new Event("blur"))],
+    [
+      "changed source",
+      () => {
+        paragraph().textContent = "Changed";
+      },
+    ],
+    [
+      "replaced answer",
+      () => {
+        byId("entry-a1").outerHTML = reply("a1");
+      },
+    ],
+    [
+      "replaced editor",
+      () => {
+        area().replaceWith(area().cloneNode(true));
+      },
+    ],
+    [
+      "read-only editor",
+      () => {
+        area().readOnly = true;
+      },
+    ],
+    [
+      "different session",
+      () => {
+        query("main").setAttribute("data-session-id", "s2");
+      },
+    ],
+    ["HTMX teardown", () => htmxEvent(byId("log"), "htmx:before:cleanup")],
+  ] as const)("never activates after %s", async (_, interrupt) => {
+    await touchPage();
+    const button = cite();
+    touch("pointerdown");
+    interrupt();
+    touch("pointerup", {}, button);
+    button.click();
+    expect(area().value).toBe("");
+    expect(button.hidden).toBe(true);
+  });
+
+  it("places coarse input inside the visible log and switches edges as the viewport changes", async () => {
+    const view = Object.assign(new EventTarget(), {
+      offsetLeft: 40,
+      offsetTop: 20,
+      width: 320,
+      height: 400,
+    });
+    vi.stubGlobal("visualViewport", view);
+    const media = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string) =>
+      query === "(pointer: coarse)" ? { matches: true } : media(query),
+    );
+    await page();
+    vi.spyOn(cite(), "offsetWidth", "get").mockReturnValue(54);
+    vi.spyOn(cite(), "offsetHeight", "get").mockReturnValue(44);
+    select(paragraph());
+    expect(cite().style.left).toBe("48px");
+    expect(cite().style.top).toBe("368px");
+    view.height = 120;
+    view.dispatchEvent(new Event("resize"));
+    expect(cite().style.top).toBe("28px");
+    view.offsetTop = 150;
+    view.dispatchEvent(new Event("scroll"));
+    expect(cite().hidden).toBe(true);
+    Object.assign(view, {
+      offsetTop: 0,
+      offsetLeft: 0,
+      width: 844,
+      height: 600,
+    });
+    window.dispatchEvent(new Event("resize"));
+    expect(cite().hidden).toBe(false);
+    expect(cite().style.left).toBe("8px");
+    expect(cite().style.top).toBe("448px");
+  });
+});

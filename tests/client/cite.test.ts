@@ -399,10 +399,53 @@ describe("touch Cite", () => {
     expect(area().value).toBe("Regarding\n> First selected line\n\n");
   });
 
+  it("allows retry without reselecting when the log scrolls mid-tap", async () => {
+    await touchPage();
+    touch("pointerdown");
+    byId("log").dispatchEvent(new Event("scroll"));
+    touch("pointerup");
+    touch("lostpointercapture");
+    touch("click");
+    cite().click();
+    expect(area().value).toBe("");
+    expect(getSelection()?.toString()).toBe("First selected line");
+    expect(cite().hidden).toBe(false);
+
+    touch("pointerdown");
+    touch("pointerup");
+    touch("click");
+    expect(area().value).toBe("Regarding\n> First selected line\n\n");
+  });
+
   it.each([
     ["drag out and back", () => touch("pointermove", { clientY: 490 })],
     ["release past the edge", () => touch("pointerup", { clientX: 6 })],
-    ["scroll", () => byId("log").dispatchEvent(new Event("scroll"))],
+    [
+      "log scroll with a collapsed selection",
+      () => {
+        required(getSelection()).removeAllRanges();
+        byId("log").dispatchEvent(new Event("scroll"));
+      },
+    ],
+    [
+      "log scroll with identical text selected in a different answer",
+      () => {
+        required(getSelection())
+          .getRangeAt(0)
+          .selectNodeContents(paragraph("a2"));
+        byId("log").dispatchEvent(new Event("scroll"));
+      },
+    ],
+    [
+      "log scroll that hides the selection",
+      () => {
+        vi.spyOn(Range.prototype, "getClientRects").mockReturnValue(
+          [] as unknown as DOMRectList,
+        );
+        byId("log").dispatchEvent(new Event("scroll"));
+      },
+    ],
+    ["viewport resize", () => window.dispatchEvent(new Event("resize"))],
     ["pointer cancellation", () => touch("pointercancel")],
     ["lost capture", () => touch("lostpointercapture")],
     [

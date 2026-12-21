@@ -150,6 +150,7 @@ export function setUpCite(): void {
     const coarse = matchMedia("(pointer: coarse)");
     let touchSelection = false;
     let tap: PointerEvent | null = null;
+    let interruptedTap = false;
     let pending: {
       range: Range;
       text: string;
@@ -240,6 +241,7 @@ export function setUpCite(): void {
     document.addEventListener(
       "pointerdown",
       (event) => {
+        interruptedTap = false;
         if (tap) clear();
         if (event.target instanceof Node && !button.contains(event.target)) {
           // A finger down in the log can start a scroll or handle adjustment.
@@ -309,13 +311,14 @@ export function setUpCite(): void {
     button.addEventListener(
       "click",
       (event) => {
-        if (!tap && event.pointerType !== "touch") append();
+        if (!tap && !interruptedTap && event.pointerType !== "touch") append();
       },
       { signal },
     );
     document.addEventListener(
       "keydown",
       (event) => {
+        interruptedTap = false;
         if (!pending) return;
         if (event.key === "Escape") {
           clear();
@@ -346,8 +349,18 @@ export function setUpCite(): void {
         !event.target.contains(log)
       )
         return;
-      if (tap) clear();
-      else refresh();
+      if (tap) {
+        // Tail-follow and reader scrolls look alike. Cancel the gesture (including
+        // its compatibility click), but keep an unchanged selection for retry.
+        const selection = event.target === log ? getSelection() : null;
+        if (!selection || selection.isCollapsed || !sameSelection(selection)) {
+          clear();
+          return;
+        }
+        tap = null;
+        interruptedTap = true;
+      }
+      refresh();
     };
     document.addEventListener("scroll", reposition, {
       capture: true,

@@ -11,6 +11,11 @@ prompts and starred answers from the start. Stars use `web-pi:star` custom
 entries; old `pi-web:star` entries are not recognized or migrated, so answers
 starred in pi-web must be starred again.
 
+Select text in one assistant answer and choose **Cite** to append a quote to an
+editable draft without sending it. On touchscreens, long-press and adjust the
+selection as usual. **Cite** appears at the lower left of the transcript, or at
+the upper left when the selection is near the bottom.
+
 The star button immediately left of **+** filters the sidebar to sessions with
 at least one starred answer. It uses the latest star or unstar for each answer
 across all branches, not a separate session favorite. Filtering happens before

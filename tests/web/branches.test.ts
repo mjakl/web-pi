@@ -44,9 +44,19 @@ it("reads all tips on opening without activating or rendering the session", asyn
       '.shell-top-bar-row > [aria-label="Switch conversation branch"]',
     ),
   );
+  expect(trigger.matches(".shell-top-bar-tab.shell-branches-trigger")).toBe(
+    true,
+  );
   expect(trigger.getAttribute("popovertarget")).toBe("branches-panel");
   expect(trigger.textContent).toBe("Branches");
-  expect(trigger.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
+  expect(
+    trigger.querySelector(
+      '.shell-panel-icon > svg[width="12"][height="12"][aria-hidden="true"]',
+    ),
+  ).not.toBeNull();
+  expect(
+    trigger.querySelector(':scope > svg[aria-hidden="true"]'),
+  ).not.toBeNull();
   expect(trigger.closest("#top-bar-tabs")).toBeNull();
   expect(page.querySelector("#branches-panel")?.getAttribute("popover")).toBe(
     "auto",

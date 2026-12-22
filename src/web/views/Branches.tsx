@@ -7,12 +7,14 @@ export function BranchSwitcher({ sessionId }: { sessionId: string }) {
     <>
       <button
         type="button"
-        class="shell-branches-trigger"
+        class="shell-top-bar-tab shell-branches-trigger"
         popovertarget="branches-panel"
         aria-label="Switch conversation branch"
         title="Switch conversation branch"
       >
-        <ForkIcon size={17} />
+        <span class="shell-panel-icon">
+          <ForkIcon size={12} />
+        </span>
         <span>Branches</span>
         <ChevronDownIcon colour="currentColor" />
       </button>

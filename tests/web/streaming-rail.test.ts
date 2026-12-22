@@ -106,12 +106,18 @@ it("activates a new branch and enables hover expansion while its response is sti
   await expect
     .poll(() => document.querySelector("#rail")?.getAttribute("data-branched"))
     .toBe("false");
+  // The direct toolbar tab stays mounted; the live rail flag controls its visibility.
+  const trigger = document.querySelector(
+    ".shell-top-bar-row > .shell-branches-trigger",
+  );
+  expect(trigger).not.toBeNull();
   const column = document.querySelector("#rail-column");
   if (!column) throw new Error("Missing rail column");
   startPrompt(f, "fork-prompt");
   await expect
     .poll(() => document.querySelector("#rail")?.getAttribute("data-branched"))
     .toBe("true");
+  expect(document.querySelector(".shell-branches-trigger")).toBe(trigger);
   expect(document.querySelector("#rail-column")).toBe(column);
   expect(
     document.querySelector('[data-minimap-entry-id="fork-prompt"]'),

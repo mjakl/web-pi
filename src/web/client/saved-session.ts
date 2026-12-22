@@ -248,8 +248,18 @@ export function setUpSavedSession(): void {
           ctx.target?.id === "session-region" ||
           ctx.target === document.body
         ) {
-          navigations.add(ctx);
           cancel();
+          // Discard the old poll, but a picker switch may be waiting for an
+          // extension dialog on this session's stream. Let a new poll find it;
+          // navigation.ts still rejects a superseded switch response.
+          if (
+            ctx.target.id === "session-region" &&
+            ctx.sourceElement.matches(".shell-branch-row") &&
+            new URL(ctx.request.action, location.href).pathname ===
+              `/sessions/${owner.dataset["sessionId"] ?? ""}/navigate`
+          )
+            schedule();
+          else navigations.add(ctx);
         }
       },
       { signal },

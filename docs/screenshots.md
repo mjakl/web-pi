@@ -33,6 +33,15 @@ and compaction for the [style-scale checks](style-scale.md). Use sidebar links
 to move between them. All controls are the application's own controls, not
 screenshot-only markup.
 
+## Conversation branches
+
+Run `WEB_PI_FIXTURE_BRANCHES=on just screenshots` and open the printed
+`/sessions/branches` URL. Start on **Keep the first release local.** Use the
+branch icon beside the title to try a pilot option, scroll through the list in
+short landscape and switch back. Two announcement drafts share a prompt but have
+different replies. Try switching with unsent text, a skill or an attachment.
+`/sessions/release` is a linear comparison. Restart the fixture to reset it.
+
 ## Optional extension scenarios
 
 Leave `WEB_PI_FIXTURE_INTEGRATIONS` unset for the README fixture. Start with

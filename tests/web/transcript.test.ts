@@ -212,7 +212,7 @@ it("switches branch read-only and offers to continue from it", async () => {
   expect(other).toContain("other branch");
   expect(other).toContain("read only");
   expect(other).not.toContain('id="composer"');
-  // pi-web has no branch menu in the header: branches are rail marks.
+  // Historical views keep the rail and the explicit Continue action.
   expect(other).toContain('data-branched="true"');
   const continueFrom = (html: string) =>
     parseHtml(html)

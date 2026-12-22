@@ -49,6 +49,15 @@ then reactivates the session without sending the recalled request. Rail branch
 selection changes the session's active leaf and can return a prompt for editing;
 it is not read-only historical browsing.
 
+In a conversation with multiple paths, tap **Branches** (the branch icon in
+narrow headers), then tap a destination. **Current** marks your position. The
+list shows where each path diverged and scrolls independently of the chat.
+Switching moves the active conversation in the same session, without sending
+anything or creating a branch. Wait for any running operation to finish first.
+Your unsent draft stays with the session. If Pi also returns a prompt for
+editing, use **Restore** after clearing or sending your draft, or **Dismiss** to
+keep just your draft.
+
 Tool cards load their settled bodies on first opening. Except for subagent
 calls, cards show the first **16,384 characters** of arguments and output and
 the first **200 rows** of diffs, with a control to fetch the rest.

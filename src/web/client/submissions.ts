@@ -6,6 +6,7 @@ import {
   RECEIPT_TYPE,
   type SubmissionReceipt,
 } from "@web/composer-submission";
+import { openDraft } from "./drafts.ts";
 import { requestContext } from "./htmx.ts";
 import type { HtmxRequestCtx } from "htmx.org";
 import { openDialog } from "./dialogs.ts";
@@ -32,14 +33,18 @@ type Lane = {
   deleting: number;
   inFlight: number;
 };
-type Recovery = { body: FormData; message: string; uncertain: boolean };
+type Recovery = {
+  body: FormData;
+  message: string;
+  label: "Failed" | "Unconfirmed" | "Branch prompt";
+};
 const sessions = new Map<string, Lane>();
-const failed = new Map<string, Recovery[]>();
+const recoveries = new Map<string, Recovery[]>();
 let outstanding = 0;
 let copies = Promise.resolve();
 
 export function hasUnsettledSubmissions(): boolean {
-  return outstanding > 0 || failed.size > 0;
+  return outstanding > 0 || recoveries.size > 0;
 }
 
 // A fresh composer owns its own creation. An existing session keeps the same
@@ -69,11 +74,36 @@ function recover(
   current: boolean,
   uncertain = false,
 ): void {
-  const entries = failed.get(key) ?? [];
-  entries.push({ body, message, uncertain });
-  failed.set(key, entries);
+  const entries = recoveries.get(key) ?? [];
+  entries.push({ body, message, label: uncertain ? "Unconfirmed" : "Failed" });
+  recoveries.set(key, entries);
   if (current) showToast(message);
   changed();
+}
+
+/** Pi can return a prompt to edit even when switching to a tip. Keep the
+ * reader's draft (including edits during the request) and offer both. */
+export function keepBranchDraft(id: string, field: HTMLTextAreaElement): void {
+  const draft = openDraft(id);
+  if (
+    !draft.text &&
+    !draft.images.length &&
+    !draft.pending &&
+    !draft.skills.length
+  )
+    return;
+  const body = new FormData();
+  body.set("text", field.value);
+  body.set("skills", field.dataset["restoredSkills"] ?? "[]");
+  field.value = "";
+  field.removeAttribute("data-restored-draft");
+  field.removeAttribute("data-restored-skills");
+  const message =
+    "Your draft was kept. Clear or send it to restore the branch prompt.";
+  recoveries.set(id, [
+    ...(recoveries.get(id) ?? []),
+    { body, message, label: "Branch prompt" },
+  ]);
 }
 
 /** A session ID survives a rewind or branch switch; its destination does not. */
@@ -89,8 +119,8 @@ export function guardSubmissionHistory(): void {
     if (!id) return;
     const lane = submissionLane(id);
     if (action === "delete") {
-      const message = failed.has(id)
-        ? "Restore or dismiss this conversation’s failed submissions before deleting it."
+      const message = recoveries.has(id)
+        ? "Restore or dismiss this conversation’s pending prompts before deleting it."
         : lane.inFlight || lane.copying
           ? "Wait for the pending submissions before deleting this conversation."
           : undefined;
@@ -111,6 +141,14 @@ export function guardSubmissionHistory(): void {
         )
           lane.deleting -= 1;
       });
+      return;
+    }
+    if (
+      (lane.changingBranch || lane.deleting) &&
+      ctx.sourceElement.matches(".shell-branch-row")
+    ) {
+      event.preventDefault();
+      showToast("Wait for the current history change to finish.", "warning");
       return;
     }
     if (lane.posting) {
@@ -135,10 +173,10 @@ export function guardSubmissionHistory(): void {
 
 /** Recoveries travel with the draft only on a winning first-session swap. */
 export function promoteRecoveries(origin: string, id: string): void {
-  const entries = failed.get(origin);
+  const entries = recoveries.get(origin);
   if (!entries) return;
-  failed.set(id, [...entries, ...(failed.get(id) ?? [])]);
-  failed.delete(origin);
+  recoveries.set(id, [...entries, ...(recoveries.get(id) ?? [])]);
+  recoveries.delete(origin);
   changed();
 }
 
@@ -333,7 +371,7 @@ export function watchSubmissions(
     }
     if (!list) return;
     const keys = lane.id && lane.id !== origin ? [origin, lane.id] : [origin];
-    const entries = keys.flatMap((key) => failed.get(key) ?? []);
+    const entries = keys.flatMap((key) => recoveries.get(key) ?? []);
     for (const [entry, row] of rows) {
       if (entries.includes(entry)) continue;
       row.remove();
@@ -349,7 +387,7 @@ export function watchSubmissions(
         label.className = "composer-queued-text";
         const value = entry.body.get("text");
         const text = preview(typeof value === "string" ? value : "", 80);
-        label.textContent = `${entry.uncertain ? "Unconfirmed" : "Failed"}: ${text || "attachments or skills"}`;
+        label.textContent = `${entry.label}: ${text || "attachments or skills"}`;
         const take = document.createElement("button");
         take.type = "button";
         take.className = "composer-queue-recall";
@@ -358,11 +396,11 @@ export function watchSubmissions(
         dismiss.textContent = "Dismiss";
         function remove() {
           for (const key of keys) {
-            const group = failed.get(key);
+            const group = recoveries.get(key);
             const at = group?.indexOf(entry) ?? -1;
             if (!group || at < 0) continue;
             group.splice(at, 1);
-            if (!group.length) failed.delete(key);
+            if (!group.length) recoveries.delete(key);
             break;
           }
           changed();

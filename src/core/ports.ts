@@ -350,8 +350,8 @@ export type LiveSession = {
   setName(name: string): void;
   /** Returns the writer's target ID, resolving old saved snapshot IDs. */
   setStar(targetId: string, starred: boolean): string;
-  /** Move the leaf to another entry. Returns the user text to re-edit, if any. */
-  navigateTree(targetId: string): Promise<string | undefined>;
+  /** Move the leaf and return any editor text. A tip switch must surface an extension veto. */
+  navigateTree(targetId: string, mode?: "switch"): Promise<string | undefined>;
   /** Extension commands, prompt templates, and skills this session knows. */
   commands(): SlashCommand[];
   /** Every configured tool, with the ones this turn may call marked active. */

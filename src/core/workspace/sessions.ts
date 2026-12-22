@@ -1,5 +1,6 @@
 import { hasProcessDialog } from "@core/composer";
 import { processBadge } from "@core/processes";
+import { conversationBranches } from "@core/conversation-branches";
 import { conversationRail, hasBranches } from "@core/conversation-rail";
 import { sessionActivity } from "@core/session-activity";
 import { contextUsage, type ContextUsage } from "@core/context-usage";
@@ -15,6 +16,7 @@ import type {
 } from "@core/ports";
 import {
   branchTo,
+  isBusy,
   lastAssistantText,
   lastUserAt,
   readStars,
@@ -491,6 +493,28 @@ export function sessionUseCases({
     stop,
     setStar,
 
+    /** A saved reader can be holding at a fork rather than following the file's last entry. */
+    async branches(id: string, savedLeaf?: string) {
+      await requireFolder(id);
+      const snapshot = deps.runtime.get(id)?.snapshot();
+      const read = snapshot ?? (await deps.sessions.read(id));
+      if (!read) throw new Error("Conversation unavailable.");
+      if (!hasBranches(read.entries)) return { rows: [], busy: false };
+      let leaf = read.branch.at(-1)?.id ?? null;
+      if (!snapshot && savedLeaf !== undefined)
+        leaf = savedLeaf
+          ? deps.sessions.resolveEntryId(read.entries, savedLeaf)
+          : null;
+      if (leaf !== null && !read.entries.some((entry) => entry.id === leaf))
+        throw new Error("Conversation changed. Reload to see its branches.");
+      return {
+        rows: conversationBranches(read.entries, leaf),
+        busy:
+          snapshot !== undefined &&
+          (isBusy(snapshot.status) || snapshot.status.compacting),
+      };
+    },
+
     async lastAssistantText(id: string): Promise<string | undefined> {
       // Read the complete active branch, not a page or the streaming partial.
       const read = await entriesOf(id);
@@ -671,10 +695,31 @@ export function sessionUseCases({
     },
 
     /** Moves the session's leaf, opening a runtime when there is none. */
-    async navigateTree(id: string, targetId: string): Promise<string> {
+    async navigateTree(
+      id: string,
+      targetId: string,
+      mode?: "switch",
+    ): Promise<string | undefined> {
       await requireFolder(id);
       const live = await openRuntime(id);
-      return (await live.navigateTree(targetId)) ?? "";
+      if (mode !== "switch") return (await live.navigateTree(targetId)) ?? "";
+      // A turn may have started or extended the selected tip since the panel opened.
+      const { entries, status } = live.snapshot();
+      if (isBusy(status) || status.compacting)
+        throw new Error(
+          "Wait for the current operation to finish before switching branches.",
+        );
+      const target = deps.sessions.resolveEntryId(entries, targetId);
+      if (
+        !hasBranches(entries) ||
+        !entries.some((entry) => entry.id === target) ||
+        entries.some((entry) => entry.parentId === target)
+      )
+        throw new Error(
+          "Conversation changed. Reopen Branches to choose again.",
+        );
+      // A move with no editor text must not replace the session's unsent draft.
+      return live.navigateTree(target, "switch");
     },
 
     unreadActivity: activity.snapshot,

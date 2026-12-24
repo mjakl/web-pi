@@ -415,6 +415,15 @@ describe("Pi session catalog", () => {
     });
   });
 
+  it("keeps the exact UTF-16 preview of a large prompt in the row cache", async () => {
+    const prefix = "😀\udc00x\ud800".padEnd(299, "x");
+    const manager = makeSession([prefix + "y".repeat(55_000)]);
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    await catalog.discover({ runtime: [] });
+    const cached = await catalog.rowMetadata(manager.getSessionId());
+    expect(cached?.metadata.firstMessage).toBe(`${prefix}…`);
+  });
+
   it("ignores old star metadata without rewriting it on read", async () => {
     const manager = makeSession(["old star"]);
     const reply = manager.getEntries()[1];
@@ -942,40 +951,60 @@ describe("opportunistic starred discovery", () => {
     expect(probes).not.toHaveBeenCalled();
   });
 
-  it("never overwrites a later external unstar with a delayed warm EOF check", async () => {
-    await ordinary();
-    const gate = Promise.withResolvers<undefined>();
-    const checked = Promise.withResolvers<undefined>();
-    const stat = stats.getMockImplementation();
-    if (!stat) throw new Error("Missing stat");
-    stats.mockImplementation(async (...args) => {
-      const info = await stat(...args);
-      if (args[0] === fileOf(target)) {
-        stats.mockImplementation(stat);
-        checked.resolve(undefined);
-        await gate.promise;
+  it.each([
+    { first: "warm", addStar: true },
+    { first: "filter", addStar: false },
+  ])(
+    "shows the external star edit immediately when the $first EOF check finishes first",
+    async ({ first, addStar }) => {
+      function edit(starred: boolean) {
+        target.appendCustomEntry("web-pi:star", {
+          targetId: answerId,
+          starred,
+        });
       }
-      return info;
-    });
-    try {
-      vi.advanceTimersByTime(1000);
-      await checked.promise;
-      target.appendCustomEntry("web-pi:star", {
-        targetId: answerId,
-        starred: false,
+      if (addStar) {
+        edit(false);
+        fs.utimesSync(fileOf(target), 1, 1);
+      }
+      await ordinary();
+      const stat = stats.getMockImplementation();
+      if (!stat) throw new Error("Missing stat");
+      const warmChecked = Promise.withResolvers<undefined>();
+      const releaseWarm = Promise.withResolvers<undefined>();
+      let calls = 0;
+      stats.mockImplementation(async (...args) => {
+        const info = await stat(...args);
+        if (args[0] !== fileOf(target)) return info;
+        // The second stat is the filter's inventory; the third is its EOF.
+        calls++;
+        if (calls === 1) {
+          warmChecked.resolve(undefined);
+          await releaseWarm.promise;
+        } else if (calls === 3 && first === "warm") {
+          releaseWarm.resolve(undefined);
+          await catalog.dispose(); // Drain the old fold before returning this stat.
+        }
+        return info;
       });
-      const count = async () =>
-        (await starred()).rows?.get(target.getSessionId())?.metadata.starCount;
-      expect(await count()).toBe(0);
-      gate.resolve(undefined);
-      await catalog.dispose();
-      probes.mockClear();
-      folds.mockClear();
-      expect(await count()).toBe(0);
-      expect(probes).not.toHaveBeenCalled();
-      expect(folds).not.toHaveBeenCalled();
-    } finally {
-      gate.resolve(undefined);
-    }
-  });
+      try {
+        vi.advanceTimersByTime(1000);
+        await warmChecked.promise;
+        edit(addStar);
+        const count = async () =>
+          (await starred()).rows?.get(target.getSessionId())?.metadata
+            .starCount;
+        expect(await count()).toBe(Number(addStar));
+        releaseWarm.resolve(undefined);
+        await catalog.dispose();
+        probes.mockClear();
+        folds.mockClear();
+        expect(await count()).toBe(Number(addStar));
+        expect(probes).not.toHaveBeenCalled();
+        expect(folds).not.toHaveBeenCalled();
+      } finally {
+        releaseWarm.resolve(undefined);
+      }
+    },
+  );
 });

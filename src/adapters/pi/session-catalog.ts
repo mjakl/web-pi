@@ -271,14 +271,22 @@ export function createPiSessionCatalog(options: {
     if (pending) return pending;
     const read = streamRowMetadata(filePath, header)
       .then(async (streamed) => {
-        const cached = rows.get(filePath);
-        if (!streamed || fileStamp(await stat(filePath)) !== header.stamp)
-          return undefined;
-        // An older EOF stat can complete after another revision was published.
-        const current = rows.get(filePath);
-        if (current !== cached && current?.stamp !== header.stamp)
-          return undefined;
+        if (!streamed) return undefined;
+        // A competing publication can be older or newer. Check the file
+        // again if the cache slot changed while the EOF stat was pending.
+        for (;;) {
+          const cached = rows.get(filePath);
+          if (fileStamp(await stat(filePath)) !== header.stamp)
+            return undefined;
+          if (rows.get(filePath) === cached) break;
+        }
         const { metadata, classification } = streamed;
+        // V8 slices can pin the whole prompt. Copy only the bounded preview,
+        // preserving every JS code unit, including unpaired surrogates.
+        metadata.firstMessage = Buffer.from(
+          metadata.firstMessage,
+          "utf16le",
+        ).toString("utf16le");
         const row = {
           summary: {
             id: header.id,

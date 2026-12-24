@@ -99,7 +99,7 @@ async function check(
 }
 
 it("discovers all candidates when filtering needs rows beyond the ordinary page", async () => {
-  const { result, visits } = await check(roots(120), { complete: true });
+  const { result, visits } = await check(roots(120), { starredOnly: true });
   expect(result.summaries).toHaveLength(120);
   expect(visits).toHaveLength(120);
 });
@@ -124,7 +124,7 @@ it("bounds complete classification and keeps inventory order even when later cop
       active -= 1;
       return summary;
     },
-    { runtime: [], complete: true },
+    { runtime: [], starredOnly: true },
   );
   expect(peak).toBeGreaterThan(1);
   expect(peak).toBeLessThanOrEqual(4);

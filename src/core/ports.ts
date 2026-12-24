@@ -79,7 +79,7 @@ export type SavedSessionRead =
 export type SessionCatalog = {
   /** Header summaries, with `parentId`, of every readable file; no transcript is read. */
   list(): Promise<SessionSummary[]>;
-  /** Priority-certified root prefix; never returns unclassified headers. */
+  /** Priority-certified root prefix or all possible star matches; never unclassified headers. */
   discover(options: SessionDiscoveryOptions): Promise<SessionDiscovery>;
   /** Exact EOF classification, independent of adaptive sidebar discovery. */
   classification(

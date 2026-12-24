@@ -584,9 +584,15 @@ it("filters from live answers ahead of disk unless persisted ownership requires 
       },
     ],
   });
+  target.manager.appendCustomEntry("padding", "x".repeat(100_000));
+  world.sessions = createPiSessionCatalog({ agentDir: root });
+  // Even a known negative on disk must not exclude a later runtime star.
+  expect(
+    (await world.sessions.discover({ runtime: [], starredOnly: true }))
+      .summaries,
+  ).toEqual([]);
   const live = await world.runtime.open({ sessionId: target.id });
   live.setStar("a", true);
-  world.sessions = createPiSessionCatalog({ agentDir: root });
   const workspace = createWorkspace(world);
   const starred = () => workspace.sidebar({ starredOnly: true });
   expect((await starred()).rows[0]).toMatchObject({
@@ -664,12 +670,20 @@ it("keeps a known unflushed runtime usable without treating arbitrary missing ID
     modifiedAt: new Date(0).toISOString(),
     fileSize: 0,
   };
-  const world = createFakeWorld({ sessions: [{ summary, entries: [] }] });
+  const world = createFakeWorld({
+    sessions: [
+      { summary, entries: [assistantEntry("a", null, "unflushed answer", 2)] },
+    ],
+  });
   const catalog = createPiSessionCatalog({ agentDir: root });
   catalog.remember(summary.id, join(root, "sessions", "not-written.jsonl"));
   world.sessions = catalog;
   const workspace = createWorkspace(world);
-  await world.runtime.open({ sessionId: summary.id });
+  const live = await world.runtime.open({ sessionId: summary.id });
+  live.setStar("a", true);
+  expect(
+    (await workspace.sidebar({ starredOnly: true })).rows[0]?.summary.id,
+  ).toBe(summary.id);
   const child = session(0);
   delegate(child, summary.id);
   expect(

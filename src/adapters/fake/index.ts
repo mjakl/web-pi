@@ -1139,7 +1139,7 @@ export function createFakeWorld(
         const summaries = [...store.values()].map((s) => s.summary);
         const known = new Set(summaries.map((summary) => summary.id));
         return Promise.resolve({
-          ...(options.complete
+          ...(options.starredOnly
             ? {
                 rows: new Map(
                   [...store].map(([id, stored]) => [id, storedRow(stored)]),

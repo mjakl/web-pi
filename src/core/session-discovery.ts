@@ -11,8 +11,8 @@ import {
 import type { SessionRow, SessionSummary } from "@core/sessions";
 
 export type SessionDiscoveryOptions = {
-  /** Filtering needs every candidate, not just the ordinary first page. */
-  complete?: boolean;
+  /** Consider every possible star match before paging, not just the ordinary prefix. */
+  starredOnly?: boolean;
   offset?: number;
   selectedId?: string;
   /** All known runtimes, including ones not yet flushed to disk. */
@@ -22,7 +22,7 @@ export type SessionDiscoveryOptions = {
 };
 export type SessionDiscovery = {
   summaries: SessionSummary[];
-  /** Complete catalog reads include the validated row at each ID’s authoritative path. */
+  /** Starred discovery includes validated rows for candidates at their authoritative paths. */
   rows?: ReadonlyMap<string, SessionRow>;
 };
 
@@ -158,8 +158,8 @@ export async function discoverSessionRoots(
   options: SessionDiscoveryOptions,
   unflushed: readonly SessionSummary[] = [],
 ): Promise<SessionDiscovery> {
-  if (options.complete) {
-    // Every file is needed, so there is no ancestry to chase. Share an iterator
+  if (options.starredOnly) {
+    // Check every file for eligibility; no ancestry to chase. Share an iterator
     // to bound open transcripts, but publish in inventory (last copy wins) order.
     const pending = headers.entries();
     const results: (SessionSummary | undefined)[] = [];

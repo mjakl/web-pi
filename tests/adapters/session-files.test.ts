@@ -465,16 +465,38 @@ describe("Pi session catalog", () => {
     expect(await catalog.read(id)).toBeUndefined();
   });
 
+  it("does not cache a negative if the EOF revision cannot be verified", async () => {
+    const manager = makeSession(["target"]);
+    manager.appendCustomEntry("padding", "x".repeat(100_000));
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const scan = () => catalog.discover({ runtime: [], starredOnly: true });
+    const stat = vi.mocked(fsp.stat);
+    const original = stat.getMockImplementation();
+    if (!original) throw new Error("Missing stat");
+    stat
+      .mockImplementationOnce(original)
+      .mockRejectedValueOnce(new Error("unavailable"));
+    await scan();
+    stat.mockClear();
+    await scan();
+    expect(stat).toHaveBeenCalledTimes(2); // Inventory and another EOF check.
+    stat.mockClear();
+    await scan();
+    expect(stat).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["star", "unstar", "remove"])(
-    "does not reuse a pre-%s inventory for complete discovery",
+    "does not reuse a pre-%s inventory for starred discovery",
     async (action) => {
       const manager = makeSession(["target"]);
       const id = manager.getSessionId();
       const reply = manager.getLeafId();
       if (!reply) throw new Error("Missing answer");
+      // Start the star race from a cached negative, not a fully parsed row.
+      manager.appendCustomEntry("padding", "x".repeat(100_000));
       const other = fileOf(makeSession(["other"]));
       const catalog = createPiSessionCatalog({ agentDir: root });
-      const scan = () => catalog.discover({ runtime: [], complete: true });
+      const scan = () => catalog.discover({ runtime: [], starredOnly: true });
       if (action !== "star") await catalog.setStar(id, reply, true);
       await scan();
       // Freeze the inventory after it has seen the target but before publishing.

@@ -322,9 +322,108 @@ describe("catalog delegation discovery", () => {
     });
   });
 
+  it("finds split literal and escaped star values regardless of key order, branch or date", async () => {
+    const markers = [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        value: '"web-pi:star"',
+        split: i + 1,
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        value: '"web\\u002Dpi:star"',
+        split: 5 + i,
+      })),
+      { value: '"web-pi\\u003astar"', split: 10 },
+      {
+        value:
+          '"\\u0077\\u0065\\u0062\\u002d\\u0070\\u0069\\u003A\\u0073\\u0074\\u0061\\u0072"',
+        split: 4,
+      },
+    ];
+    for (const [i, { value, split }] of markers.entries()) {
+      const manager = makeSession(`split-${String(i)}`);
+      const file = fileOf(manager);
+      const data = JSON.stringify({
+        starred: true,
+        targetId: manager.getLeafId(),
+      });
+      const prefix = `{"data":${data}, "parentId":null, "timestamp":"1990-01-01T00:00:00Z", "customType" : `;
+      const padding = 256 * 1024 - statSync(file).size - prefix.length - split;
+      appendFileSync(
+        file,
+        `${" ".repeat(padding)}${prefix}${value}, "type":"custom"}`,
+      );
+      age(file);
+    }
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const { rows } = await catalog.discover({ runtime: [], starredOnly: true });
+    expect(rows?.size).toBe(markers.length);
+    for (const row of rows?.values() ?? [])
+      expect(row.metadata.starCount).toBe(1);
+  });
+
+  it("never admits or classifies a session from a negative star scan", async () => {
+    for (const id of ["exact", "adaptive", "row"]) {
+      const manager = makeSession(id);
+      manager.appendCustomEntry(
+        "padding",
+        "mention web-pi:star and \u001b[0m".repeat(5000),
+      );
+      manager.appendCustomEntry(DELEGATION_TYPE, origin(id, "parent"));
+    }
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    vi.mocked(fs.createReadStream).mockClear();
+    const scan = await catalog.discover({ runtime: [], starredOnly: true });
+    expect(scan.summaries).toEqual([]);
+    expect(scan.rows?.size).toBe(0);
+    expect(fs.createReadStream).not.toHaveBeenCalled();
+    expect((await classified(catalog, "exact"))?.inspectionOnly).toBe(true);
+    expect((await catalog.rowMetadata("row"))?.summary.inspectionOnly).toBe(
+      true,
+    );
+    expect(
+      (await discovered(catalog)).find((s) => s.id === "adaptive")
+        ?.inspectionOnly,
+    ).toBe(true);
+    expect(fs.createReadStream).toHaveBeenCalledTimes(3);
+  });
+
+  it("invalidates a negative on equal-size, equal-mtime replacement and folds possible hits exactly", async () => {
+    const manager = makeSession("negative");
+    const targetId = manager.getLeafId();
+    manager.appendCustomEntry("padding", "x".repeat(100_000));
+    manager.appendCustomEntry("web-pi:xxxx", { targetId, starred: true });
+    const file = fileOf(manager);
+    age(file);
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const scan = async () =>
+      (await catalog.discover({ runtime: [], starredOnly: true })).rows?.get(
+        "negative",
+      );
+    expect(await scan()).toBeUndefined();
+    const next = `${file}.next`;
+    writeFileSync(
+      next,
+      readFileSync(file, "utf8").replace("web-pi:xxxx", "web-pi:star"),
+    );
+    age(next);
+    renameSync(next, file);
+    expect((await scan())?.metadata.starCount).toBe(1);
+    const changed = SessionManager.open(file, sessionDir);
+    changed.appendCustomEntry("web-pi:star", { targetId, starred: false });
+    changed.appendCustomEntry("web-pi:star", {
+      targetId: "missing",
+      starred: true,
+    });
+    expect((await scan())?.metadata.starCount).toBe(0);
+  });
+
   it("keeps starred metadata tied to the last inventoried path and rejects a changing EOF", async () => {
     const manager = makeSession("copies");
     const original = fileOf(manager);
+    appendFileSync(
+      original,
+      `${JSON.stringify({ type: "custom", data: "x".repeat(100_000) })}\n`,
+    );
     const other = join(sessionDir, "copy.jsonl");
     writeFileSync(other, readFileSync(original));
     const catalog = createPiSessionCatalog({ agentDir: root });
@@ -338,7 +437,7 @@ describe("catalog delegation discovery", () => {
       data: { targetId: manager.getLeafId(), starred: true },
     });
     appendFileSync(earlier, `${star}\n`);
-    const scan = () => catalog.discover({ runtime: [], complete: true });
+    const scan = () => catalog.discover({ runtime: [], starredOnly: true });
     const first = await scan();
     expect(first.summaries.map((s) => s.filePath)).toEqual(
       files.map((s) => s.filePath),

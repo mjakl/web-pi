@@ -282,13 +282,22 @@ accepted rather than adding checking controls. Expanding a row classifies the
 sessions created no earlier than its parent, through to the end of each file, so
 its child pages are exact.
 
-The starred-answer filter needs every candidate before paging. Complete
-discovery reuses rows at the inventoried revision and streams up to four misses
-at once, checking each revision again at EOF. Inventory order, not completion
-order, decides duplicate IDs. This read optimization never admits a writer. The
-filtered page identifies an excluded selection so the browser need not request
-it again. Both lists resolve folders only for rendered rows, including pinned
-ancestors and preloaded children. Star writes update the originating page
+The starred-answer filter checks every candidate before paging. It reuses rows
+at the inventoried revision and reads up to four misses at once, checking each
+revision again at EOF. For uncached files of at least 64 KiB, it first scans
+bytes in overlapping 256 KiB buffers. A JSON string equal to `web-pi:star` must
+contain either the literal quoted marker or a Unicode escape for one of its
+characters. If neither occurs, the catalog remembers just that negative result
+in the file's metadata slot. Only the starred filter can use it; ordinary
+discovery and exact admission still need the full row. A possible hit always
+runs the normal JSONL fold, including target validation and later unstars across
+branches. Live sessions and duplicate IDs bypass the shortcut: live stars may
+not be flushed, disk still establishes inspection-only ownership, and inventory
+order, not completion order, decides duplicates.
+
+The filtered page identifies an excluded selection so the browser need not
+request it again. Both lists resolve folders only for rendered rows, including
+pinned ancestors and preloaded children. Star writes update the originating page
 inline. If a filter, selection or refresh overtakes the write, the browser keeps
 the answer button update and reconciles the current list through the same
 single-flight refresh. Local writes detach any in-progress inventory so later

@@ -529,7 +529,6 @@ export function sessionUseCases({
       );
       const discovery = await deps.sessions.discover({
         ...options,
-        complete: options.starredOnly === true,
         runtime: [...snapshots.values()].map((snapshot) =>
           withRuntime(snapshot.summary, snapshot),
         ),

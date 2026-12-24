@@ -28,7 +28,7 @@ import {
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import { createReadStream, type Stats } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import {
@@ -82,6 +82,50 @@ function headerOf(header: SessionHeader, info: Stats): Header {
 function readHeader(filePath: string): Header | undefined {
   const read = readSessionHeader(filePath);
   return read && headerOf(read.header, read.info);
+}
+
+const quotedStar = Buffer.from(JSON.stringify(STAR_TYPE));
+// Node scans a short, uncommon needle ("-pi:") faster than the full string.
+const starAnchor = quotedStar.subarray(4, 8);
+const unicodeEscape = Buffer.from("\\u00");
+const starHex = new Set(
+  Array.from(Buffer.from(STAR_TYPE), (byte) => byte.toString(16)),
+);
+
+// STAR_TYPE is printable ASCII with no short JSON escapes. Its string value
+// must either occur literally in quotes or escape at least one of its bytes.
+function possibleStar(bytes: Buffer): boolean {
+  if (bytes.includes(starAnchor) && bytes.includes(quotedStar)) return true;
+  for (
+    let i = bytes.indexOf(unicodeEscape);
+    i !== -1;
+    i = bytes.indexOf(unicodeEscape, i + 4)
+  ) {
+    if (starHex.has(bytes.toString("latin1", i + 4, i + 6).toLowerCase()))
+      return true;
+  }
+  return false;
+}
+
+/** A hit only requests the normal EOF fold; never interpret an entry here. */
+async function mayContainStar(filePath: string): Promise<boolean> {
+  const file = await open(filePath, "r");
+  try {
+    const buffer = Buffer.allocUnsafe(256 * 1024);
+    let kept = 0;
+    for (;;) {
+      const { bytesRead } = await file.read(buffer, kept);
+      if (!bytesRead) return false;
+      const end = kept + bytesRead;
+      if (possibleStar(buffer.subarray(0, end))) return true;
+      // Retain every possible split of the quoted string or a six-byte escape,
+      // including across short reads.
+      kept = Math.min(end, quotedStar.length - 1);
+      buffer.copyWithin(0, end - kept, end);
+    }
+  } finally {
+    await file.close();
+  }
 }
 
 /**
@@ -209,7 +253,8 @@ export function createPiSessionCatalog(options: {
   // Compact metadata only, one revision per inventoried file. A fixed-size
   // cache thrashes when complete discovery and filtering traverse a larger
   // archive; prune deleted files at inventory instead of evicting unchanged rows.
-  const rows = new Map<string, { stamp: string; row: SessionRow }>();
+  // A null row records only that this revision cannot contain a star.
+  const rows = new Map<string, { stamp: string; row: SessionRow | null }>();
 
   const pendingRows = new Map<string, Promise<SessionRow | undefined>>();
 
@@ -361,20 +406,33 @@ export function createPiSessionCatalog(options: {
   async function classifyFile(
     header: Header,
     filePath: string,
-    useInventoryStamp = false,
+    mode: "exact" | "starred-required" | "starred-candidate" = "exact",
   ): Promise<SessionRow | undefined> {
     try {
       const cached = rows.get(filePath);
       if (
         cached?.stamp === header.stamp &&
-        cached.row.summary.id === header.id
+        cached.row?.summary.id === header.id
       ) {
-        // Complete discovery is a read of the inventoried revisions. Exact
+        // Starred discovery is a read of the inventoried revisions. Exact
         // admission and adaptive candidates still revalidate at point of use.
-        return useInventoryStamp ||
+        return mode !== "exact" ||
           fileStamp(await stat(filePath)) === header.stamp
           ? cached.row
           : undefined;
+      }
+      if (mode === "starred-candidate" && header.fileSize >= 64 * 1024) {
+        if (cached?.stamp === header.stamp && cached.row === null)
+          return undefined;
+        if (!(await mayContainStar(filePath))) {
+          // Never downgrade a full row published while we were scanning.
+          if (
+            fileStamp(await stat(filePath)) === header.stamp &&
+            rows.get(filePath) === cached
+          )
+            rows.set(filePath, { stamp: header.stamp, row: null });
+          return undefined;
+        }
       }
       return await readMetadata(filePath, header);
     } catch {
@@ -477,8 +535,13 @@ export function createPiSessionCatalog(options: {
         options.runtime.map((summary) => [summary.id, summary]),
       );
       const unflushed: SessionSummary[] = [];
-      const known = new Map(files.map(({ summary }) => [summary.id, summary]));
-      const completeRows = options.complete
+      const known = new Map<string, SessionSummary>();
+      const duplicates = new Set<string>();
+      for (const { summary } of files) {
+        if (known.has(summary.id)) duplicates.add(summary.id);
+        known.set(summary.id, summary);
+      }
+      const candidateRows = options.starredOnly
         ? new Map<string, SessionRow>()
         : undefined;
       for (const summary of options.runtime) {
@@ -498,17 +561,23 @@ export function createPiSessionCatalog(options: {
         async (summary) => {
           const header = bySummary.get(summary);
           if (!header || !summary.filePath) return undefined;
+          const live = runtime.get(summary.id);
+          // Runtime stars may not be flushed. Keep every copy of a duplicate
+          // identity for the existing inventory-order and ownership rules.
           const row = await classifyFile(
             header,
             summary.filePath,
-            options.complete,
+            !options.starredOnly
+              ? "exact"
+              : live || duplicates.has(summary.id)
+                ? "starred-required"
+                : "starred-candidate",
           );
           if (!row) return undefined;
           // Match pathOf(id), regardless of the order concurrent reads finish.
-          if (completeRows && known.get(summary.id) === summary)
-            completeRows.set(summary.id, row);
+          if (candidateRows && known.get(summary.id) === summary)
+            candidateRows.set(summary.id, row);
           const classified = { ...summary, ...row.summary };
-          const live = runtime.get(summary.id);
           return live && !isSubagentSession(classified)
             ? {
                 ...classified,
@@ -521,7 +590,7 @@ export function createPiSessionCatalog(options: {
         options,
         unflushed,
       );
-      return completeRows ? { ...discovery, rows: completeRows } : discovery;
+      return candidateRows ? { ...discovery, rows: candidateRows } : discovery;
     },
     pathOf,
     contextTokensAt,
@@ -587,7 +656,7 @@ export function createPiSessionCatalog(options: {
       if (!info) return undefined;
       const stamp = fileStamp(info);
       const cached = rows.get(filePath);
-      if (cached?.stamp === stamp && cached.row.summary.id === id)
+      if (cached?.stamp === stamp && cached.row?.summary.id === id)
         return cached.row;
       const header = readHeader(filePath);
       if (!header || header.id !== id) return undefined;

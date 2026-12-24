@@ -223,6 +223,8 @@ function contextTokensAt(
 }
 
 export type PiSessionCatalog = SessionCatalog & {
+  /** Cancel speculative work and drain any reads already shared with callers. */
+  dispose(): Promise<void>;
   /** File path for a known id; scans the store when the id is not cached. */
   pathOf(id: string): Promise<string | undefined>;
   /** Remember a file this process created so it is readable before the next scan. */
@@ -247,6 +249,8 @@ export function defaultSessionDir(agentDir: string, cwd: string): string {
 
 export function createPiSessionCatalog(options: {
   agentDir: string;
+  /** Only a long-lived owner should opt into background reads. */
+  warmStarred?: boolean;
 }): PiSessionCatalog {
   const sessionsDir = join(options.agentDir, "sessions");
   const paths = new Map<string, string>();
@@ -267,7 +271,12 @@ export function createPiSessionCatalog(options: {
     if (pending) return pending;
     const read = streamRowMetadata(filePath, header)
       .then(async (streamed) => {
+        const cached = rows.get(filePath);
         if (!streamed || fileStamp(await stat(filePath)) !== header.stamp)
+          return undefined;
+        // An older EOF stat can complete after another revision was published.
+        const current = rows.get(filePath);
+        if (current !== cached && current?.stamp !== header.stamp)
           return undefined;
         const { metadata, classification } = streamed;
         const row = {
@@ -302,7 +311,8 @@ export function createPiSessionCatalog(options: {
     const cached = rows.get(filePath);
     const read = mayContainStar(filePath)
       .then(async (possible) => {
-        if (possible) return readMetadata(filePath, header);
+        // An independent exact read may already have finished during the probe.
+        if (possible) return classifyFile(header, filePath, "starred-required");
         // Never downgrade a full row published while we were scanning.
         if (
           fileStamp(await stat(filePath)) === header.stamp &&
@@ -457,6 +467,63 @@ export function createPiSessionCatalog(options: {
     }
   }
 
+  // Reuse the first ordinary root inventory, not a second listing or an
+  // ongoing queue. Foreground reads never wait for the grace period or a
+  // worker slot. A filter takes over the remaining files at its normal pace.
+  let warmState: "ready" | "scheduled" | "stopped" = options.warmStarred
+    ? "ready"
+    : "stopped";
+  let timer: NodeJS.Timeout | undefined;
+  let warming: Promise<void> | undefined;
+  let readers = 0;
+  let idle: PromiseWithResolvers<undefined> | undefined;
+
+  function foreground<Args extends unknown[], Result>(
+    read: (...args: Args) => Promise<Result>,
+  ) {
+    if (!options.warmStarred) return read;
+    return async (...args: Args) => {
+      readers++;
+      try {
+        return await read(...args);
+      } finally {
+        if (--readers === 0) {
+          idle?.resolve(undefined);
+          idle = undefined;
+        }
+      }
+    };
+  }
+
+  function stopWarming() {
+    warmState = "stopped";
+    clearTimeout(timer);
+    timer = undefined;
+    idle?.resolve(undefined);
+  }
+
+  function scheduleWarmup(files: Awaited<ReturnType<typeof inventory>>) {
+    if (warmState !== "ready") return;
+    warmState = "scheduled";
+    const pending = files.values();
+    async function worker() {
+      for (const { header, summary } of pending) {
+        while (readers && warmState !== "stopped")
+          await (idle ??= Promise.withResolvers<undefined>()).promise;
+        if (warmState === "stopped") return;
+        if (summary.filePath)
+          await classifyFile(header, summary.filePath, "starred-candidate");
+      }
+    }
+    timer = setTimeout(() => {
+      timer = undefined;
+      warming = Promise.allSettled([worker(), worker()]).then(() => {
+        warmState = "stopped";
+        warming = undefined;
+      });
+    }, 1000).unref();
+  }
+
   async function pathOf(id: string): Promise<string | undefined> {
     if (!isSessionId(id)) return undefined;
     if (paths.has(id)) return paths.get(id);
@@ -539,11 +606,16 @@ export function createPiSessionCatalog(options: {
   }
 
   return {
-    async list() {
-      return (await inventory()).map((file) => file.summary);
+    async dispose() {
+      stopWarming();
+      await warming;
     },
-    classification,
-    async discover(options) {
+    list: foreground(async () => {
+      return (await inventory()).map((file) => file.summary);
+    }),
+    classification: foreground(classification),
+    discover: foreground(async (options) => {
+      if (options.starredOnly && warmState !== "stopped") stopWarming();
       const files = await inventory();
       const bySummary = new Map(
         files.map((file) => [file.summary, file.header]),
@@ -607,8 +679,10 @@ export function createPiSessionCatalog(options: {
         options,
         unflushed,
       );
+      if (!options.starredOnly && options.parentId === undefined)
+        scheduleWarmup(files);
       return candidateRows ? { ...discovery, rows: candidateRows } : discovery;
-    },
+    }),
     pathOf,
     contextTokensAt,
     resolveEntryId: resolveSnapshotEntryId,
@@ -622,7 +696,7 @@ export function createPiSessionCatalog(options: {
       return header?.id === id ? header.cwd : undefined;
     },
 
-    async read(id, leafId): Promise<SessionRead | undefined> {
+    read: foreground(async (id, leafId) => {
       const filePath = await pathOf(id);
       if (!filePath) return undefined;
       const snapshot = await readSessionSnapshot(filePath, leafId).catch(
@@ -633,9 +707,9 @@ export function createPiSessionCatalog(options: {
       );
       if (!snapshot || snapshot.header.id !== id) return undefined;
       return savedRead(filePath, snapshot);
-    },
+    }),
 
-    async readSaved(id, revision) {
+    readSaved: foreground(async (id, revision) => {
       const filePath = await pathOf(id);
       if (!filePath) return { kind: "unavailable" };
       const info = await stat(filePath).catch((error: unknown) => {
@@ -659,9 +733,9 @@ export function createPiSessionCatalog(options: {
         revision: snapshot.revision,
         snapshot: savedRead(filePath, snapshot),
       };
-    },
+    }),
 
-    async rowMetadata(id) {
+    rowMetadata: foreground(async (id) => {
       const filePath = await pathOf(id);
       if (!filePath) return undefined;
       // Pi remembers the path of a session it has not flushed yet; the row is
@@ -681,7 +755,7 @@ export function createPiSessionCatalog(options: {
         if (isFileReadError(error)) return undefined;
         throw error;
       });
-    },
+    }),
 
     async rename(id, name) {
       (await openManager(id)).appendSessionInfo(name);

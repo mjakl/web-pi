@@ -270,8 +270,8 @@ delegation parents. Root discovery classifies known runtimes and the selected
 session's ancestry first, resolves each candidate's ancestors, and stops once
 the live clocks and stored timestamp bounds prove the first `offset + 50` roots
 and one more root for the next-page cursor. Duplicate IDs, timestamp ties and
-short pages can require classifying every file; there is no fixed cutoff and no
-background index. Classification reads to the end of the file or uses compact
+short pages can require classifying every file; there is no fixed cutoff or
+persistent index. Classification reads to the end of the file or uses compact
 row metadata stamped with the file's revision. The catalog retains one metadata
 entry per inventoried file and prunes removed files; it never retains transcript
 bodies. Complete scans therefore cannot evict unchanged rows needed by the same
@@ -294,6 +294,23 @@ runs the normal JSONL fold, including target validation and later unstars across
 branches. Live sessions and duplicate IDs bypass the shortcut: live stars may
 not be flushed, disk still establishes inspection-only ownership, and inventory
 order, not completion order, decides duplicates.
+
+In the real backend or standalone server, the first ordinary root discovery
+schedules one pass over its inventory, not another listing. After a one-second
+unref'd timer, two workers fill the same revision-stamped slots through the
+starred candidate reader. They wait between files while foreground discovery,
+classification, row or snapshot reads are active. They never resolve projects,
+build a tree or retain an answer list. A starred request cancels any remaining
+queue (even during the grace period), joins matching in-flight reads by path and
+revision and handles misses immediately. Exact reads can share full folds but
+never depend on a byte probe. Shutdown cancels the timer or queue and drains
+started reads. Neither a refresh nor a new tab schedules another pass.
+
+The pass is best effort, not a watcher. A first request that's already filtered
+does the work itself. New or changed files and failed reads are handled on
+demand by normal discovery. Direct catalog construction defaults to no
+background work: isolated callers can opt in with `warmStarred: true` and should
+await `catalog.dispose()` before removing their temporary agent directory.
 
 The filtered page identifies an excluded selection so the browser need not
 request it again. Both lists resolve folders only for rendered rows, including

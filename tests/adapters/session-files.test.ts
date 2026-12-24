@@ -1,4 +1,6 @@
-import { assistantEntry } from "@adapters/fake/index";
+import { assistantEntry, createFakeWorld } from "@adapters/fake/index";
+import { createWorkspace } from "@core/workspace";
+import { createWebApp } from "@web/app";
 import {
   createPiSessionCatalog,
   defaultSessionDir,
@@ -750,5 +752,230 @@ describe("Pi session catalog", () => {
     const last = entries.at(-1);
     if (!last) throw new Error("missing entry");
     expect(catalog.contextTokensAt(id, entries, last.id)).toBeGreaterThan(0);
+  });
+});
+
+describe("opportunistic starred discovery", () => {
+  const probes = vi.mocked(fsp.open);
+  const folds = vi.mocked(fs.createReadStream);
+  const stats = vi.mocked(fsp.stat);
+  let catalog: ReturnType<typeof createPiSessionCatalog>;
+  let target: SessionManager;
+  let answerId: string;
+  const ordinary = () => catalog.discover({ runtime: [] });
+  const starred = () => catalog.discover({ runtime: [], starredOnly: true });
+
+  beforeEach(() => {
+    // Six large files outside the adaptive prefix, only one a possible hit.
+    target = makeSession(["older answer"]);
+    answerId = target.getLeafId() ?? "";
+    target.appendCustomEntry("web-pi:star", {
+      targetId: answerId,
+      starred: true,
+    });
+    for (const manager of [
+      target,
+      ...Array.from({ length: 5 }, () => makeSession(["older"])),
+    ]) {
+      manager.appendCustomEntry("padding", "x".repeat(100_000));
+      fs.utimesSync(fileOf(manager), 1, 1);
+    }
+    for (let i = 0; i < 51; i++)
+      fs.utimesSync(fileOf(makeSession(["recent"])), 100 + i, 100 + i);
+    probes.mockClear();
+    folds.mockClear();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    catalog = createPiSessionCatalog({ agentDir: root, warmStarred: true });
+  });
+
+  afterEach(async () => {
+    await catalog.dispose();
+    vi.useRealTimers();
+    probes.mockReset();
+    stats.mockReset();
+  });
+
+  it("returns ordinary pages first, then warms once without listing again or resolving projects", async () => {
+    const world = createFakeWorld();
+    const projects = vi.spyOn(world.projects, "resolveAll");
+    const app = createWebApp({
+      workspace: createWorkspace({ ...world, sessions: catalog }),
+      defaultCwd: root,
+      staticRoot: "static",
+    });
+    await catalog.list();
+    expect(vi.getTimerCount()).toBe(0);
+    const pages = await Promise.all([
+      app.request("/sidebar"),
+      app.request("/sidebar/rows"),
+    ]);
+    for (const page of pages) expect(page.status).toBe(200);
+    expect(folds).toHaveBeenCalledTimes(51);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(999);
+    expect(probes).not.toHaveBeenCalled();
+    stats.mockClear();
+    projects.mockClear();
+    vi.advanceTimersByTime(1);
+    await vi.waitFor(() => {
+      expect(stats).toHaveBeenCalledTimes(6);
+    });
+    expect(projects).not.toHaveBeenCalled();
+    expect(probes).toHaveBeenCalledTimes(6);
+    expect(folds).toHaveBeenCalledTimes(52);
+    await ordinary();
+    expect(vi.getTimerCount()).toBe(0);
+    const result = await app.request("/sidebar?starred=1");
+    expect(await result.text()).toContain(`id="row-${target.getSessionId()}"`);
+    expect(probes).toHaveBeenCalledTimes(6);
+    expect(folds).toHaveBeenCalledTimes(52);
+  });
+
+  it("lets an immediate filter replace the grace timer, even across tabs", async () => {
+    await ordinary();
+    for (const result of await Promise.all([starred(), starred()]))
+      expect(result.rows?.get(target.getSessionId())?.metadata.starCount).toBe(
+        1,
+      );
+    expect(probes).toHaveBeenCalledTimes(6);
+    await ordinary();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  function holdWorkers() {
+    const gate = Promise.withResolvers<undefined>();
+    const open = probes.getMockImplementation();
+    if (!open) throw new Error("Missing open");
+    for (let i = 0; i < 2; i++)
+      probes.mockImplementationOnce(async (...args) => {
+        await gate.promise;
+        return open(...args);
+      });
+    return () => {
+      gate.resolve(undefined);
+    };
+  }
+
+  it("shares the two busy probes while foreground filters start the rest immediately", async () => {
+    await ordinary();
+    const release = holdWorkers();
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(probes).toHaveBeenCalledTimes(2);
+      const tabs = Promise.all([starred(), starred()]);
+      await vi.waitFor(() => {
+        expect(probes).toHaveBeenCalledTimes(6);
+      });
+      release();
+      for (const result of await tabs)
+        expect(
+          result.rows?.get(target.getSessionId())?.metadata.starCount,
+        ).toBe(1);
+      expect(probes).toHaveBeenCalledTimes(6);
+      expect(folds).toHaveBeenCalledTimes(52);
+    } finally {
+      release();
+    }
+  });
+
+  it("lets exact admission bypass a warm probe and reuses its completed fold", async () => {
+    await ordinary();
+    const gate = Promise.withResolvers<undefined>();
+    const open = probes.getMockImplementation();
+    if (!open) throw new Error("Missing open");
+    probes.mockImplementation(async (...args) => {
+      if (args[0] === fileOf(target)) await gate.promise;
+      return open(...args);
+    });
+    try {
+      vi.advanceTimersByTime(1000);
+      await vi.waitFor(() => {
+        expect(probes).toHaveBeenCalledWith(fileOf(target), "r");
+      });
+      expect(await catalog.classification(target.getSessionId())).toMatchObject(
+        {
+          kind: "classified",
+        },
+      );
+      gate.resolve(undefined);
+      await catalog.dispose();
+      expect(folds).toHaveBeenCalledTimes(52);
+    } finally {
+      gate.resolve(undefined);
+    }
+  });
+
+  it("yields to an ordinary refresh and stops admitting files on shutdown", async () => {
+    await ordinary();
+    const gate = Promise.withResolvers<undefined>();
+    const stat = stats.getMockImplementation();
+    if (!stat) throw new Error("Missing stat");
+    stats.mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      return stat(...args);
+    });
+    const refresh = ordinary();
+    const release = holdWorkers();
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(probes).not.toHaveBeenCalled();
+      gate.resolve(undefined);
+      await refresh;
+      await vi.waitFor(() => {
+        expect(probes).toHaveBeenCalledTimes(2);
+      });
+      const drained = catalog.dispose();
+      release();
+      await drained;
+      expect(probes).toHaveBeenCalledTimes(2);
+    } finally {
+      gate.resolve(undefined);
+      release();
+    }
+  });
+
+  it("clears a pending timer on shutdown and leaves isolated catalogs inert by default", async () => {
+    await ordinary();
+    await catalog.dispose();
+    await createPiSessionCatalog({ agentDir: root }).discover({ runtime: [] });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(probes).not.toHaveBeenCalled();
+  });
+
+  it("never overwrites a later external unstar with a delayed warm EOF check", async () => {
+    await ordinary();
+    const gate = Promise.withResolvers<undefined>();
+    const checked = Promise.withResolvers<undefined>();
+    const stat = stats.getMockImplementation();
+    if (!stat) throw new Error("Missing stat");
+    stats.mockImplementation(async (...args) => {
+      const info = await stat(...args);
+      if (args[0] === fileOf(target)) {
+        stats.mockImplementation(stat);
+        checked.resolve(undefined);
+        await gate.promise;
+      }
+      return info;
+    });
+    try {
+      vi.advanceTimersByTime(1000);
+      await checked.promise;
+      target.appendCustomEntry("web-pi:star", {
+        targetId: answerId,
+        starred: false,
+      });
+      const count = async () =>
+        (await starred()).rows?.get(target.getSessionId())?.metadata.starCount;
+      expect(await count()).toBe(0);
+      gate.resolve(undefined);
+      await catalog.dispose();
+      probes.mockClear();
+      folds.mockClear();
+      expect(await count()).toBe(0);
+      expect(probes).not.toHaveBeenCalled();
+      expect(folds).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve(undefined);
+    }
   });
 });

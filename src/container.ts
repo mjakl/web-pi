@@ -62,7 +62,10 @@ export function createDeps(config: Config): {
       workspace: createWorkspace({ ...world, ...transcription }),
     };
   }
-  const catalog = createPiSessionCatalog({ agentDir: config.agentDir });
+  const catalog = createPiSessionCatalog({
+    agentDir: config.agentDir,
+    warmStarred: true,
+  });
   const webSettings = createWebSettingsStore(config.agentDir);
   const runtime = createPiAgentRuntime({
     agentDir: config.agentDir,
@@ -74,7 +77,9 @@ export function createDeps(config: Config): {
     gracePeriodMs: config.notificationGracePeriodMs,
   });
   return {
-    dispose: () => disposeWorld({ runtime, push }),
+    async dispose() {
+      await Promise.all([catalog.dispose(), disposeWorld({ runtime, push })]);
+    },
     workspace: createWorkspace({
       ...transcription,
       sessions: catalog,

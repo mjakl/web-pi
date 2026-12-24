@@ -8,7 +8,6 @@ import { isThinkingLevel } from "@core/models";
 import { sameModel } from "@core/model-settings";
 import type {
   EditableMessage,
-  LiveSession,
   LiveSnapshot,
   ModelListing,
   RuntimeEvent,
@@ -18,7 +17,6 @@ import {
   branchTo,
   isBusy,
   lastAssistantText,
-  lastUserAt,
   readStars,
   rowMetadata,
   sessionStats,
@@ -29,7 +27,7 @@ import {
   recentProjects,
   stopsInTime,
   sessionTitle,
-  type SessionRowMetadata,
+  type SessionRow,
   type SessionSummary,
 } from "@core/sessions";
 import {
@@ -60,6 +58,8 @@ import type {
 export function sessionUseCases({
   deps,
   decorate,
+  withRuntime,
+  projectDecorator,
   entriesOf,
   heldRuntime,
   modelsFor,
@@ -454,25 +454,21 @@ export function sessionUseCases({
    * flush ahead of it; disk metadata for everything else. Streaming the file
    * of a running session would re-read the whole thing after every turn.
    */
-  async function row(
-    id: string,
-  ): Promise<
-    { summary: SessionSummary; metadata: SessionRowMetadata } | undefined
-  > {
-    const found = await readRow(id, await ownedRuntime(id));
+  async function row(id: string): Promise<SessionRow | undefined> {
+    const snapshot = (await ownedRuntime(id))?.snapshot();
+    const found = snapshot
+      ? liveRow(snapshot)
+      : await deps.sessions.rowMetadata(id);
     if (!found) return undefined;
     const [summary] = await decorate([found.summary]);
     return summary ? { summary, metadata: found.metadata } : undefined;
   }
 
-  async function readRow(id: string, live: LiveSession | undefined) {
-    const snapshot = live?.snapshot();
-    return snapshot
-      ? {
-          summary: snapshot.summary,
-          metadata: rowMetadata(snapshot.entries, snapshot.summary),
-        }
-      : await deps.sessions.rowMetadata(id);
+  function liveRow(snapshot: LiveSnapshot): SessionRow {
+    return {
+      summary: snapshot.summary,
+      metadata: rowMetadata(snapshot.entries, snapshot.summary),
+    };
   }
 
   async function listedSessions(): Promise<SessionSummary[]> {
@@ -533,27 +529,22 @@ export function sessionUseCases({
       );
       const discovery = await deps.sessions.discover({
         ...options,
-        complete: options.starredOnly === true,
-        runtime: [...snapshots.values()].map((snapshot) => ({
-          ...snapshot.summary,
-          live: true,
-          lastUserAt: lastUserAt(snapshot.branch),
-          running: snapshot.status.running,
-        })),
+        runtime: [...snapshots.values()].map((snapshot) =>
+          withRuntime(snapshot.summary, snapshot),
+        ),
       });
-      const matchingRows = new Map<
-        string,
-        NonNullable<Awaited<ReturnType<typeof readRow>>>
-      >();
+      const matchingRows = new Map<string, SessionRow>();
+      function snapshotOf(summary: SessionSummary) {
+        return isSubagentSession(summary)
+          ? undefined
+          : snapshots.get(summary.id);
+      }
       if (options.starredOnly) {
-        // Reuse the row rule: last write wins across branches, valid answers only.
+        // Both folds count valid answers across branches, last write wins.
         for (const summary of discovery.summaries) {
-          const found = await readRow(
-            summary.id,
-            isSubagentSession(summary)
-              ? undefined
-              : deps.runtime.get(summary.id),
-          );
+          const stored = discovery.rows?.get(summary.id);
+          const live = snapshotOf(stored?.summary ?? summary);
+          const found = live ? liveRow(live) : stored;
           if (found && found.metadata.starCount > 0)
             matchingRows.set(summary.id, found);
         }
@@ -561,7 +552,10 @@ export function sessionUseCases({
       const summaries = options.starredOnly
         ? discovery.summaries.filter((summary) => matchingRows.has(summary.id))
         : discovery.summaries;
-      const tree = sessionTree(await decorate(summaries, snapshots));
+      const tree = sessionTree(
+        summaries.map((summary) => withRuntime(summary, snapshotOf(summary))),
+      );
+      const visible: SessionRow[] = [];
       async function pageOf(
         pageOptions: SessionTreePageOptions,
       ): Promise<SidebarView> {
@@ -569,14 +563,12 @@ export function sessionUseCases({
         const rows = await Promise.all(
           page.nodes.map(async (node) => {
             const { summary, children } = node;
+            const live = snapshotOf(summary);
             const found =
               matchingRows.get(summary.id) ??
-              (await readRow(
-                summary.id,
-                isSubagentSession(summary)
-                  ? undefined
-                  : deps.runtime.get(summary.id),
-              ));
+              (live
+                ? liveRow(live)
+                : await deps.sessions.rowMetadata(summary.id));
             if (!found) return undefined;
             const preload =
               children.length > 0 &&
@@ -599,8 +591,10 @@ export function sessionUseCases({
             };
           }),
         );
+        const readable = rows.filter((row) => row !== undefined);
+        visible.push(...readable);
         return {
-          rows: rows.filter((row) => row !== undefined),
+          rows: readable,
           ...(options.starredOnly ? { starredOnly: true } : {}),
           ...(pageOptions.parentId === undefined
             ? {}
@@ -610,7 +604,21 @@ export function sessionUseCases({
             : { nextOffset: page.nextOffset }),
         };
       }
-      return pageOf(options);
+      const view = await pageOf(options);
+      if (
+        options.starredOnly &&
+        options.selectedId &&
+        options.parentId === undefined &&
+        !options.offset &&
+        !tree.byId.has(options.selectedId)
+      )
+        view.excludedId = options.selectedId;
+      // Resolve one batch for the whole visible tree, including pinned paths.
+      const withProject = await projectDecorator(
+        visible.map((row) => row.summary),
+      );
+      for (const row of visible) row.summary = withProject(row.summary);
+      return view;
     },
 
     async sessionStats(id: string): Promise<

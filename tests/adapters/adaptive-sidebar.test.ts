@@ -240,9 +240,10 @@ it("uses adaptive discovery for lifecycle SSE updates and does not stream unchan
       if (chunk.done) throw new Error("Event stream ended");
       received += decoder.decode(chunk.value);
     }
-    expect(received).toContain('hx-target="#session-list"');
-    expect(received).toContain(`id="row-${target.id}"`);
-    expect(received).not.toContain("Check sub-sessions");
+    expect(received).toContain("event: web-pi:sidebar-refresh");
+    const list = await (await app.request("/sidebar/rows")).text();
+    expect(list).toContain(`id="row-${target.id}"`);
+    expect(list).not.toContain("Check sub-sessions");
   };
   try {
     const initial = await reader.read();
@@ -564,6 +565,47 @@ it("prioritizes old known running and idle sessions without classifying the rest
   expect(fs.createReadStream).toHaveBeenCalledTimes(51);
 });
 
+it("filters from live answers ahead of disk unless persisted ownership requires inspection", async () => {
+  const target = session(1);
+  const world = createFakeWorld({
+    sessions: [
+      {
+        summary: {
+          id: target.id,
+          cwd: root,
+          createdAt: new Date(0).toISOString(),
+          modifiedAt: new Date(0).toISOString(),
+          fileSize: 0,
+        },
+        entries: [
+          userEntry("u", null, "live question"),
+          assistantEntry("a", "u", "live answer", 2),
+        ],
+      },
+    ],
+  });
+  target.manager.appendCustomEntry("padding", "x".repeat(100_000));
+  world.sessions = createPiSessionCatalog({ agentDir: root });
+  // Even a known negative on disk must not exclude a later runtime star.
+  expect(
+    (await world.sessions.discover({ runtime: [], starredOnly: true }))
+      .summaries,
+  ).toEqual([]);
+  const live = await world.runtime.open({ sessionId: target.id });
+  live.setStar("a", true);
+  const workspace = createWorkspace(world);
+  const starred = () => workspace.sidebar({ starredOnly: true });
+  expect((await starred()).rows[0]).toMatchObject({
+    summary: { live: true },
+    metadata: { starCount: 1, firstMessage: "live question" },
+  });
+  delegate(target, "parent");
+  expect((await starred()).rows).toEqual([]);
+  await expect(workspace.setStar(target.id, "a", false)).rejects.toBeInstanceOf(
+    InspectionOnlySession,
+  );
+});
+
 it("classifies exact requested sessions independently and fails closed on unstable or unreadable files", async () => {
   const target = session(0);
   const world = createFakeWorld({
@@ -628,12 +670,20 @@ it("keeps a known unflushed runtime usable without treating arbitrary missing ID
     modifiedAt: new Date(0).toISOString(),
     fileSize: 0,
   };
-  const world = createFakeWorld({ sessions: [{ summary, entries: [] }] });
+  const world = createFakeWorld({
+    sessions: [
+      { summary, entries: [assistantEntry("a", null, "unflushed answer", 2)] },
+    ],
+  });
   const catalog = createPiSessionCatalog({ agentDir: root });
   catalog.remember(summary.id, join(root, "sessions", "not-written.jsonl"));
   world.sessions = catalog;
   const workspace = createWorkspace(world);
-  await world.runtime.open({ sessionId: summary.id });
+  const live = await world.runtime.open({ sessionId: summary.id });
+  live.setStar("a", true);
+  expect(
+    (await workspace.sidebar({ starredOnly: true })).rows[0]?.summary.id,
+  ).toBe(summary.id);
   const child = session(0);
   delegate(child, summary.id);
   expect(

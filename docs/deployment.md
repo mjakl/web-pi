@@ -79,13 +79,33 @@ to old code. There are no idle checks, drains, prompts, compatibility gates,
 automatic full deploys or automatic rollbacks. A changed private interface may
 require an explicit `--full`.
 
+## Upgrading existing services to Node 26
+
+The checkout selects Node 26 for development and builds. The package still
+supports Node 24, but a deploy does **not** update installed systemd units.
+Upgrade the socket peers together; their private transport uses Node/V8
+serialization.
+
+At the planned cutover, verify `mise exec node@26 -- node --version` for the
+service user. If using MCP, stop it first. Change `node@24` to `node@26` in the
+effective `ExecStart` of the installed web and backend user units and the
+optional MCP unit if installed. Compare with [the templates](../deploy/);
+preserve local changes and drop-ins, including environment files, and check for
+`ExecStart` overrides. Run `systemctl --user daemon-reload`. This reloads unit
+definitions, not running processes.
+
+From an external terminal, run `web-pi-deploy --full` when backend work can be
+interrupted. A web-only restart leaves the old backend and its caches in place.
+Verify both services, then start MCP separately from the same release if it was
+in use. The deploy command never restarts MCP.
+
 ## systemd installation and first cutover
 
 The templates in [deploy/](../deploy/) keep web and backend in **independent
 cgroups**. Web is ordered after backend but neither requires nor stops the
 other. Both retain the SSH agent socket, shell/PATH setup and private HTTP
 listener. They use `Type=notify`: startup succeeds only after the listener is
-ready, so `systemctl restart` reports failed startup. Node 24 and
+ready, so `systemctl restart` reports failed startup. A patched Node 26 and
 `systemd-notify` must already be installed; mise selects the installed Node, not
 a system Pi.
 

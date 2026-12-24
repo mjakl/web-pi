@@ -1,4 +1,6 @@
-import { assistantEntry } from "@adapters/fake/index";
+import { assistantEntry, createFakeWorld } from "@adapters/fake/index";
+import { createWorkspace } from "@core/workspace";
+import { createWebApp } from "@web/app";
 import {
   createPiSessionCatalog,
   defaultSessionDir,
@@ -38,7 +40,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, stat: vi.fn(actual.stat) };
+  return { ...actual, open: vi.fn(actual.open), stat: vi.fn(actual.stat) };
 });
 
 // These run against real session files the Pi SDK wrote, in a throwaway agent
@@ -413,6 +415,15 @@ describe("Pi session catalog", () => {
     });
   });
 
+  it("keeps the exact UTF-16 preview of a large prompt in the row cache", async () => {
+    const prefix = "😀\udc00x\ud800".padEnd(299, "x");
+    const manager = makeSession([prefix + "y".repeat(55_000)]);
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    await catalog.discover({ runtime: [] });
+    const cached = await catalog.rowMetadata(manager.getSessionId());
+    expect(cached?.metadata.firstMessage).toBe(`${prefix}…`);
+  });
+
   it("ignores old star metadata without rewriting it on read", async () => {
     const manager = makeSession(["old star"]);
     const reply = manager.getEntries()[1];
@@ -464,6 +475,105 @@ describe("Pi session catalog", () => {
     await catalog.remove(id);
     expect(await catalog.read(id)).toBeUndefined();
   });
+
+  it("shares cold star probes across tabs and only reprobes a changed revision", async () => {
+    const target = makeSession(["target"]);
+    const targetId = target.getLeafId();
+    for (const manager of [
+      target,
+      makeSession(["b"]),
+      makeSession(["c"]),
+      makeSession(["d"]),
+    ]) {
+      manager.appendCustomEntry("padding", "x".repeat(300_000));
+    }
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const scan = () => catalog.discover({ runtime: [], starredOnly: true });
+    const tabs = () => Promise.all([scan(), scan(), scan()]);
+    const probes = vi.mocked(fsp.open).mockClear();
+    const folds = vi.mocked(fs.createReadStream).mockClear();
+    for (const result of await tabs()) expect(result.summaries).toEqual([]);
+    expect(probes).toHaveBeenCalledTimes(4);
+    expect(folds).not.toHaveBeenCalled();
+
+    probes.mockClear();
+    await tabs();
+    expect(probes).not.toHaveBeenCalled();
+    expect(folds).not.toHaveBeenCalled();
+
+    target.appendCustomEntry("web-pi:star", { targetId, starred: true });
+    for (const result of await tabs()) {
+      expect(result.rows?.get(target.getSessionId())?.metadata.starCount).toBe(
+        1,
+      );
+    }
+    expect(probes).toHaveBeenCalledTimes(1);
+    expect(folds).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cache a negative if the EOF revision cannot be verified", async () => {
+    const manager = makeSession(["target"]);
+    manager.appendCustomEntry("padding", "x".repeat(100_000));
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const scan = () => catalog.discover({ runtime: [], starredOnly: true });
+    const stat = vi.mocked(fsp.stat);
+    const original = stat.getMockImplementation();
+    if (!original) throw new Error("Missing stat");
+    stat
+      .mockImplementationOnce(original)
+      .mockRejectedValueOnce(new Error("unavailable"));
+    await Promise.all([scan(), scan()]);
+    stat.mockClear();
+    await scan();
+    expect(stat).toHaveBeenCalledTimes(2); // Inventory and another EOF check.
+    stat.mockClear();
+    await scan();
+    expect(stat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["star", "unstar", "remove"])(
+    "does not reuse a pre-%s inventory for starred discovery",
+    async (action) => {
+      const manager = makeSession(["target"]);
+      const id = manager.getSessionId();
+      const reply = manager.getLeafId();
+      if (!reply) throw new Error("Missing answer");
+      // Start the star race from a cached negative, not a fully parsed row.
+      manager.appendCustomEntry("padding", "x".repeat(100_000));
+      const other = fileOf(makeSession(["other"]));
+      const catalog = createPiSessionCatalog({ agentDir: root });
+      const scan = () => catalog.discover({ runtime: [], starredOnly: true });
+      if (action !== "star") await catalog.setStar(id, reply, true);
+      await scan();
+      // Freeze the inventory after it has seen the target but before publishing.
+      const seen = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const stat = vi.mocked(fsp.stat).getMockImplementation();
+      if (!stat) throw new Error("Missing stat");
+      vi.mocked(fsp.stat).mockImplementation(async (...args) => {
+        const info = await stat(...args);
+        if (args[0] === fileOf(manager)) seen.resolve(undefined);
+        if (args[0] === other) await release.promise;
+        return info;
+      });
+      const older = catalog.list();
+      await seen.promise;
+      vi.mocked(fsp.stat).mockImplementation(stat);
+      if (action === "remove") await catalog.remove(id);
+      else await catalog.setStar(id, reply, action === "star");
+      const fresh = scan();
+      release.resolve(undefined);
+      const result = await fresh;
+      await older;
+      if (action === "remove") {
+        expect(result.summaries.some((s) => s.id === id)).toBe(false);
+        expect(await catalog.pathOf(id)).toBeUndefined();
+      } else
+        expect(result.rows?.get(id)?.metadata.starCount).toBe(
+          action === "star" ? 1 : 0,
+        );
+    },
+  );
 
   it("says nothing rather than throwing for a file Pi has not written", async () => {
     const catalog = createPiSessionCatalog({ agentDir: root });
@@ -652,4 +762,249 @@ describe("Pi session catalog", () => {
     if (!last) throw new Error("missing entry");
     expect(catalog.contextTokensAt(id, entries, last.id)).toBeGreaterThan(0);
   });
+});
+
+describe("opportunistic starred discovery", () => {
+  const probes = vi.mocked(fsp.open);
+  const folds = vi.mocked(fs.createReadStream);
+  const stats = vi.mocked(fsp.stat);
+  let catalog: ReturnType<typeof createPiSessionCatalog>;
+  let target: SessionManager;
+  let answerId: string;
+  const ordinary = () => catalog.discover({ runtime: [] });
+  const starred = () => catalog.discover({ runtime: [], starredOnly: true });
+
+  beforeEach(() => {
+    // Six large files outside the adaptive prefix, only one a possible hit.
+    target = makeSession(["older answer"]);
+    answerId = target.getLeafId() ?? "";
+    target.appendCustomEntry("web-pi:star", {
+      targetId: answerId,
+      starred: true,
+    });
+    for (const manager of [
+      target,
+      ...Array.from({ length: 5 }, () => makeSession(["older"])),
+    ]) {
+      manager.appendCustomEntry("padding", "x".repeat(100_000));
+      fs.utimesSync(fileOf(manager), 1, 1);
+    }
+    for (let i = 0; i < 51; i++)
+      fs.utimesSync(fileOf(makeSession(["recent"])), 100 + i, 100 + i);
+    probes.mockClear();
+    folds.mockClear();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    catalog = createPiSessionCatalog({ agentDir: root, warmStarred: true });
+  });
+
+  afterEach(async () => {
+    await catalog.dispose();
+    vi.useRealTimers();
+    probes.mockReset();
+    stats.mockReset();
+  });
+
+  it("returns ordinary pages first, then warms once without listing again or resolving projects", async () => {
+    const world = createFakeWorld();
+    const projects = vi.spyOn(world.projects, "resolveAll");
+    const app = createWebApp({
+      workspace: createWorkspace({ ...world, sessions: catalog }),
+      defaultCwd: root,
+      staticRoot: "static",
+    });
+    await catalog.list();
+    expect(vi.getTimerCount()).toBe(0);
+    const pages = await Promise.all([
+      app.request("/sidebar"),
+      app.request("/sidebar/rows"),
+    ]);
+    for (const page of pages) expect(page.status).toBe(200);
+    expect(folds).toHaveBeenCalledTimes(51);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(999);
+    expect(probes).not.toHaveBeenCalled();
+    stats.mockClear();
+    projects.mockClear();
+    vi.advanceTimersByTime(1);
+    await vi.waitFor(() => {
+      expect(stats).toHaveBeenCalledTimes(6);
+    });
+    expect(projects).not.toHaveBeenCalled();
+    expect(probes).toHaveBeenCalledTimes(6);
+    expect(folds).toHaveBeenCalledTimes(52);
+    await ordinary();
+    expect(vi.getTimerCount()).toBe(0);
+    const result = await app.request("/sidebar?starred=1");
+    expect(await result.text()).toContain(`id="row-${target.getSessionId()}"`);
+    expect(probes).toHaveBeenCalledTimes(6);
+    expect(folds).toHaveBeenCalledTimes(52);
+  });
+
+  it("lets an immediate filter replace the grace timer, even across tabs", async () => {
+    await ordinary();
+    for (const result of await Promise.all([starred(), starred()]))
+      expect(result.rows?.get(target.getSessionId())?.metadata.starCount).toBe(
+        1,
+      );
+    expect(probes).toHaveBeenCalledTimes(6);
+    await ordinary();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  function holdWorkers() {
+    const gate = Promise.withResolvers<undefined>();
+    const open = probes.getMockImplementation();
+    if (!open) throw new Error("Missing open");
+    for (let i = 0; i < 2; i++)
+      probes.mockImplementationOnce(async (...args) => {
+        await gate.promise;
+        return open(...args);
+      });
+    return () => {
+      gate.resolve(undefined);
+    };
+  }
+
+  it("shares the two busy probes while foreground filters start the rest immediately", async () => {
+    await ordinary();
+    const release = holdWorkers();
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(probes).toHaveBeenCalledTimes(2);
+      const tabs = Promise.all([starred(), starred()]);
+      await vi.waitFor(() => {
+        expect(probes).toHaveBeenCalledTimes(6);
+      });
+      release();
+      for (const result of await tabs)
+        expect(
+          result.rows?.get(target.getSessionId())?.metadata.starCount,
+        ).toBe(1);
+      expect(probes).toHaveBeenCalledTimes(6);
+      expect(folds).toHaveBeenCalledTimes(52);
+    } finally {
+      release();
+    }
+  });
+
+  it("lets exact admission bypass a warm probe and reuses its completed fold", async () => {
+    await ordinary();
+    const gate = Promise.withResolvers<undefined>();
+    const open = probes.getMockImplementation();
+    if (!open) throw new Error("Missing open");
+    probes.mockImplementation(async (...args) => {
+      if (args[0] === fileOf(target)) await gate.promise;
+      return open(...args);
+    });
+    try {
+      vi.advanceTimersByTime(1000);
+      await vi.waitFor(() => {
+        expect(probes).toHaveBeenCalledWith(fileOf(target), "r");
+      });
+      expect(await catalog.classification(target.getSessionId())).toMatchObject(
+        {
+          kind: "classified",
+        },
+      );
+      gate.resolve(undefined);
+      await catalog.dispose();
+      expect(folds).toHaveBeenCalledTimes(52);
+    } finally {
+      gate.resolve(undefined);
+    }
+  });
+
+  it("yields to an ordinary refresh and stops admitting files on shutdown", async () => {
+    await ordinary();
+    const gate = Promise.withResolvers<undefined>();
+    const stat = stats.getMockImplementation();
+    if (!stat) throw new Error("Missing stat");
+    stats.mockImplementationOnce(async (...args) => {
+      await gate.promise;
+      return stat(...args);
+    });
+    const refresh = ordinary();
+    const release = holdWorkers();
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(probes).not.toHaveBeenCalled();
+      gate.resolve(undefined);
+      await refresh;
+      await vi.waitFor(() => {
+        expect(probes).toHaveBeenCalledTimes(2);
+      });
+      const drained = catalog.dispose();
+      release();
+      await drained;
+      expect(probes).toHaveBeenCalledTimes(2);
+    } finally {
+      gate.resolve(undefined);
+      release();
+    }
+  });
+
+  it("clears a pending timer on shutdown and leaves isolated catalogs inert by default", async () => {
+    await ordinary();
+    await catalog.dispose();
+    await createPiSessionCatalog({ agentDir: root }).discover({ runtime: [] });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(probes).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { first: "warm", addStar: true },
+    { first: "filter", addStar: false },
+  ])(
+    "shows the external star edit immediately when the $first EOF check finishes first",
+    async ({ first, addStar }) => {
+      function edit(starred: boolean) {
+        target.appendCustomEntry("web-pi:star", {
+          targetId: answerId,
+          starred,
+        });
+      }
+      if (addStar) {
+        edit(false);
+        fs.utimesSync(fileOf(target), 1, 1);
+      }
+      await ordinary();
+      const stat = stats.getMockImplementation();
+      if (!stat) throw new Error("Missing stat");
+      const warmChecked = Promise.withResolvers<undefined>();
+      const releaseWarm = Promise.withResolvers<undefined>();
+      let calls = 0;
+      stats.mockImplementation(async (...args) => {
+        const info = await stat(...args);
+        if (args[0] !== fileOf(target)) return info;
+        // The second stat is the filter's inventory; the third is its EOF.
+        calls++;
+        if (calls === 1) {
+          warmChecked.resolve(undefined);
+          await releaseWarm.promise;
+        } else if (calls === 3 && first === "warm") {
+          releaseWarm.resolve(undefined);
+          await catalog.dispose(); // Drain the old fold before returning this stat.
+        }
+        return info;
+      });
+      try {
+        vi.advanceTimersByTime(1000);
+        await warmChecked.promise;
+        edit(addStar);
+        const count = async () =>
+          (await starred()).rows?.get(target.getSessionId())?.metadata
+            .starCount;
+        expect(await count()).toBe(Number(addStar));
+        releaseWarm.resolve(undefined);
+        await catalog.dispose();
+        probes.mockClear();
+        folds.mockClear();
+        expect(await count()).toBe(Number(addStar));
+        expect(probes).not.toHaveBeenCalled();
+        expect(folds).not.toHaveBeenCalled();
+      } finally {
+        releaseWarm.resolve(undefined);
+      }
+    },
+  );
 });

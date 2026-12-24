@@ -320,6 +320,8 @@ it("keeps the displayed URL and owner when a navigation or Back target is missin
 
 it("retains progressively loaded global rows across cross-directory navigation", async () => {
   const b = await fixture();
+  await b.initialSidebarRefresh;
+  const owner = b.document.querySelector("#sidebar-events");
   for (let i = 0; i < 65; i += 1) {
     const id = `page-${String(i)}`;
     b.world.store.set(id, {
@@ -340,11 +342,7 @@ it("retains progressively loaded global rows across cross-directory navigation",
   expect(
     b.document.querySelectorAll("#session-list .session-row"),
   ).toHaveLength(50);
-  // The replacement stream's connection refresh precedes progressive paging.
-  const initialRow = b.document.querySelector("#row-s1");
-  await expect
-    .poll(() => b.document.querySelector("#row-s1") !== initialRow)
-    .toBe(true);
+  expect(b.document.querySelector("#sidebar-events")).toBe(owner);
   const sentinel = b.document.querySelector(".session-rows-loading");
   const url = sentinel?.getAttribute("hx-get");
   expect(url).toBe("/sidebar/rows?after=50");

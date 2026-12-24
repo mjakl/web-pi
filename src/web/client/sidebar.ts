@@ -2,7 +2,7 @@
 // modifier shortcuts, and browser-local session tree preferences.
 
 import { relativeTime } from "@core/sessions";
-import type { Htmx } from "htmx.org";
+import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { dialogOpen } from "./dialogs.ts";
 import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpRegion } from "./lifecycle.ts";
@@ -160,6 +160,9 @@ function setUpSessionTree(): void {
   let displayedSelection = displayedSessionId();
   const collapsedSelection = new Set<string>();
   let pending = false;
+  let filtering: HtmxRequestCtx | undefined;
+  // A star response may update the page it started on, not a later render.
+  const starWrites = new WeakMap<HtmxRequestCtx, Element>();
   let refreshNeeded = false;
   let automaticRefreshNeeded = false;
 
@@ -179,6 +182,7 @@ function setUpSessionTree(): void {
     if (active !== displayedSelection) {
       displayedSelection = active;
       collapsedSelection.clear();
+      attemptedSelection = undefined;
     }
     paintSelection();
     // A row, sibling page or whole subtree can arrive independently.
@@ -215,23 +219,29 @@ function setUpSessionTree(): void {
       }
     }
     const selected = list.querySelector(".session-row.is-selected");
+    // Consume this response's exclusion once. Navigating away and back can
+    // legitimately reveal an answer starred by another tab in the meantime.
+    const excluded = list.querySelector<HTMLElement>("[data-filtered-session]");
     if (!active || selected) attemptedSelection = undefined;
+    else if (excluded?.dataset["filteredSession"] === active)
+      attemptedSelection = active;
+    excluded?.remove();
     const automaticRefresh = automaticRefreshNeeded && !document.hidden;
     if (
       pending ||
+      filtering ||
       (!refreshNeeded &&
         !automaticRefresh &&
         (!active || selected || attemptedSelection === active))
     )
       return;
-    const explicitRefresh = refreshNeeded;
     refreshNeeded = false;
     automaticRefreshNeeded = false;
     attemptedSelection = active;
     pending = true;
     const htmx = (globalThis as unknown as { htmx: Htmx }).htmx;
-    // The stream cannot know about later navigation. Replace just its first
-    // page to reveal an off-page path; a missing ID gets one attempt, not a loop.
+    // The same first-page request handles lifecycle changes, external edits
+    // and off-page navigation. A missing ID gets one attempt, not a loop.
     void htmx
       .ajax("GET", "/sidebar/rows", {
         source: list,
@@ -243,8 +253,6 @@ function setUpSessionTree(): void {
       })
       .finally(() => {
         pending = false;
-        if (explicitRefresh && active !== displayedSessionId())
-          refreshNeeded = true;
         reconcile();
       });
   };
@@ -358,10 +366,34 @@ function setUpSessionTree(): void {
     refreshNeeded = true;
     reconcile();
   });
+  document.addEventListener("htmx:finally:request", (event) => {
+    const ctx = requestContext(event);
+    // HTMX can skip the swap entirely (e.g. Clear's row was replaced).
+    if (
+      starWrites.has(ctx) &&
+      ctx.response?.status === 200 &&
+      ctx.response.headers.get("HX-Reswap") !== "none"
+    ) {
+      refreshNeeded = true;
+      reconcile();
+    }
+    if (filtering && ctx === filtering) {
+      filtering = undefined;
+      // Release hx-sync before replaying any real refresh during the toggle.
+      queueMicrotask(reconcile);
+    }
+  });
   document.addEventListener("htmx:before:request", (event) => {
     const ctx = requestContext(event);
-    if (new URL(ctx.request.action, location.href).pathname !== "/sidebar/rows")
-      return;
+    if (ctx.sourceElement.id === "starred-filter") filtering = ctx;
+    const { pathname } = new URL(ctx.request.action, location.href);
+    if (/^\/sessions\/[^/]+\/(star|stars\/clear)$/.test(pathname)) {
+      // Both a filter swap and an inner rows refresh replace the first node
+      // (or empty state), while a single row update preserves its wrapper.
+      const page = document.getElementById("session-list")?.firstElementChild;
+      if (page) starWrites.set(ctx, page);
+    }
+    if (pathname !== "/sidebar/rows") return;
     if (
       !ctx.sourceElement.isConnected ||
       (ctx.sourceElement.matches(".session-children-loading") &&
@@ -387,6 +419,26 @@ function setUpSessionTree(): void {
     if (rejectObsolete(event)) return;
     const ctx = requestContext(event);
     if (!ctx?.request) return;
+    const page = starWrites.get(ctx);
+    if (page) {
+      if (
+        !page.isConnected ||
+        ctx.request.headers["X-Web-Pi-Session"] !== displayedSessionId()
+      ) {
+        // Drop only the obsolete sidebar fragment. The answer button and
+        // errors still belong to their own owners.
+        const tasks = swapTasks(event) as { target: Element | null }[];
+        const index = tasks.findIndex((task) =>
+          task.target?.closest("#session-list"),
+        );
+        if (index >= 0) tasks.splice(index, 1);
+      } else if (!pending && !filtering) {
+        // Uncontested writes need no follow-up. Otherwise an older response
+        // can still arrive, so leave the write queued for reconciliation.
+        starWrites.delete(ctx);
+      }
+      return;
+    }
     const url = new URL(ctx.request.action, location.href);
     if (
       url.pathname !== "/sidebar/rows" ||

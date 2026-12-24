@@ -11,7 +11,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ streams: 0, bytes: 0, projects: 0 }));
+const io = vi.hoisted(() => ({
+  stats: 0,
+  scans: 0,
+  streams: 0,
+  bytes: 0,
+  projects: 0,
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    open: (...args: Parameters<typeof actual.open>) => {
+      io.scans += 1;
+      return actual.open(...args);
+    },
+    stat: (path: string) => {
+      if (path.endsWith(".jsonl")) io.stats += 1;
+      return actual.stat(path);
+    },
+  };
+});
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
   return {
@@ -39,7 +59,7 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
     ? (JSON.parse(
         fs.readFileSync(process.env["WEB_PI_STARRED_SIZES"], "utf8"),
       ) as number[])
-    : Array.from({ length: 4201 }, () => 2000);
+    : Array.from({ length: 4201 }, (_, i) => (i % 75 === 0 ? 600_000 : 2000));
   const timestamp = "2026-01-01T00:00:00.000Z";
   let changedFile = "";
   for (let i = 0; i < sizes.length; i += 1) {
@@ -90,6 +110,8 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
   });
   const measurements: unknown[] = [];
   async function measure(label: string) {
+    io.stats = 0;
+    io.scans = 0;
     io.streams = 0;
     io.bytes = 0;
     io.projects = 0;
@@ -113,6 +135,8 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
     changedFile,
     `${JSON.stringify({ type: "custom", id: "unstar", parentId: "star", timestamp, customType: "web-pi:star", data: { targetId: "a", starred: false } })}\n`,
   );
+  io.stats = 0;
+  io.scans = 0;
   io.streams = 0;
   io.bytes = 0;
   io.projects = 0;
@@ -136,7 +160,19 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
     process.stdout.write(
       `Starred archive ${String(sizes.length)} files: ${JSON.stringify(measurements)}\n`,
     );
-  expect(cold.streams).toBe(sizes.length);
+  // One inventory stat per file, plus EOF validation only on a cache miss.
+  expect(cold.stats).toBe(2 * sizes.length);
+  expect(warm.stats).toBe(sizes.length);
+  expect(io.stats).toBe(sizes.length + 1);
+  // Only small files and marker hits need JSONL folds. The rest leave a
+  // stamped negative, not a row, even across a cache-sized archive.
+  const large = sizes.filter((size) => size >= 64 * 1024);
+  expect(cold.scans).toBe(large.length);
+  expect(cold.streams).toBe(
+    sizes.filter((size, i) => size < 64 * 1024 || i % 100 === 0).length,
+  );
+  expect(warm.scans).toBe(0);
+  expect(io.scans).toBeLessThanOrEqual(1);
   expect(cold.projects).toBeLessThanOrEqual(51);
   expect(warm.streams).toBe(0);
   expect(warm.projects).toBeLessThanOrEqual(51);

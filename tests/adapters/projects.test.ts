@@ -1,5 +1,6 @@
 import { createPiProjectResolver } from "@adapters/pi/projects";
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import {
   mkdir,
   mkdtemp,
@@ -7,6 +8,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -14,6 +16,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return { ...actual, realpath: vi.fn(actual.realpath) };
+});
 
 // Real git in a temporary checkout: the identity rules only mean anything
 // against the paths git actually prints.
@@ -35,6 +42,30 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
       GIT_COMMITTER_EMAIL: "t@example.com",
     },
   });
+}
+
+// Pause after Git has identified the repository. Optionally wait for a
+// sibling's last realpath too, so its lookup is cached before the next stat.
+function holdRealpath(path: string, sibling?: string) {
+  const blocked = Promise.withResolvers<undefined>();
+  const release = Promise.withResolvers<undefined>();
+  const waiting = new Set(sibling ? [path, sibling] : [path]);
+  const original = vi.mocked(realpath).getMockImplementation();
+  if (!original) throw new Error("Missing realpath");
+  vi.mocked(realpath).mockImplementation(async (...args) => {
+    const resolved = await original(...args);
+    if (waiting.delete(String(args[0])) && !waiting.size)
+      blocked.resolve(undefined);
+    if (args[0] === path) await release.promise;
+    return resolved;
+  });
+  return {
+    blocked: blocked.promise,
+    release() {
+      vi.mocked(realpath).mockImplementation(original);
+      release.resolve(undefined);
+    },
+  };
 }
 
 beforeEach(async () => {
@@ -91,6 +122,97 @@ describe("project identity against a real checkout", () => {
     expect(project.root.endsWith("/repo")).toBe(true);
   });
 
+  it("resolves bare repositories, their worktrees, detached and unborn branches in one batch", async () => {
+    const bare = join(root, "archive.git"),
+      linked = join(root, "linked"),
+      detached = join(root, "detached"),
+      unborn = join(root, "unborn");
+    await git(root, "clone", "--bare", repo, bare);
+    await git(bare, "worktree", "add", "-b", "topic", linked);
+    await git(repo, "worktree", "add", "--detach", detached);
+    await git(root, "init", "-b", "first", unborn);
+    const resolver = createPiProjectResolver({ agentDir });
+    const batch = await resolver.resolveAll([bare, linked, detached, unborn]);
+    expect(batch.get(bare)).toMatchObject({
+      root: await realpath(bare),
+      branch: null,
+      isWorktree: false,
+    });
+    expect(batch.get(linked)).toMatchObject({
+      root: await realpath(bare),
+      branch: "topic",
+      isWorktree: true,
+    });
+    expect(batch.get(detached)).toMatchObject({
+      root: await realpath(repo),
+      branch: null,
+      isWorktree: true,
+    });
+    expect(batch.get(unborn)?.branch).toBe("first");
+    await rm(linked, { recursive: true });
+    expect(await resolver.resolve(linked)).toMatchObject({
+      available: false,
+      root: await realpath(bare),
+      isWorktree: true,
+    });
+    expect(
+      (await createPiProjectResolver({ agentDir }).resolve(linked)).root,
+    ).toBe(await realpath(bare));
+  });
+
+  it("shares cold Git work and the process limit across overlapping batches and refreshes", async () => {
+    const resolver = createPiProjectResolver({ agentDir });
+    const folders = Array.from({ length: 16 }, (_, i) =>
+      join(repo, `sub-${String(i)}`),
+    );
+    await Promise.all(folders.map((path) => mkdir(path)));
+    const spawn = channel("tracing:child_process.spawn:start");
+    let count = 0,
+      peak = 0,
+      active = 0;
+    function track(message: unknown) {
+      const child = (message as { process: ChildProcess }).process;
+      if (child.spawnargs[0] !== "git" || child.spawnargs[1] !== "-C") return;
+      count += 1;
+      active += 1;
+      peak = Math.max(peak, active);
+      child.once("exit", () => {
+        active -= 1;
+      });
+    }
+    vi.useFakeTimers({ toFake: ["Date"] });
+    spawn.subscribe(track);
+    try {
+      const first = folders.slice(0, 8);
+      await Promise.all([
+        resolver.resolveAll(first),
+        resolver.resolveAll(first),
+      ]);
+      expect(count).toBe(first.length);
+      await resolver.resolveAll(first);
+      expect(count).toBe(first.length);
+      await git(repo, "checkout", "-b", "next");
+      vi.setSystemTime(Date.now() + 61_000);
+      const [stale] = await Promise.all([
+        resolver.resolveAll(folders),
+        resolver.resolveAll(folders),
+      ]);
+      expect(stale.get(first[0] ?? "")?.branch).toBe("main");
+      await expect
+        .poll(async () =>
+          [...(await resolver.resolveAll(folders)).values()].every(
+            (p) => p.branch === "next",
+          ),
+        )
+        .toBe(true);
+      expect(count).toBe(first.length + folders.length);
+      expect(peak).toBeLessThanOrEqual(4);
+    } finally {
+      spawn.unsubscribe(track);
+      vi.useRealTimers();
+    }
+  });
+
   it("gives a subdirectory its own identity", async () => {
     // Sessions started in a subtree are not the repository's: the agent only
     // ever sees that subtree.
@@ -136,6 +258,101 @@ describe("project identity against a real checkout", () => {
     const after = await stat(file);
     expect(after.mtimeMs).toBe(before.mtimeMs);
     expect(after.ino).toBe(before.ino);
+  });
+
+  it.each(["alias", "canonical"])(
+    "does not persist superseded %s mappings when an older batch finishes last",
+    async (source) => {
+      const resolver = createPiProjectResolver({ agentDir });
+      const wt = join(root, "wt"),
+        alias = join(root, "alias"),
+        slow = join(repo, "slow"),
+        next = join(root, "next");
+      await mkdir(slow);
+      await git(root, "clone", repo, next);
+      await git(repo, "worktree", "add", "-b", "first", wt);
+      await symlink(wt, alias, "dir");
+      const first = source === "alias" ? alias : wt;
+      const hold = holdRealpath(slow, first);
+      const older = resolver.resolveAll([first, slow]);
+      try {
+        await hold.blocked;
+        expect((await resolver.resolve(first)).root).toBe(await realpath(repo));
+        await rm(wt, { recursive: true });
+        expect((await resolver.resolve(alias)).available).toBe(false);
+        await git(next, "worktree", "add", "-b", "second", wt);
+        expect((await resolver.resolve(alias)).root).toBe(await realpath(next));
+      } finally {
+        hold.release();
+        await older;
+      }
+      await rm(wt, { recursive: true });
+      const restarted = createPiProjectResolver({ agentDir });
+      for (const path of [alias, join(await realpath(root), "wt")])
+        expect((await restarted.resolve(path)).root).toBe(await realpath(next));
+    },
+  );
+
+  it.each(["canonical", "normalized", "alias"] as const)(
+    "rejects an older %s lookup after a newer mapping was flushed through the other path",
+    async (source) => {
+      const resolver = createPiProjectResolver({ agentDir });
+      const wt = join(root, "wt"),
+        alias = join(root, "alias"),
+        next = join(root, "next");
+      await git(root, "clone", repo, next);
+      await git(repo, "worktree", "add", "-b", "first", wt);
+      await symlink(wt, alias, "dir");
+      const canonical = await realpath(wt);
+      const first = { canonical, normalized: `${canonical}/.`, alias }[source];
+      const second = source === "alias" ? canonical : alias;
+      const hold = holdRealpath(first);
+      const older = resolver.resolve(first);
+      try {
+        await hold.blocked;
+        await rm(wt, { recursive: true });
+        expect((await resolver.resolve(second)).available).toBe(false);
+        await git(next, "worktree", "add", "-b", "second", wt);
+        expect((await resolver.resolve(second)).root).toBe(
+          await realpath(next),
+        );
+      } finally {
+        hold.release();
+        await older;
+      }
+      expect((await older).root).toBe(await realpath(next));
+      expect((await resolver.resolve(first)).branch).toBe("second");
+      await rm(wt, { recursive: true });
+      const restarted = createPiProjectResolver({ agentDir });
+      for (const path of [canonical, alias])
+        expect((await restarted.resolve(path)).root).toBe(await realpath(next));
+    },
+  );
+
+  it("keeps a completed observation when deletion precedes the batch write", async () => {
+    const resolver = createPiProjectResolver({ agentDir });
+    const wt = join(root, "wt"),
+      slow = join(repo, "slow");
+    await mkdir(slow);
+    await git(repo, "worktree", "add", "-b", "topic", wt);
+    const expected = await realpath(repo);
+    const hold = holdRealpath(slow, wt);
+    const batch = resolver.resolveAll([wt, slow]);
+    try {
+      await hold.blocked;
+      expect((await resolver.resolve(wt)).root).toBe(expected);
+      await rm(wt, { recursive: true });
+      expect(await resolver.resolve(wt)).toMatchObject({
+        available: false,
+        root: expected,
+      });
+    } finally {
+      hold.release();
+      await batch;
+    }
+    expect(
+      await createPiProjectResolver({ agentDir }).resolve(wt),
+    ).toMatchObject({ available: false, root: expected });
   });
 
   it("keeps a deleted worktree grouped under the repository", async () => {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installed beside web-pi-release.js; systemd puts Node 24 on PATH via mise.
+# Installed beside web-pi-release.js; systemd puts Node 26 on PATH via mise.
 set -eu
 role=${1:?Expected web, backend or mcp}
 shift

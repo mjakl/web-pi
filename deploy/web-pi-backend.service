@@ -16,7 +16,7 @@ Environment=WEB_PI_PORT=30142
 Environment=WEB_PI_SOCKET=%t/web-pi/backend.sock
 RuntimeDirectory=web-pi
 RuntimeDirectoryMode=0700
-ExecStart=/usr/bin/mise exec node@24 -- %h/.local/bin/web-pi-service backend
+ExecStart=/usr/bin/mise exec node@26 -- %h/.local/bin/web-pi-service backend
 KillMode=control-group
 Restart=on-failure
 RestartSec=2

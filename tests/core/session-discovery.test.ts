@@ -99,9 +99,39 @@ async function check(
 }
 
 it("discovers all candidates when filtering needs rows beyond the ordinary page", async () => {
-  const { result, visits } = await check(roots(120), { complete: true });
+  const { result, visits } = await check(roots(120), { starredOnly: true });
   expect(result.summaries).toHaveLength(120);
   expect(visits).toHaveLength(120);
+});
+
+it("bounds complete classification and keeps inventory order even when later copies finish first", async () => {
+  const headers = [
+    header("duplicate", 1),
+    ...roots(30).map((f) => f.header),
+    header("duplicate", 2),
+  ];
+  const first = Promise.withResolvers<undefined>();
+  let active = 0,
+    peak = 0;
+  const discovered = await discoverSessionRoots(
+    headers,
+    async (summary) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      if (summary === headers.at(-1)) first.resolve(undefined);
+      if (summary === headers[0]) await first.promise;
+      await Promise.resolve();
+      active -= 1;
+      return summary;
+    },
+    { runtime: [], starredOnly: true },
+  );
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(discovered.summaries).toEqual(headers);
+  expect(sessionTree(discovered.summaries).byId.get("duplicate")?.summary).toBe(
+    headers.at(-1),
+  );
 });
 
 describe("creation-bounded child discovery", () => {

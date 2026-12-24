@@ -166,7 +166,7 @@ it("reports a folder it cannot use with its name intact", async () => {
   });
 });
 
-it("pushes rows and a finished marker on the shared stream", async () => {
+it("pushes a list refresh and a finished marker on the shared stream", async () => {
   const { app } = testApp({ reply: () => "done" });
   const res = await app.request("/events");
   const reader = res.body?.getReader();
@@ -183,13 +183,8 @@ it("pushes rows and a finished marker on the shared stream", async () => {
     received += decoder.decode(chunk.value);
   }
   await reader.cancel();
-  // Lifecycle changes re-sort the global page, without replacing the picker.
-  expect(received).toContain(
-    'data: <hx-partial hx-target="#session-list" hx-swap="innerHTML">',
-  );
-  expect(received).not.toContain('hx-target="#project-picker"');
-  expect(received).not.toContain("event: rows");
-  expect(received).toContain('id="row-s1"');
+  expect(received).toContain("event: web-pi:sidebar-refresh");
+  expect(received).not.toContain("hx-partial");
   expect(received).toContain('data: {"id":"s1"}');
 });
 
@@ -217,17 +212,15 @@ it("lists a session Pi has not written to disk yet", async () => {
 
   let received = "";
   const decoder = new TextDecoder();
-  while (!received.includes('id="row-new-1"')) {
+  while (!received.includes("event: web-pi:sidebar-refresh")) {
     const chunk = await reader.read();
     if (chunk.done) break;
     received += decoder.decode(chunk.value);
   }
   await reader.cancel();
-  // Creation pushes a complete list, including the unflushed runtime row.
-  const list = received;
-  expect(list).toContain(
-    '<hx-partial hx-target="#session-list" hx-swap="innerHTML">',
-  );
+  // Creation invalidates the list, including the unflushed runtime row.
+  expect(received).toContain("event: web-pi:sidebar-refresh");
+  const list = await (await app.request("/sidebar/rows")).text();
   expect(list).toContain('id="row-new-1"');
   const hydrated = await (await app.request("/sessions/new-1/row")).text();
   expect(hydrated).toContain('data-status="Session active"');
@@ -268,7 +261,7 @@ it("streams activity from every directory even with old project queries and cook
       headers: { cookie: "web-pi-project=/repo/one" },
     })
   ).text();
-  expect(page).toContain('hx-sse:connect="/events?starred=0"');
+  expect(page).toContain('hx-sse:connect="/events"');
   expect(page).not.toContain("sse-swap=");
   expect(page).not.toContain('hx-ext="sse"');
   expect(page).not.toContain("hx-params=");
@@ -282,15 +275,20 @@ it("streams activity from every directory even with old project queries and cook
 
   let received = "";
   const decoder = new TextDecoder();
-  while (!received.includes('data-status="Agent running…"')) {
+  while (!received.includes("event: web-pi:sidebar-refresh")) {
     const chunk = await reader.read();
     if (chunk.done) break;
     received += decoder.decode(chunk.value);
   }
   await reader.cancel();
-  expect(received).toContain('id="row-s2"');
-  expect(received).toContain('id="row-s1"');
-  expect(received).not.toContain('id="project-picker"');
+  expect(received).toContain("event: web-pi:sidebar-refresh");
+  const list = await (
+    await app.request("/sidebar/rows?project=%2Frepo%2Fone")
+  ).text();
+  expect(list).toContain('data-status="Agent running…"');
+  expect(list).toContain('id="row-s2"');
+  expect(list).toContain('id="row-s1"');
+  expect(list).not.toContain('id="project-picker"');
 });
 
 it("keeps the sidebar global on pages, refreshes and old project URLs", async () => {

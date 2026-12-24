@@ -46,6 +46,11 @@ export type SessionRowMetadata = {
   fileSize: number;
 };
 
+export type SessionRow = {
+  summary: SessionSummary;
+  metadata: SessionRowMetadata;
+};
+
 /** One project in the workspace selector, with the activity it holds. */
 export type ProjectEntry = {
   key: string;

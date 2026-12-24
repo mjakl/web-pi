@@ -226,7 +226,7 @@ it("automatically refreshes the global list without changing the blank draft or 
   );
   expect(
     b.document.querySelector("#sidebar-events")?.getAttribute("hx-sse:connect"),
-  ).toBe("/events?starred=0");
+  ).toBe("/events");
 });
 
 /** A fresh app's sidebar stream, read frame by frame. */
@@ -258,15 +258,15 @@ async function sidebarStream() {
   onTestFinished(() => reader.cancel());
   const decoder = new TextDecoder();
   let received = "";
-  /** Every complete frame: "list" for a render, else the event and its data. */
+  /** Every complete frame, with its event name and data. */
   const frames = () =>
     received
       .split("\n\n")
       .slice(0, -1)
       .map((frame) => {
-        const name = /^event: (\w+)$/m.exec(frame)?.[1];
+        const name = /^event: (.+)$/m.exec(frame)?.[1];
         const data = /^data: (.*)$/m.exec(frame)?.[1];
-        return name === undefined ? "list" : `${name} ${String(data)}`;
+        return `${String(name)} ${String(data)}`;
       });
   const until = async (done: () => boolean) => {
     while (!done()) {
@@ -304,7 +304,7 @@ it("sends finished for every turn and completed only for a completed run", async
   ]);
 });
 
-it("renders the list once for a burst of lifecycle events and still names each", async () => {
+it("invalidates the list once for a burst of lifecycle events and still names each", async () => {
   const { subscribe, frames, until } = await sidebarStream();
   await expect.poll(() => subscribe.mock.calls.length).toBe(1);
   const announce = required(subscribe.mock.calls[0])[0];
@@ -318,14 +318,13 @@ it("renders the list once for a burst of lifecycle events and still names each",
     announce({ type, sessionId });
   await until(() => frames().length === 4);
   expect(frames()).toEqual([
-    "list",
+    "web-pi:sidebar-refresh {}",
     'finished {"id":"s1"}',
     'completed {"id":"s1"}',
     'finished {"id":"s2"}',
   ]);
-  // A render that has started may have read the store already: the next
-  // event gets one of its own.
+  // The earlier notification has already left the queue.
   announce({ type: "stopped", sessionId: "s1" });
   await until(() => frames().length === 5);
-  expect(frames().at(-1)).toBe("list");
+  expect(frames().at(-1)).toBe("web-pi:sidebar-refresh {}");
 });

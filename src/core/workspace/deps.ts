@@ -36,7 +36,7 @@ import type {
 import { isSubagentSession, type SessionSummary } from "@core/sessions";
 import { lastUserAt } from "@core/session-entries";
 import { InspectionOnlySession } from "./views.ts";
-import { type ProjectInfo, unavailableFolderMessage } from "@core/workspaces";
+import { unavailableFolderMessage } from "@core/workspaces";
 
 // The ports the workspace is built over, and the internals more than one
 // use-case family needs: session lookup and decoration, folder availability,
@@ -85,50 +85,52 @@ export function createShared(deps: WorkspaceDeps) {
     }
   }
 
-  /** Runtime state plus the project a session's folder belongs to. */
+  function withRuntime(
+    session: SessionSummary,
+    snapshot?: LiveSnapshot,
+  ): SessionSummary {
+    if (isSubagentSession(session))
+      return { ...session, inspectionOnly: true, live: false, running: false };
+    if (!snapshot) return session;
+    return {
+      ...session,
+      live: true,
+      lastUserAt: lastUserAt(snapshot.branch),
+      running: snapshot.status.running,
+    };
+  }
+
+  async function projectDecorator(sessions: readonly SessionSummary[]) {
+    const projects = await deps.projects.resolveAll([
+      ...new Set(sessions.map((s) => s.cwd)),
+    ]);
+    return (session: SessionSummary): SessionSummary => {
+      const project = projects.get(session.cwd);
+      if (!project) return session;
+      return {
+        ...session,
+        projectRoot: project.root,
+        ...(project.branch ? { branch: project.branch } : {}),
+        ...(project.isWorktree ? { isWorktree: true } : {}),
+        ...(project.available === false ? { cwdAvailable: false } : {}),
+      };
+    };
+  }
+
   async function decorate(
     sessions: readonly SessionSummary[],
     snapshots?: ReadonlyMap<string, LiveSnapshot>,
     savedOnly = false,
   ): Promise<SessionSummary[]> {
-    const roots = new Map<string, ProjectInfo>();
-    const present = new Map<string, boolean>();
-    await Promise.all(
-      [...new Set(sessions.map((session) => session.cwd))].map(async (cwd) => {
-        const [project, available] = await Promise.all([
-          deps.projects.resolve(cwd),
-          deps.projects.available(cwd),
-        ]);
-        roots.set(cwd, project);
-        present.set(cwd, available);
-      }),
-    );
+    const withProject = await projectDecorator(sessions);
     return sessions.map((session) => {
-      const inspectionOnly = isSubagentSession(session);
       const snapshot =
-        inspectionOnly || savedOnly
+        isSubagentSession(session) || savedOnly
           ? undefined
           : snapshots === undefined
             ? deps.runtime.get(session.id)?.snapshot()
             : snapshots.get(session.id);
-      const project = roots.get(session.cwd);
-      return {
-        ...session,
-        ...(inspectionOnly
-          ? { inspectionOnly: true, live: false, running: false }
-          : {}),
-        ...(snapshot
-          ? {
-              live: true,
-              lastUserAt: lastUserAt(snapshot.branch),
-              running: snapshot.status.running,
-            }
-          : {}),
-        ...(project ? { projectRoot: project.root } : {}),
-        ...(project?.branch ? { branch: project.branch } : {}),
-        ...(project?.isWorktree ? { isWorktree: true } : {}),
-        ...(present.get(session.cwd) === false ? { cwdAvailable: false } : {}),
-      };
+      return withProject(withRuntime(session, snapshot));
     });
   }
 
@@ -452,6 +454,8 @@ export function createShared(deps: WorkspaceDeps) {
     validatedRoots,
     modelsFor,
     decorate,
+    withRuntime,
+    projectDecorator,
     requireFolder,
     heldRuntime,
     serialised,

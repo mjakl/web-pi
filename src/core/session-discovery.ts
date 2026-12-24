@@ -8,11 +8,11 @@ import {
   type SessionTreeNode,
   type SessionTreeScore,
 } from "@core/session-tree";
-import type { SessionSummary } from "@core/sessions";
+import type { SessionRow, SessionSummary } from "@core/sessions";
 
 export type SessionDiscoveryOptions = {
-  /** Filtering needs every candidate, not just the ordinary first page. */
-  complete?: boolean;
+  /** Consider every possible star match before paging, not just the ordinary prefix. */
+  starredOnly?: boolean;
   offset?: number;
   selectedId?: string;
   /** All known runtimes, including ones not yet flushed to disk. */
@@ -22,6 +22,8 @@ export type SessionDiscoveryOptions = {
 };
 export type SessionDiscovery = {
   summaries: SessionSummary[];
+  /** Starred discovery includes validated rows for candidates at their authoritative paths. */
+  rows?: ReadonlyMap<string, SessionRow>;
 };
 
 /** A tree discovery grows in place between rebuilds. */
@@ -156,6 +158,23 @@ export async function discoverSessionRoots(
   options: SessionDiscoveryOptions,
   unflushed: readonly SessionSummary[] = [],
 ): Promise<SessionDiscovery> {
+  if (options.starredOnly) {
+    // Check every file for eligibility; no ancestry to chase. Share an iterator
+    // to bound open transcripts, but publish in inventory (last copy wins) order.
+    const pending = headers.entries();
+    const results: (SessionSummary | undefined)[] = [];
+    async function worker() {
+      for (const [index, header] of pending)
+        results[index] = await classify(header);
+    }
+    await Promise.all(Array.from({ length: 4 }, worker));
+    return {
+      summaries: [
+        ...unflushed,
+        ...results.filter((summary) => summary !== undefined),
+      ],
+    };
+  }
   const byId = new Map<string, SessionSummary[]>();
   for (const header of headers) {
     const copies = byId.get(header.id) ?? [];
@@ -198,10 +217,6 @@ export async function discoverSessionRoots(
       }),
     ],
   });
-  if (options.complete) {
-    for (const header of headers) await resolve(header.id);
-    return ordered(unflushed);
-  }
   if (options.parentId !== undefined) {
     await resolve(options.parentId);
     const parent = (byId.get(options.parentId) ?? [])

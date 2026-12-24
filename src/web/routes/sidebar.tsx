@@ -26,7 +26,6 @@ import {
   errorText,
   field,
   rawField,
-  html,
   hxTrigger,
   sessionLocation,
   toastHeader,
@@ -278,8 +277,8 @@ export function sidebarRoutes(app: WebApp, ctx: RouteContext): void {
             queued -= 1;
           });
       };
-      // A render that has not started yet reads the store after every event
-      // queued before it, so a burst of events costs one scan of the store.
+      // Invalidate once per burst. The surviving stream does not know the
+      // tab's current filter or selection; its rows request carries both.
       let listWaiting = false;
       const send = (event: RuntimeEvent) => {
         if (event.type !== "completed" && !listWaiting) {
@@ -287,9 +286,8 @@ export function sidebarRoutes(app: WebApp, ctx: RouteContext): void {
           enqueue(async () => {
             listWaiting = false;
             await stream.writeSSE({
-              data: await html(
-                <SessionList view={await sidebarOf(c)} partial />,
-              ),
+              event: "web-pi:sidebar-refresh",
+              data: "{}",
             });
           });
         }

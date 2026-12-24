@@ -142,11 +142,12 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     const starred = field(form, "starred") === "true";
     return guard(c, async () => {
       const targetId = await deps.workspace.setStar(id, entryId, starred);
-      const found = await deps.workspace.row(id);
+      const filtered = starredOnly(c);
+      const found = filtered ? undefined : await deps.workspace.row(id);
       return c.html(
         <>
           <StarButton sessionId={id} entryId={targetId} starred={starred} />
-          {starredOnly(c) ? (
+          {filtered ? (
             <SessionList
               view={await ctx.sidebarOf(c, currentSessionId(c))}
               activeId={currentSessionId(c)}

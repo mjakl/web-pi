@@ -14,8 +14,7 @@ import {
   writeWebState,
 } from "@adapters/fs/web-state";
 import { execFile } from "node:child_process";
-import { statSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
 
@@ -24,6 +23,7 @@ import { promisify } from "node:util";
 // whose folder is gone stay grouped through the map pi-web leaves behind.
 
 const run = promisify(execFile);
+const GIT_CONCURRENCY = 4;
 const CACHE_MS = 60_000;
 const PROJECTS_FILE = "worktree-projects.json";
 
@@ -36,9 +36,9 @@ function git(cwd: string, args: string[]): Promise<string> {
   }).then((result) => result.stdout.trim());
 }
 
-function isDirectory(path: string): boolean {
+async function isDirectory(path: string): Promise<boolean> {
   try {
-    return statSync(path).isDirectory();
+    return (await stat(path)).isDirectory();
   } catch {
     return false;
   }
@@ -56,30 +56,10 @@ function parseProjects(value: unknown): Record<string, string> {
   return value as Record<string, string>;
 }
 
-/**
- * The map is consulted once per folder of every sidebar render, and most of
- * a real store's folders are gone, so it is parsed once per file version
- * rather than a few hundred times per render.
- */
-const knownByPath = new Map<
-  string,
-  { stamp: string; projects: Record<string, string> }
->();
-
 function knownProjects(agentDir: string): Record<string, string> {
-  const path = webStatePath(agentDir, PROJECTS_FILE);
-  let stamp = "-";
-  try {
-    const info = statSync(path);
-    stamp = `${String(info.mtimeMs)}:${String(info.size)}`;
-  } catch {
-    // Missing: the empty map, until a write gives it a stamp.
-  }
-  const hit = knownByPath.get(path);
-  if (hit?.stamp === stamp) return hit.projects;
-  const projects = readWebState(path, parseProjects) ?? {};
-  knownByPath.set(path, { stamp, projects });
-  return projects;
+  return (
+    readWebState(webStatePath(agentDir, PROJECTS_FILE), parseProjects) ?? {}
+  );
 }
 
 /**
@@ -87,14 +67,15 @@ function knownProjects(agentDir: string): Record<string, string> {
  * are written down. Private and atomic: the reader also edits this directory
  * by hand, and a half-written map would silently ungroup every session.
  */
-function remember(agentDir: string, folders: string[], root: string): void {
-  const { next, changed } = rememberProjects(
-    knownProjects(agentDir),
-    folders,
-    root,
-  );
-  if (!changed) return;
+function remember(agentDir: string, mappings: Map<string, string>): void {
+  if (!mappings.size) return;
   try {
+    // Merge against the latest file after all asynchronous probes finish.
+    const { next, changed } = rememberProjects(
+      knownProjects(agentDir),
+      mappings,
+    );
+    if (!changed) return;
     writeWebState(webStatePath(agentDir, PROJECTS_FILE), next);
   } catch {
     // Grouping is a convenience; a read-only agent directory must not break
@@ -116,81 +97,157 @@ export function createPiProjectResolver(options: {
     parseProjects,
   );
   const cache = new Map<string, { at: number; project: ProjectInfo }>();
+  // Completed observations survive availability eviction. Keep their order
+  // across batch flushes while older probes can still finish through aliases.
+  const staged = new Map<string, string>();
+  const latest = new Map<string, { order: number; project: ProjectInfo }>();
+  let sequence = 0;
 
-  async function lookAndCache(cwd: string): Promise<ProjectInfo> {
-    const project = await look(cwd);
-    cache.set(cwd, { at: Date.now(), project });
-    return project;
+  // Cold requests and stale-while-revalidate share both the work and the
+  // resolver's subprocess budget. A queued folder already counts as pending.
+  const pending = new Map<string, Promise<ProjectInfo>>();
+  const waiting: (() => void)[] = [];
+  let active = 0;
+
+  function lookAndCache(cwd: string) {
+    const existing = pending.get(cwd);
+    if (existing) return existing;
+    const order = ++sequence;
+    const work = look(cwd).then((result) => {
+      let winner = { order, project: result.project };
+      // A deletion seen during the lookup invalidates its result too.
+      if (pending.get(cwd) === work) {
+        pending.delete(cwd);
+        // Either spelling may have newer evidence. Choose before publishing
+        // so both paths inherit the same identity and observation order.
+        const paths = [pathKey(cwd), pathKey(result.real)];
+        for (const path of paths) {
+          const seen = latest.get(path);
+          if (seen && seen.order > winner.order) winner = seen;
+        }
+        if (winner.project.isTopLevel) {
+          for (const path of paths) {
+            if (latest.get(path) === winner) continue;
+            latest.set(path, winner);
+            staged.set(path, winner.project.root);
+          }
+        }
+        cache.set(cwd, { at: Date.now(), project: winner.project });
+      }
+      if (!pending.size) latest.clear();
+      return winner.project;
+    });
+    pending.set(cwd, work);
+    return work;
   }
 
-  async function look(cwd: string): Promise<ProjectInfo> {
+  async function look(cwd: string) {
+    if (active >= GIT_CONCURRENCY)
+      await new Promise<void>((resume) => waiting.push(resume));
+    else active += 1;
     try {
-      const [paths, bare] = await Promise.all([
-        git(cwd, [
-          "rev-parse",
-          "--path-format=absolute",
-          "--git-common-dir",
-          "--git-dir",
-        ]),
-        git(cwd, ["rev-parse", "--is-bare-repository"]).catch(() => "false"),
+      const paths = await git(cwd, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        "--git-dir",
+        "--is-bare-repository",
+        "--show-prefix",
+        "--revs-only",
+        "--abbrev-ref",
+        "HEAD",
       ]);
-      const [commonDir, gitDir] = paths.split("\n");
+      const [commonDir, gitDir, bare, prefix = "", head] = paths.split("\n");
       if (!commonDir || !gitDir) throw new Error("not a git folder");
-      const isBare = bare === "true";
+      // A checkout of a bare repository is itself non-bare. Ask Git at
+      // the common dir rather than guessing from its name.
+      const isBare =
+        bare === "true" ||
+        (gitDir !== commonDir &&
+          (await git(commonDir, ["rev-parse", "--is-bare-repository"])) ===
+            "true");
       const root = await resolveReal(isBare ? commonDir : dirname(commonDir));
       const real = await resolveReal(cwd);
-      const toplevel =
-        isBare && pathKey(real) === pathKey(root)
-          ? root
-          : await git(cwd, ["rev-parse", "--show-toplevel"]).catch(() => cwd);
-      const branch = await git(cwd, [
-        "symbolic-ref",
-        "--quiet",
-        "--short",
-        "HEAD",
-      ]).catch(() => "");
+      // --revs-only omits an unborn HEAD. Only that case needs a second
+      // command to recover the branch name. Detached HEAD prints "HEAD".
+      const branch =
+        bare === "true"
+          ? null
+          : (head ??
+            (await git(cwd, [
+              "symbolic-ref",
+              "--quiet",
+              "--short",
+              "HEAD",
+            ]).catch(() => null)));
       const project = projectIdentity({
         cwd: real,
         root,
-        toplevel,
+        prefix,
         gitDir,
         commonDir,
         bare: isBare,
-        branch: branch === "" ? null : branch,
+        branch: branch === "HEAD" ? null : branch,
       });
-      if (project.isTopLevel) {
-        remember(options.agentDir, [cwd, real], project.root);
-      }
-      return project;
+      return { project, real };
     } catch {
-      return plainProject(cwd);
+      return { project: plainProject(cwd), real: cwd };
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
     }
   }
 
-  /**
-   * Availability is checked before the cache, so it can never be masked. An
-   * expired entry is answered as it stands and refreshed behind the reply:
-   * a sidebar render resolves every folder at once, and waiting on four git
-   * subprocesses per folder every time the minute is up stalls it by a
-   * second. A branch switch shows up one render late.
-   */
-  async function resolve(cwd: string): Promise<ProjectInfo> {
-    if (!isDirectory(cwd)) {
-      cache.delete(cwd);
-      return removedProject(cwd, knownProjects(options.agentDir));
+  async function refresh(cwds: string[], projects?: Map<string, ProjectInfo>) {
+    if (!cwds.length) return;
+    await Promise.all(
+      cwds.map(async (cwd) => {
+        const project = await lookAndCache(cwd);
+        projects?.set(cwd, project);
+      }),
+    );
+    remember(options.agentDir, staged);
+    staged.clear();
+  }
+
+  // Availability always precedes cached identity. A branch switch can show
+  // one render late; a removed worktree must be disabled immediately.
+  async function resolveAll(cwds: readonly string[]) {
+    const projects = new Map<string, ProjectInfo>();
+    let known: Record<string, string> | undefined;
+    const cold: string[] = [],
+      stale: string[] = [];
+    const present = await Promise.all(cwds.map(isDirectory));
+    for (const [index, cwd] of cwds.entries()) {
+      if (!present[index]) {
+        cache.delete(cwd);
+        pending.delete(cwd);
+        known ??= {
+          ...knownProjects(options.agentDir),
+          ...Object.fromEntries(staged),
+        };
+        projects.set(cwd, removedProject(cwd, known));
+        continue;
+      }
+      const hit = cache.get(cwd);
+      if (!hit) cold.push(cwd);
+      else {
+        projects.set(cwd, hit.project);
+        if (Date.now() - hit.at >= CACHE_MS) stale.push(cwd);
+      }
     }
-    const hit = cache.get(cwd);
-    if (!hit) return lookAndCache(cwd);
-    if (Date.now() - hit.at >= CACHE_MS) {
-      // Stamped now so concurrent callers share one refresh.
-      hit.at = Date.now();
-      void lookAndCache(cwd);
-    }
-    return hit.project;
+    const ready = refresh(cold, projects);
+    if (stale.length) void refresh(stale);
+    await ready;
+    return projects;
   }
 
   return {
-    resolve,
-    available: (cwd) => Promise.resolve(isDirectory(cwd)),
+    resolveAll,
+    async resolve(cwd) {
+      return (await resolveAll([cwd])).get(cwd) ?? plainProject(cwd);
+    },
+    available: isDirectory,
   };
 }

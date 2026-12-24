@@ -13,6 +13,8 @@ export function shortPath(path: string, home?: string): string {
 }
 
 export type ProjectInfo = {
+  /** A missing folder can still have a remembered repository. */
+  available?: false;
   /** The folder sessions of this checkout group under. */
   root: string;
   branch: string | null;
@@ -30,15 +32,15 @@ export function projectIdentity(git: {
   cwd: string;
   /** realpath of the bare common dir, or of its parent. */
   root: string;
-  toplevel: string;
+  /** Git’s path from the checkout root to cwd, empty at the root. */
+  prefix: string;
   gitDir: string;
   commonDir: string;
   bare: boolean;
   branch: string | null;
 }): ProjectInfo {
   const bareDirectory = git.bare && samePath(git.cwd, git.root);
-  const toplevel = bareDirectory ? git.root : git.toplevel;
-  const isTopLevel = samePath(toplevel, git.cwd);
+  const isTopLevel = bareDirectory || git.prefix === "";
   return {
     root: isTopLevel ? git.root : git.cwd,
     branch: bareDirectory ? null : git.branch,
@@ -55,6 +57,7 @@ export function removedProject(
 ): ProjectInfo {
   const root = known[pathKey(cwd)];
   return {
+    available: false,
     root: root ?? cwd,
     branch: null,
     // An unknown folder stays standalone: a repository is never guessed from
@@ -76,12 +79,11 @@ export function plainProject(cwd: string): ProjectInfo {
  */
 export function rememberProjects(
   known: Readonly<Record<string, string>>,
-  folders: readonly string[],
-  root: string,
+  mappings: Iterable<readonly [string, string]>,
 ): { next: Record<string, string>; changed: boolean } {
   const next = { ...known };
   let changed = false;
-  for (const folder of folders) {
+  for (const [folder, root] of mappings) {
     const key = pathKey(folder);
     if (key === "" || next[key] === root) continue;
     next[key] = root;

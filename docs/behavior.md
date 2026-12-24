@@ -26,6 +26,14 @@ visits; turning it off restores the ordinary list. Star changes update the
 current list immediately; changes made elsewhere follow the normal sidebar
 refresh cycle.
 
+To speed up the first filter click, the backend starts checking older sessions
+in the background one second after the first ordinary sidebar discovery. This
+can read the whole archive once per backend lifetime, even if nobody uses the
+filter. Only compact metadata is cached, in memory. An immediate click starts
+filtering without waiting for the timer, but a large or changing history can
+still take time. A web restart keeps the cache; a backend or standalone restart
+loses it.
+
 Open persisted conversations managed outside web-pi, including inspection-only
 subagents, check for saved updates every two seconds while the page is visible.
 Checks pause in the background and run immediately on return. Only changed files

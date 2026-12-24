@@ -114,24 +114,28 @@ export function createPiProjectResolver(options: {
     if (existing) return existing;
     const order = ++sequence;
     const work = look(cwd).then((result) => {
-      let project = result.project;
+      let winner = { order, project: result.project };
       // A deletion seen during the lookup invalidates its result too.
       if (pending.get(cwd) === work) {
         pending.delete(cwd);
-        const key = pathKey(cwd);
-        const newer = latest.get(key);
-        if (newer && newer.order > order) project = newer.project;
-        else if (project.isTopLevel) {
-          for (const path of [key, pathKey(result.real)]) {
-            if ((latest.get(path)?.order ?? 0) >= order) continue;
-            latest.set(path, { order, project });
-            staged.set(path, project.root);
+        // Either spelling may have newer evidence. Choose before publishing
+        // so both paths inherit the same identity and observation order.
+        const paths = [pathKey(cwd), pathKey(result.real)];
+        for (const path of paths) {
+          const seen = latest.get(path);
+          if (seen && seen.order > winner.order) winner = seen;
+        }
+        if (winner.project.isTopLevel) {
+          for (const path of paths) {
+            if (latest.get(path) === winner) continue;
+            latest.set(path, winner);
+            staged.set(path, winner.project.root);
           }
         }
-        cache.set(cwd, { at: Date.now(), project });
+        cache.set(cwd, { at: Date.now(), project: winner.project });
       }
       if (!pending.size) latest.clear();
-      return project;
+      return winner.project;
     });
     pending.set(cwd, work);
     return work;

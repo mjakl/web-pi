@@ -293,9 +293,9 @@ describe("project identity against a real checkout", () => {
     },
   );
 
-  it.each(["", "/."])(
-    "rejects an older individual lookup for a canonical path%s after a newer alias mapping was flushed",
-    async (suffix) => {
+  it.each(["canonical", "normalized", "alias"] as const)(
+    "rejects an older %s lookup after a newer mapping was flushed through the other path",
+    async (source) => {
       const resolver = createPiProjectResolver({ agentDir });
       const wt = join(root, "wt"),
         alias = join(root, "alias"),
@@ -304,20 +304,24 @@ describe("project identity against a real checkout", () => {
       await git(repo, "worktree", "add", "-b", "first", wt);
       await symlink(wt, alias, "dir");
       const canonical = await realpath(wt);
-      const first = canonical + suffix;
+      const first = { canonical, normalized: `${canonical}/.`, alias }[source];
+      const second = source === "alias" ? canonical : alias;
       const hold = holdRealpath(first);
       const older = resolver.resolve(first);
       try {
         await hold.blocked;
         await rm(wt, { recursive: true });
-        expect((await resolver.resolve(alias)).available).toBe(false);
+        expect((await resolver.resolve(second)).available).toBe(false);
         await git(next, "worktree", "add", "-b", "second", wt);
-        expect((await resolver.resolve(alias)).root).toBe(await realpath(next));
+        expect((await resolver.resolve(second)).root).toBe(
+          await realpath(next),
+        );
       } finally {
         hold.release();
         await older;
       }
       expect((await older).root).toBe(await realpath(next));
+      expect((await resolver.resolve(first)).branch).toBe("second");
       await rm(wt, { recursive: true });
       const restarted = createPiProjectResolver({ agentDir });
       for (const path of [canonical, alias])

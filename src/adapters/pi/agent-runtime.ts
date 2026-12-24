@@ -1186,6 +1186,7 @@ export function createPiAgentRuntime(options: {
       },
       () => {
         live.delete(id);
+        options.catalog.invalidateInventory();
         announce({ type: "stopped", sessionId: id });
       },
     );
@@ -1203,7 +1204,15 @@ export function createPiAgentRuntime(options: {
           }, draftIdleMs).unref();
     };
     let wasBusy = wrapper.busy;
+    let leaf = manager.getLeafId();
     wrapper.subscribe((event) => {
+      // A new entry (including a star or rename) invalidates an in-progress
+      // inventory, not each token or UI notification in a streaming turn.
+      const nextLeaf = manager.getLeafId();
+      if (nextLeaf !== leaf) {
+        leaf = nextLeaf;
+        options.catalog.invalidateInventory();
+      }
       const busy = wrapper.busy;
       if (busy && !wasBusy) announce({ type: "started", sessionId: id });
       wasBusy = busy;

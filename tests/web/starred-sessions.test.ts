@@ -233,6 +233,15 @@ it("does not reconnect or request recovery for an excluded selection, but still 
     expect(scans).toHaveBeenCalledOnce();
     scans.mockClear();
   }
+  // Ordinary filtered star responses already include the complete list.
+  for (const starred of [true, false]) {
+    b.window.eval("document.querySelector('.answer-star-toggle').click()");
+    await b.advanceTime(300);
+    expect(!!b.document.querySelector("#row-s1.is-selected")).toBe(starred);
+    expect(requests("/sidebar/rows")).toHaveLength(1);
+    expect(scans).toHaveBeenCalledOnce();
+    scans.mockClear();
+  }
   world.store.set("external", storedSession({ id: "external" }));
   await world.sessions.setStar("external", "a1", true);
   b.window.eval(
@@ -280,4 +289,129 @@ it("delivers lifecycle changes during a toggle under the winning filter", async 
     "false",
     "true",
   ]);
+});
+
+it.each([
+  { held: "toggle", change: "star", filtered: false },
+  { held: "toggle", change: "clear", filtered: false },
+  { held: "mutation", change: "unstar", filtered: true },
+  { held: "mutation", change: "star", filtered: false },
+  { held: "mutation", change: "clear", filtered: true },
+  { held: "refresh", change: "star", filtered: false },
+  { held: "refresh", change: "unstar", filtered: true },
+  { held: "refresh", change: "clear", filtered: true },
+])(
+  "reconciles $change across a delayed $held response (filtered: $filtered)",
+  async ({ held, change, filtered }) => {
+    const { app, world } = testApp();
+    world.store.set("plain", storedSession({ id: "plain" }));
+    if (change !== "star") await world.sessions.setStar("s1", "a1", true);
+    const release = Promise.withResolvers<undefined>();
+    let delay = "";
+    const b = await htmxBrowser(
+      await (
+        await app.request("/sessions/s1", { headers: filtered ? headers : {} })
+      ).text(),
+      async (request) => {
+        const response = await app.request(request);
+        if (new URL(request.url).pathname === delay) {
+          delay = "";
+          await release.promise;
+        }
+        return response;
+      },
+      { clock: true },
+    );
+    await b.advanceTime(300);
+    const rows = () =>
+      b.requests.filter((r) => new URL(r.url).pathname === "/sidebar/rows");
+    const before = rows().length;
+    const mutate = () => {
+      b.window.eval(
+        change === "clear"
+          ? `document.querySelector('[hx-post="/sessions/s1/stars/clear"]').click()`
+          : `document.querySelector('.answer-star-toggle').click()`,
+      );
+    };
+    const toggle = () => {
+      b.window.eval("document.querySelector('#starred-filter').click()");
+    };
+    if (held === "mutation") {
+      delay =
+        change === "clear" ? "/sessions/s1/stars/clear" : "/sessions/s1/star";
+      mutate();
+    } else if (held === "toggle") {
+      delay = "/sidebar";
+      toggle();
+    } else {
+      delay = "/sidebar/rows";
+      b.window.eval("window.dispatchEvent(new Event('focus'))");
+    }
+    await b.advanceTime(300);
+    expect(delay).toBe("");
+    if (held === "mutation") toggle();
+    else mutate();
+    await b.advanceTime(300);
+    release.resolve(undefined);
+    await b.advanceTime(300);
+    const winning = held === "refresh" ? filtered : !filtered;
+    const starred = change === "star";
+    expect(
+      b.document.querySelector("#starred-filter")?.getAttribute("aria-pressed"),
+    ).toBe(String(winning));
+    if (change !== "clear")
+      expect(
+        b.document
+          .querySelector(".answer-star-toggle")
+          ?.getAttribute("aria-pressed"),
+      ).toBe(String(starred));
+    expect(!!b.document.querySelector("#row-plain")).toBe(!winning);
+    expect(!!b.document.querySelector("#row-s1.is-selected")).toBe(
+      !winning || starred,
+    );
+    expect(!!b.document.querySelector("#row-s1 .session-star-count")).toBe(
+      starred,
+    );
+    expect(rows()).toHaveLength(before + (held === "refresh" ? 2 : 1));
+    expect(rows().at(-1)?.headers.get("X-Web-Pi-Starred")).toBe(
+      String(winning),
+    );
+  },
+);
+
+it("keeps a failed clear visible when the toggle has removed its source, without retrying", async () => {
+  const { app, world, workspace } = testApp();
+  await world.sessions.setStar("s1", "a1", true);
+  vi.spyOn(workspace, "clearStars").mockRejectedValue(
+    new Error("Cannot clear stars"),
+  );
+  const release = Promise.withResolvers<undefined>();
+  const b = await htmxBrowser(
+    await (await app.request("/sessions/s1")).text(),
+    async (request) => {
+      const response = await app.request(request);
+      if (new URL(request.url).pathname.endsWith("/stars/clear"))
+        await release.promise;
+      return response;
+    },
+    { clock: true },
+  );
+  await b.advanceTime(300);
+  b.window.eval(
+    `document.querySelector('[hx-post="/sessions/s1/stars/clear"]').click()`,
+  );
+  await b.advanceTime(100);
+  b.window.eval("document.querySelector('#starred-filter').click()");
+  await b.advanceTime(300);
+  release.resolve(undefined);
+  await b.advanceTime(300);
+  expect(b.document.querySelector("#toasts")?.textContent).toContain(
+    "Cannot clear stars",
+  );
+  expect(
+    b.document.querySelector("#row-s1 .session-star-count"),
+  ).not.toBeNull();
+  expect(
+    b.requests.filter((r) => new URL(r.url).pathname === "/sidebar/rows"),
+  ).toHaveLength(1);
 });

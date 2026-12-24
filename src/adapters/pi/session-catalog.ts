@@ -183,6 +183,8 @@ export type PiSessionCatalog = SessionCatalog & {
   pathOf(id: string): Promise<string | undefined>;
   /** Remember a file this process created so it is readable before the next scan. */
   remember(id: string, filePath: string): void;
+  /** Live Pi writes through its own manager rather than the catalog. */
+  invalidateInventory(): void;
 };
 
 /**
@@ -250,18 +252,31 @@ export function createPiSessionCatalog(options: {
   let parsed = new Map<string, ParsedHeader>();
   let pendingInventory: ReturnType<typeof readInventory> | undefined;
 
+  function invalidateInventory() {
+    pendingInventory = undefined;
+  }
+
+  function remember(id: string, filePath: string) {
+    invalidateInventory();
+    paths.set(id, filePath);
+  }
+
   function inventory() {
     // A cold direct link discovers its sidebar and session path concurrently.
     // Share that scan, but enumerate again once it settles to see external edits.
-    pendingInventory ??= readInventory().finally(() => {
-      pendingInventory = undefined;
+    if (pendingInventory) return pendingInventory;
+    const scan = readInventory(
+      (): boolean => pendingInventory === scan,
+    ).finally(() => {
+      if (pendingInventory === scan) pendingInventory = undefined;
     });
-    return pendingInventory;
+    pendingInventory = scan;
+    return scan;
   }
 
-  async function readInventory(): Promise<
-    { header: Header; summary: SessionSummary }[]
-  > {
+  async function readInventory(
+    current: () => boolean,
+  ): Promise<{ header: Header; summary: SessionSummary }[]> {
     const files: { header: Header; summary: SessionSummary }[] = [];
     // parentSession is a path; the sidebar needs the id it belongs to, and
     // only this scan knows both.
@@ -291,6 +306,9 @@ export function createPiSessionCatalog(options: {
     const stats = await Promise.all(
       found.map((filePath) => stat(filePath).catch(() => undefined)),
     );
+    // A pre-write scan may finish for its original readers, but must never
+    // publish stale paths, headers or evictions over the post-write scan.
+    const publish = current();
     const seen = new Map<string, ParsedHeader>();
     for (const [index, filePath] of found.entries()) {
       try {
@@ -305,7 +323,7 @@ export function createPiSessionCatalog(options: {
         }
         seen.set(filePath, known);
         const header = headerOf(known.header, info);
-        paths.set(header.id, filePath);
+        if (publish) paths.set(header.id, filePath);
         idByPath.set(pathKey(filePath), header.id);
         if (header.parentSession !== undefined) {
           parents.set(header.id, pathKey(header.parentSession));
@@ -325,9 +343,11 @@ export function createPiSessionCatalog(options: {
         // Unreadable or concurrently removed files are left out.
       }
     }
-    parsed = seen;
-    for (const filePath of rows.keys()) {
-      if (!seen.has(filePath)) rows.delete(filePath);
+    if (publish) {
+      parsed = seen;
+      for (const filePath of rows.keys()) {
+        if (!seen.has(filePath)) rows.delete(filePath);
+      }
     }
     return files.map(({ header, summary }) => {
       const parentId = idByPath.get(parents.get(summary.id) ?? "");
@@ -364,8 +384,14 @@ export function createPiSessionCatalog(options: {
 
   async function pathOf(id: string): Promise<string | undefined> {
     if (!isSessionId(id)) return undefined;
-    if (!paths.has(id)) await inventory();
-    return paths.get(id);
+    if (paths.has(id)) return paths.get(id);
+    const files = await inventory();
+    // An invalidated listing does not populate paths. A concurrent cold
+    // admission still needs to check the file it found, not infer absence.
+    return (
+      paths.get(id) ??
+      files.findLast(({ header }) => header.id === id)?.summary.filePath
+    );
   }
 
   async function classification(
@@ -500,9 +526,8 @@ export function createPiSessionCatalog(options: {
     pathOf,
     contextTokensAt,
     resolveEntryId: resolveSnapshotEntryId,
-    remember(id, filePath) {
-      paths.set(id, filePath);
-    },
+    remember,
+    invalidateInventory,
 
     async folder(id) {
       const filePath = await pathOf(id);
@@ -574,10 +599,12 @@ export function createPiSessionCatalog(options: {
 
     async rename(id, name) {
       (await openManager(id)).appendSessionInfo(name);
+      invalidateInventory();
     },
 
     async remove(id) {
       removeSessionFile(await fileOf(id));
+      invalidateInventory();
       paths.delete(id);
     },
 
@@ -585,6 +612,7 @@ export function createPiSessionCatalog(options: {
       const { manager, selectedId } = await openSelection(id, targetId);
       const target = starTarget(manager.getEntry(selectedId ?? targetId));
       manager.appendCustomEntry(STAR_TYPE, { targetId: target.id, starred });
+      invalidateInventory();
       return target.id;
     },
 
@@ -594,7 +622,7 @@ export function createPiSessionCatalog(options: {
         manager.getEntry(selectedId ?? entryId),
       );
       const forked = branchToNewFile(manager, leafId);
-      paths.set(forked.id, forked.file);
+      remember(forked.id, forked.file);
       return { id: forked.id, ...draft };
     },
 
@@ -603,13 +631,15 @@ export function createPiSessionCatalog(options: {
       const leaf = selectedId ?? manager.getLeafId();
       if (leaf === null) throw new Error("Cannot clone an empty session");
       const cloned = branchToNewFile(manager, leaf);
-      paths.set(cloned.id, cloned.file);
+      remember(cloned.id, cloned.file);
       return cloned.id;
     },
 
     async rewind(id, entryId) {
       const { filePath, selectedId } = await openSelection(id, entryId);
-      return rewindSessionFile(filePath, selectedId ?? entryId);
+      const draft = rewindSessionFile(filePath, selectedId ?? entryId);
+      invalidateInventory();
+      return draft;
     },
   };
 }

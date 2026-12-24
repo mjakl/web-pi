@@ -96,10 +96,13 @@ export function createPiProjectResolver(options: {
     parseProjects,
   );
   const cache = new Map<string, { at: number; project: ProjectInfo }>();
+  // Stage by destination, not by batch. A newer observation through any
+  // alias supersedes the older one even if its batch finishes first.
+  const observed = new Map<string, { cwd: string; project: ProjectInfo }>();
 
   // Cold requests and stale-while-revalidate share both the work and the
   // resolver's subprocess budget. A queued folder already counts as pending.
-  const pending = new Map<string, ReturnType<typeof look>>();
+  const pending = new Map<string, Promise<ProjectInfo>>();
   const waiting: (() => void)[] = [];
   let active = 0;
 
@@ -110,9 +113,15 @@ export function createPiProjectResolver(options: {
       // A deletion seen during the lookup invalidates its result too.
       if (pending.get(cwd) === work) {
         pending.delete(cwd);
-        cache.set(cwd, { at: Date.now(), project: result.project });
+        const { project, real } = result;
+        cache.set(cwd, { at: Date.now(), project });
+        if (project.isTopLevel) {
+          const source = { cwd, project };
+          observed.set(cwd, source);
+          observed.set(real, source);
+        }
       }
-      return result;
+      return result.project;
     });
     pending.set(cwd, work);
     return work;
@@ -177,17 +186,19 @@ export function createPiProjectResolver(options: {
   }
 
   async function refresh(cwds: string[], projects?: Map<string, ProjectInfo>) {
-    const mappings = new Map<string, string>();
+    if (!cwds.length) return;
     await Promise.all(
       cwds.map(async (cwd) => {
-        const { project, real } = await lookAndCache(cwd);
+        const project = await lookAndCache(cwd);
         projects?.set(cwd, project);
-        if (project.isTopLevel) {
-          mappings.set(cwd, project.root);
-          mappings.set(real, project.root);
-        }
       }),
     );
+    // A folder may have disappeared while another lookup was still running.
+    const mappings = new Map<string, string>();
+    for (const [path, { cwd, project }] of observed) {
+      if (cache.get(cwd)?.project === project) mappings.set(path, project.root);
+    }
+    observed.clear();
     remember(options.agentDir, mappings);
   }
 

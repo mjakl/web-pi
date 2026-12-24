@@ -465,6 +465,48 @@ describe("Pi session catalog", () => {
     expect(await catalog.read(id)).toBeUndefined();
   });
 
+  it.each(["star", "unstar", "remove"])(
+    "does not reuse a pre-%s inventory for complete discovery",
+    async (action) => {
+      const manager = makeSession(["target"]);
+      const id = manager.getSessionId();
+      const reply = manager.getLeafId();
+      if (!reply) throw new Error("Missing answer");
+      const other = fileOf(makeSession(["other"]));
+      const catalog = createPiSessionCatalog({ agentDir: root });
+      const scan = () => catalog.discover({ runtime: [], complete: true });
+      if (action !== "star") await catalog.setStar(id, reply, true);
+      await scan();
+      // Freeze the inventory after it has seen the target but before publishing.
+      const seen = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const stat = vi.mocked(fsp.stat).getMockImplementation();
+      if (!stat) throw new Error("Missing stat");
+      vi.mocked(fsp.stat).mockImplementation(async (...args) => {
+        const info = await stat(...args);
+        if (args[0] === fileOf(manager)) seen.resolve(undefined);
+        if (args[0] === other) await release.promise;
+        return info;
+      });
+      const older = catalog.list();
+      await seen.promise;
+      vi.mocked(fsp.stat).mockImplementation(stat);
+      if (action === "remove") await catalog.remove(id);
+      else await catalog.setStar(id, reply, action === "star");
+      const fresh = scan();
+      release.resolve(undefined);
+      const result = await fresh;
+      await older;
+      if (action === "remove") {
+        expect(result.summaries.some((s) => s.id === id)).toBe(false);
+        expect(await catalog.pathOf(id)).toBeUndefined();
+      } else
+        expect(result.rows?.get(id)?.metadata.starCount).toBe(
+          action === "star" ? 1 : 0,
+        );
+    },
+  );
+
   it("says nothing rather than throwing for a file Pi has not written", async () => {
     const catalog = createPiSessionCatalog({ agentDir: root });
     // The runtime remembers where a new session will live before Pi flushes

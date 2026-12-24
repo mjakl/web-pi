@@ -288,7 +288,11 @@ at once, checking each revision again at EOF. Inventory order, not completion
 order, decides duplicate IDs. This read optimization never admits a writer. The
 filtered page identifies an excluded selection so the browser need not request
 it again. Both lists resolve folders only for rendered rows, including pinned
-ancestors and preloaded children.
+ancestors and preloaded children. Star writes update the originating page
+inline. If a filter, selection or refresh overtakes the write, the browser keeps
+the answer button update and reconciles the current list through the same
+single-flight refresh. Local writes detach any in-progress inventory so later
+readers cannot reuse pre-write file stamps.
 
 A delegation origin is a `pi-subagent:delegation` custom entry
 (`{version:1, childSessionId, parentSessionId, agent, handle}`) and belongs only
@@ -589,7 +593,8 @@ refreshes. After 60 seconds the resolver returns the cached answer while
 refreshing it (a branch switch may show one render late). The picker asks for
 all historical folders in one batch. Changed mappings are saved together in one
 atomic update to `<agentDir>/web-pi/worktree-projects.json`, keeping a removed
-worktree's sessions grouped after Git forgets it.
+worktree's sessions grouped after Git forgets it. Overlapping batches share
+pending mappings by path and discard superseded observations before writing.
 
 A session whose folder is missing still reads, shows statistics and stops.
 Everything that would run the agent there is refused by one `requireFolder`

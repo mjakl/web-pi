@@ -8,6 +8,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -15,6 +16,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return { ...actual, realpath: vi.fn(actual.realpath) };
+});
 
 // Real git in a temporary checkout: the identity rules only mean anything
 // against the paths git actually prints.
@@ -229,6 +235,50 @@ describe("project identity against a real checkout", () => {
     expect(after.mtimeMs).toBe(before.mtimeMs);
     expect(after.ino).toBe(before.ino);
   });
+
+  it.each(["alias", "canonical"])(
+    "does not persist superseded %s mappings when an older batch finishes last",
+    async (source) => {
+      const resolver = createPiProjectResolver({ agentDir });
+      const wt = join(root, "wt"),
+        alias = join(root, "alias"),
+        slow = join(repo, "slow"),
+        next = join(root, "next");
+      await mkdir(slow);
+      await git(root, "clone", repo, next);
+      await git(repo, "worktree", "add", "-b", "first", wt);
+      await symlink(wt, alias, "dir");
+      const blocked = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const original = vi.mocked(realpath).getMockImplementation();
+      if (!original) throw new Error("Missing realpath");
+      vi.mocked(realpath).mockImplementation(async (...args) => {
+        if (args[0] === slow) {
+          blocked.resolve(undefined);
+          await release.promise;
+        }
+        return original(...args);
+      });
+      const first = source === "alias" ? alias : wt;
+      const older = resolver.resolveAll([first, slow]);
+      try {
+        await blocked.promise;
+        expect((await resolver.resolve(first)).root).toBe(await realpath(repo));
+        await rm(wt, { recursive: true });
+        expect((await resolver.resolve(alias)).available).toBe(false);
+        await git(next, "worktree", "add", "-b", "second", wt);
+        expect((await resolver.resolve(alias)).root).toBe(await realpath(next));
+      } finally {
+        release.resolve(undefined);
+        await older;
+        vi.mocked(realpath).mockImplementation(original);
+      }
+      await rm(wt, { recursive: true });
+      const restarted = createPiProjectResolver({ agentDir });
+      for (const path of [alias, join(await realpath(root), "wt")])
+        expect((await restarted.resolve(path)).root).toBe(await realpath(next));
+    },
+  );
 
   it("keeps a deleted worktree grouped under the repository", async () => {
     const wt = join(root, "wt");

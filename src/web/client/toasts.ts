@@ -71,19 +71,25 @@ export function showToast(
 }
 
 export function setUpToasts(): void {
-  document.body.addEventListener("web-pi:toast", (event) => {
-    const detail = (event as CustomEvent<unknown>).detail;
-    if (typeof detail !== "object" || detail === null) return;
-    const { message, level } = detail as {
-      message?: unknown;
-      level?: unknown;
-    };
-    if (typeof message !== "string") return;
-    showToast(
-      message,
-      level === "info" || level === "warning" ? level : "error",
-    );
-  });
+  // HTMX targets document itself if the control (e.g. Clear stars) was
+  // replaced before its error arrived. Capture also covers local body events.
+  document.addEventListener(
+    "web-pi:toast",
+    (event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      if (typeof detail !== "object" || detail === null) return;
+      const { message, level } = detail as {
+        message?: unknown;
+        level?: unknown;
+      };
+      if (typeof message !== "string") return;
+      showToast(
+        message,
+        level === "info" || level === "warning" ? level : "error",
+      );
+    },
+    true,
+  );
   // Server-rendered toasts are appended by htmx; give them the same timers.
   document.body.addEventListener("htmx:after:settle", (event) => {
     const list = shelf();

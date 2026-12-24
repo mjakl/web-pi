@@ -2,7 +2,7 @@
 // modifier shortcuts, and browser-local session tree preferences.
 
 import { relativeTime } from "@core/sessions";
-import type { Htmx } from "htmx.org";
+import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { dialogOpen } from "./dialogs.ts";
 import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpRegion } from "./lifecycle.ts";
@@ -160,7 +160,9 @@ function setUpSessionTree(): void {
   let displayedSelection = displayedSessionId();
   const collapsedSelection = new Set<string>();
   let pending = false;
-  let filtering: ReturnType<typeof requestContext> | undefined;
+  let filtering: HtmxRequestCtx | undefined;
+  // A star response may update the page it started on, not a later render.
+  const starWrites = new WeakMap<HtmxRequestCtx, Element>();
   let refreshNeeded = false;
   let automaticRefreshNeeded = false;
 
@@ -365,7 +367,17 @@ function setUpSessionTree(): void {
     reconcile();
   });
   document.addEventListener("htmx:finally:request", (event) => {
-    if (filtering && requestContext(event) === filtering) {
+    const ctx = requestContext(event);
+    // HTMX can skip the swap entirely (e.g. Clear's row was replaced).
+    if (
+      starWrites.has(ctx) &&
+      ctx.response?.status === 200 &&
+      ctx.response.headers.get("HX-Reswap") !== "none"
+    ) {
+      refreshNeeded = true;
+      reconcile();
+    }
+    if (filtering && ctx === filtering) {
       filtering = undefined;
       // Release hx-sync before replaying any real refresh during the toggle.
       queueMicrotask(reconcile);
@@ -374,8 +386,14 @@ function setUpSessionTree(): void {
   document.addEventListener("htmx:before:request", (event) => {
     const ctx = requestContext(event);
     if (ctx.sourceElement.id === "starred-filter") filtering = ctx;
-    if (new URL(ctx.request.action, location.href).pathname !== "/sidebar/rows")
-      return;
+    const { pathname } = new URL(ctx.request.action, location.href);
+    if (/^\/sessions\/[^/]+\/(star|stars\/clear)$/.test(pathname)) {
+      // Both a filter swap and an inner rows refresh replace the first node
+      // (or empty state), while a single row update preserves its wrapper.
+      const page = document.getElementById("session-list")?.firstElementChild;
+      if (page) starWrites.set(ctx, page);
+    }
+    if (pathname !== "/sidebar/rows") return;
     if (
       !ctx.sourceElement.isConnected ||
       (ctx.sourceElement.matches(".session-children-loading") &&
@@ -401,6 +419,26 @@ function setUpSessionTree(): void {
     if (rejectObsolete(event)) return;
     const ctx = requestContext(event);
     if (!ctx?.request) return;
+    const page = starWrites.get(ctx);
+    if (page) {
+      if (
+        !page.isConnected ||
+        ctx.request.headers["X-Web-Pi-Session"] !== displayedSessionId()
+      ) {
+        // Drop only the obsolete sidebar fragment. The answer button and
+        // errors still belong to their own owners.
+        const tasks = swapTasks(event) as { target: Element | null }[];
+        const index = tasks.findIndex((task) =>
+          task.target?.closest("#session-list"),
+        );
+        if (index >= 0) tasks.splice(index, 1);
+      } else if (!pending && !filtering) {
+        // Uncontested writes need no follow-up. Otherwise an older response
+        // can still arrive, so leave the write queued for reconciliation.
+        starWrites.delete(ctx);
+      }
+      return;
+    }
     const url = new URL(ctx.request.action, location.href);
     if (
       url.pathname !== "/sidebar/rows" ||

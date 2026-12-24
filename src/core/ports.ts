@@ -11,7 +11,7 @@ import type {
 } from "./extension-ui.ts";
 import type { GitFileStatus } from "./git-status.ts";
 import type { PackagesView, PackageScope } from "./packages.ts";
-import type { SessionRowMetadata, SessionSummary } from "./sessions.ts";
+import type { SessionRow, SessionSummary } from "./sessions.ts";
 import type {
   SessionDiscovery,
   SessionDiscoveryOptions,
@@ -101,11 +101,7 @@ export type SessionCatalog = {
    * One sidebar row: the header summary plus the counts a full pass over the
    * file yields. Cached by file revision; shares the classification pass.
    */
-  rowMetadata(
-    id: string,
-  ): Promise<
-    { summary: SessionSummary; metadata: SessionRowMetadata } | undefined
-  >;
+  rowMetadata(id: string): Promise<SessionRow | undefined>;
   /**
    * Tokens the context holds right after the compaction at `entryId`: Pi's
    * own context build, estimated the way Pi estimates it. Undefined when the
@@ -131,7 +127,10 @@ export type SessionCatalog = {
 
 /** Where a working folder belongs: its git top level and checked-out branch. */
 export type ProjectResolver = {
+  /** Includes fresh availability, even when the Git identity is cached. */
   resolve(cwd: string): Promise<ProjectInfo>;
+  /** One render’s distinct folders, so new mappings can be saved together. */
+  resolveAll(cwds: readonly string[]): Promise<Map<string, ProjectInfo>>;
   /**
    * Whether the folder is still a directory on disk. A session whose folder
    * is gone stays readable but may not run anything, so this is asked before

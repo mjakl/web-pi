@@ -11,7 +11,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-const io = vi.hoisted(() => ({ streams: 0, bytes: 0, projects: 0 }));
+const io = vi.hoisted(() => ({ stats: 0, streams: 0, bytes: 0, projects: 0 }));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    stat: (path: string) => {
+      if (path.endsWith(".jsonl")) io.stats += 1;
+      return actual.stat(path);
+    },
+  };
+});
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
   return {
@@ -90,6 +100,7 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
   });
   const measurements: unknown[] = [];
   async function measure(label: string) {
+    io.stats = 0;
     io.streams = 0;
     io.bytes = 0;
     io.projects = 0;
@@ -113,6 +124,7 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
     changedFile,
     `${JSON.stringify({ type: "custom", id: "unstar", parentId: "star", timestamp, customType: "web-pi:star", data: { targetId: "a", starred: false } })}\n`,
   );
+  io.stats = 0;
   io.streams = 0;
   io.bytes = 0;
   io.projects = 0;
@@ -136,6 +148,10 @@ it("filters an archive beyond the row cache without rereading unchanged bodies o
     process.stdout.write(
       `Starred archive ${String(sizes.length)} files: ${JSON.stringify(measurements)}\n`,
     );
+  // One inventory stat per file, plus EOF validation only on a cache miss.
+  expect(cold.stats).toBe(2 * sizes.length);
+  expect(warm.stats).toBe(sizes.length);
+  expect(io.stats).toBe(sizes.length + 1);
   expect(cold.streams).toBe(sizes.length);
   expect(cold.projects).toBeLessThanOrEqual(51);
   expect(warm.streams).toBe(0);

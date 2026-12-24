@@ -301,6 +301,7 @@ export function SessionRows({
   if (view.parentId !== undefined) query.set("parent", view.parentId);
   return (
     <>
+      {view.excludedId && <template data-filtered-session={view.excludedId} />}
       {view.parentId === undefined &&
       view.rows.length === 0 &&
       view.nextOffset === undefined ? (
@@ -366,7 +367,7 @@ export function SessionList({
   );
 }
 
-/** The global list and its stream survive conversation and folder changes. */
+/** The list survives navigation; switching filters replaces only this owner. */
 export function SessionNav({
   view,
   activeId,
@@ -380,22 +381,8 @@ export function SessionNav({
       class="sidebar-session-nav"
       data-starred-only={view.starredOnly ? "true" : "false"}
     >
-      <SidebarEvents starredOnly={view.starredOnly} />
       <SessionList view={view} activeId={activeId} />
     </div>
-  );
-}
-
-export function SidebarEvents({
-  starredOnly = false,
-}: { starredOnly?: boolean } = {}) {
-  return (
-    <div
-      id="sidebar-events"
-      hx-sse:connect={starredOnly ? "/events?starred=1" : "/events?starred=0"}
-      hx-trigger="web-pi:sse-start"
-      hx-swap="none"
-    />
   );
 }
 
@@ -473,6 +460,12 @@ export function Sidebar({
           </div>
         </div>
       </div>
+      <div
+        id="sidebar-events"
+        hx-sse:connect="/events"
+        hx-trigger="web-pi:sse-start"
+        hx-swap="none"
+      />
       <SessionNav view={view} activeId={activeId} />
       {/* pi-web shows the explorer for whichever folder is selected, with or
           without a session open (AppShell.tsx L2429). */}

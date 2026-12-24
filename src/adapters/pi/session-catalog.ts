@@ -14,6 +14,7 @@ import {
 import {
   isSessionId,
   isSubagentSession,
+  type SessionRow,
   type SessionRowMetadata,
   type SessionSummary,
 } from "@core/sessions";
@@ -49,8 +50,6 @@ import {
 // the prefix and ancestry needed for a priority certificate. Explicit child
 // expansion classifies the parent's creation window and concrete ancestry.
 // Neither retains transcript bodies.
-
-type Row = { summary: SessionSummary; metadata: SessionRowMetadata };
 
 type ParsedHeader = { dev: number; ino: number; header: SessionHeader };
 
@@ -208,15 +207,9 @@ export function createPiSessionCatalog(options: {
   // Compact metadata only, one revision per inventoried file. A fixed-size
   // cache thrashes when complete discovery and filtering traverse a larger
   // archive; prune deleted files at inventory instead of evicting unchanged rows.
-  const rows = new Map<
-    string,
-    { stamp: string; row: Row; classification: SessionDelegation }
-  >();
+  const rows = new Map<string, { stamp: string; row: SessionRow }>();
 
-  const pendingRows = new Map<
-    string,
-    Promise<{ classification: SessionDelegation; row: Row } | undefined>
-  >();
+  const pendingRows = new Map<string, Promise<SessionRow | undefined>>();
 
   /** One revision's EOF pass: its classification, and the row it caches. */
   function readMetadata(filePath: string, header: Header) {
@@ -243,8 +236,8 @@ export function createPiSessionCatalog(options: {
           },
           metadata,
         };
-        rows.set(filePath, { stamp: header.stamp, row, classification });
-        return { classification, row };
+        rows.set(filePath, { stamp: header.stamp, row });
+        return row;
       })
       .finally(() => pendingRows.delete(key));
     pendingRows.set(key, read);
@@ -347,21 +340,23 @@ export function createPiSessionCatalog(options: {
 
   async function classifyFile(
     header: Header,
-    summary: SessionSummary,
-  ): Promise<SessionSummary | undefined> {
-    const filePath = summary.filePath;
-    if (!filePath) return undefined;
+    filePath: string,
+    useInventoryStamp = false,
+  ): Promise<SessionRow | undefined> {
     try {
       const cached = rows.get(filePath);
-      if (cached?.stamp === header.stamp) {
-        return fileStamp(await stat(filePath)) === header.stamp
-          ? { ...summary, ...cached.classification }
+      if (
+        cached?.stamp === header.stamp &&
+        cached.row.summary.id === header.id
+      ) {
+        // Complete discovery is a read of the inventoried revisions. Exact
+        // admission and adaptive candidates still revalidate at point of use.
+        return useInventoryStamp ||
+          fileStamp(await stat(filePath)) === header.stamp
+          ? cached.row
           : undefined;
       }
-      // A candidate will often become a visible row. Share its concrete EOF
-      // read with row metadata rather than streaming the same revision twice.
-      const streamed = await readMetadata(filePath, header);
-      return streamed ? { ...summary, ...streamed.classification } : undefined;
+      return await readMetadata(filePath, header);
     } catch {
       return undefined;
     }
@@ -389,15 +384,10 @@ export function createPiSessionCatalog(options: {
     }
     const header = readHeader(filePath);
     if (!header || header.id !== id) return { kind: "unavailable" };
-    const summary = await classifyFile(header, {
-      id,
-      cwd: header.cwd,
-      createdAt: header.timestamp,
-      modifiedAt: header.modifiedAt,
-      fileSize: header.fileSize,
-      filePath,
-    });
-    return summary ? { kind: "classified", summary } : { kind: "unavailable" };
+    const row = await classifyFile(header, filePath);
+    return row
+      ? { kind: "classified", summary: row.summary }
+      : { kind: "unavailable" };
   }
 
   /** The file behind an id, or a "Session not found" error for callers that write. */
@@ -461,7 +451,10 @@ export function createPiSessionCatalog(options: {
         options.runtime.map((summary) => [summary.id, summary]),
       );
       const unflushed: SessionSummary[] = [];
-      const known = new Set(files.map((file) => file.summary.id));
+      const known = new Map(files.map(({ summary }) => [summary.id, summary]));
+      const completeRows = options.complete
+        ? new Map<string, SessionRow>()
+        : undefined;
       for (const summary of options.runtime) {
         if (
           !known.has(summary.id) &&
@@ -474,13 +467,21 @@ export function createPiSessionCatalog(options: {
           );
         }
       }
-      return discoverSessionRoots(
+      const discovery = await discoverSessionRoots(
         files.map((file) => file.summary),
         async (summary) => {
           const header = bySummary.get(summary);
-          if (!header) return undefined;
-          const classified = await classifyFile(header, summary);
-          if (!classified) return undefined;
+          if (!header || !summary.filePath) return undefined;
+          const row = await classifyFile(
+            header,
+            summary.filePath,
+            options.complete,
+          );
+          if (!row) return undefined;
+          // Match pathOf(id), regardless of the order concurrent reads finish.
+          if (completeRows && known.get(summary.id) === summary)
+            completeRows.set(summary.id, row);
+          const classified = { ...summary, ...row.summary };
           const live = runtime.get(summary.id);
           return live && !isSubagentSession(classified)
             ? {
@@ -494,6 +495,7 @@ export function createPiSessionCatalog(options: {
         options,
         unflushed,
       );
+      return completeRows ? { ...discovery, rows: completeRows } : discovery;
     },
     pathOf,
     contextTokensAt,
@@ -564,13 +566,10 @@ export function createPiSessionCatalog(options: {
         return cached.row;
       const header = readHeader(filePath);
       if (!header || header.id !== id) return undefined;
-      const read = await readMetadata(filePath, header).catch(
-        (error: unknown) => {
-          if (isFileReadError(error)) return undefined;
-          throw error;
-        },
-      );
-      return read?.row;
+      return readMetadata(filePath, header).catch((error: unknown) => {
+        if (isFileReadError(error)) return undefined;
+        throw error;
+      });
     },
 
     async rename(id, name) {

@@ -1,5 +1,6 @@
 import { createPiProjectResolver } from "@adapters/pi/projects";
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import {
   mkdir,
   mkdtemp,
@@ -89,6 +90,97 @@ describe("project identity against a real checkout", () => {
     expect(project.isWorktree).toBe(true);
     expect(project.branch).toBe("feature");
     expect(project.root.endsWith("/repo")).toBe(true);
+  });
+
+  it("resolves bare repositories, their worktrees, detached and unborn branches in one batch", async () => {
+    const bare = join(root, "archive.git"),
+      linked = join(root, "linked"),
+      detached = join(root, "detached"),
+      unborn = join(root, "unborn");
+    await git(root, "clone", "--bare", repo, bare);
+    await git(bare, "worktree", "add", "-b", "topic", linked);
+    await git(repo, "worktree", "add", "--detach", detached);
+    await git(root, "init", "-b", "first", unborn);
+    const resolver = createPiProjectResolver({ agentDir });
+    const batch = await resolver.resolveAll([bare, linked, detached, unborn]);
+    expect(batch.get(bare)).toMatchObject({
+      root: await realpath(bare),
+      branch: null,
+      isWorktree: false,
+    });
+    expect(batch.get(linked)).toMatchObject({
+      root: await realpath(bare),
+      branch: "topic",
+      isWorktree: true,
+    });
+    expect(batch.get(detached)).toMatchObject({
+      root: await realpath(repo),
+      branch: null,
+      isWorktree: true,
+    });
+    expect(batch.get(unborn)?.branch).toBe("first");
+    await rm(linked, { recursive: true });
+    expect(await resolver.resolve(linked)).toMatchObject({
+      available: false,
+      root: await realpath(bare),
+      isWorktree: true,
+    });
+    expect(
+      (await createPiProjectResolver({ agentDir }).resolve(linked)).root,
+    ).toBe(await realpath(bare));
+  });
+
+  it("shares cold Git work and the process limit across overlapping batches and refreshes", async () => {
+    const resolver = createPiProjectResolver({ agentDir });
+    const folders = Array.from({ length: 16 }, (_, i) =>
+      join(repo, `sub-${String(i)}`),
+    );
+    await Promise.all(folders.map((path) => mkdir(path)));
+    const spawn = channel("tracing:child_process.spawn:start");
+    let count = 0,
+      peak = 0,
+      active = 0;
+    function track(message: unknown) {
+      const child = (message as { process: ChildProcess }).process;
+      if (child.spawnargs[0] !== "git" || child.spawnargs[1] !== "-C") return;
+      count += 1;
+      active += 1;
+      peak = Math.max(peak, active);
+      child.once("exit", () => {
+        active -= 1;
+      });
+    }
+    vi.useFakeTimers({ toFake: ["Date"] });
+    spawn.subscribe(track);
+    try {
+      const first = folders.slice(0, 8);
+      await Promise.all([
+        resolver.resolveAll(first),
+        resolver.resolveAll(first),
+      ]);
+      expect(count).toBe(first.length);
+      await resolver.resolveAll(first);
+      expect(count).toBe(first.length);
+      await git(repo, "checkout", "-b", "next");
+      vi.setSystemTime(Date.now() + 61_000);
+      const [stale] = await Promise.all([
+        resolver.resolveAll(folders),
+        resolver.resolveAll(folders),
+      ]);
+      expect(stale.get(first[0] ?? "")?.branch).toBe("main");
+      await expect
+        .poll(async () =>
+          [...(await resolver.resolveAll(folders)).values()].every(
+            (p) => p.branch === "next",
+          ),
+        )
+        .toBe(true);
+      expect(count).toBe(first.length + folders.length);
+      expect(peak).toBeLessThanOrEqual(4);
+    } finally {
+      spawn.unsubscribe(track);
+      vi.useRealTimers();
+    }
   });
 
   it("gives a subdirectory its own identity", async () => {

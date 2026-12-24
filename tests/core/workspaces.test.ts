@@ -10,7 +10,7 @@ describe("project identity", () => {
   const base = {
     cwd: "/repo",
     root: "/repo",
-    toplevel: "/repo",
+    prefix: "",
     gitDir: "/repo/.git",
     commonDir: "/repo/.git",
     bare: false,
@@ -31,7 +31,6 @@ describe("project identity", () => {
       projectIdentity({
         ...base,
         cwd: "/repo/wt",
-        toplevel: "/repo/wt",
         gitDir: "/repo/.git/worktrees/wt",
         branch: "feature",
       }),
@@ -46,7 +45,9 @@ describe("project identity", () => {
   it("gives a subdirectory its own identity", () => {
     // The agent only ever sees that subtree, so its sessions are not the
     // repository's.
-    expect(projectIdentity({ ...base, cwd: "/repo/src" })).toEqual({
+    expect(
+      projectIdentity({ ...base, cwd: "/repo/src", prefix: "src/" }),
+    ).toEqual({
       root: "/repo/src",
       branch: "main",
       isWorktree: false,
@@ -59,7 +60,7 @@ describe("project identity", () => {
       projectIdentity({
         cwd: "/repo.git",
         root: "/repo.git",
-        toplevel: "/somewhere/else",
+        prefix: "",
         gitDir: "/repo.git",
         commonDir: "/repo.git",
         bare: true,
@@ -77,6 +78,7 @@ describe("project identity", () => {
 describe("the remembered project map", () => {
   it("places a deleted worktree under the repository it belonged to", () => {
     expect(removedProject("/repo/wt", { "/repo/wt": "/repo" })).toEqual({
+      available: false,
       root: "/repo",
       branch: null,
       isWorktree: true,
@@ -86,6 +88,7 @@ describe("the remembered project map", () => {
 
   it("leaves an unknown folder standalone rather than guessing", () => {
     expect(removedProject("/repo/wt", {})).toEqual({
+      available: false,
       root: "/repo/wt",
       branch: null,
       isWorktree: false,
@@ -95,14 +98,14 @@ describe("the remembered project map", () => {
 
   it("reports nothing changed when every folder is already recorded", () => {
     const known = { "/repo": "/repo", "/repo/wt": "/repo" };
-    expect(rememberProjects(known, ["/repo", "/repo/wt"], "/repo")).toEqual({
+    expect(rememberProjects(known, Object.entries(known))).toEqual({
       next: known,
       changed: false,
     });
   });
 
   it("adds folders and normalises the key", () => {
-    const { next, changed } = rememberProjects({}, ["/repo/wt/"], "/repo");
+    const { next, changed } = rememberProjects({}, [["/repo/wt/", "/repo"]]);
     expect(changed).toBe(true);
     expect(next).toEqual({ "/repo/wt": "/repo" });
   });

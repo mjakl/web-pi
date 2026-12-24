@@ -1,5 +1,5 @@
 import { assistantEntry, userEntry } from "@adapters/fake/index";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { storedSession, testApp } from "#/web/fixtures/test-app";
 import { parseHtml } from "#/web/helpers";
 import { htmxBrowser } from "#/web/htmx4-browser";
@@ -17,6 +17,7 @@ it("keeps the toggle, navigation, automatic refresh and lifecycle stream in the 
   const button = () => browser.document.querySelector("#starred-filter");
   const row = (id: string) => browser.document.querySelector(`#row-${id}`);
   const main = browser.document.querySelector("main");
+  const owner = browser.document.querySelector("#sidebar-events");
   expect(button()?.nextElementSibling?.getAttribute("aria-label")).toBe(
     "New session",
   );
@@ -25,15 +26,7 @@ it("keeps the toggle, navigation, automatic refresh and lifecycle stream in the 
   await expect.poll(() => row("plain")).toBeNull();
   expect(row("s1")).not.toBeNull();
   expect(browser.document.querySelector("main")).toBe(main);
-  await expect
-    .poll(() =>
-      browser.requests.some(
-        (request) =>
-          new URL(request.url).search === "?starred=1" &&
-          new URL(request.url).pathname === "/events",
-      ),
-    )
-    .toBe(true);
+  expect(browser.document.querySelector("#sidebar-events")).toBe(owner);
   // The current tab's state wins even if another tab changed the cookie.
   browser.window.document.cookie = "web-pi-starred=false; path=/";
   const rowsRequests = () =>
@@ -121,7 +114,7 @@ it("filters before paging, ignores non-answer and legacy stars, and restores the
   expect(filtered).not.toContain('id="row-plain-');
   expect(filtered).not.toContain("Loading more sessions");
   expect(filtered).toContain('aria-pressed="true"');
-  expect(filtered).toContain("/events?starred=1");
+  expect(filtered).not.toContain("sidebar-events");
   const ordinary = await (await app.request("/sidebar?starred=0")).text();
   expect(ordinary).toContain('id="row-plain-');
   expect(ordinary).toContain('aria-pressed="false"');
@@ -131,16 +124,19 @@ it("pages matching sessions rather than taking matches from ordinary pages", asy
   const { app, world } = testApp();
   for (let i = 0; i < 53; i += 1) {
     const id = `starred-${String(i)}`;
-    world.store.set(id, storedSession({ id }));
+    world.store.set(id, storedSession({ id, cwd: `/repo/${id}` }));
     await world.sessions.setStar(id, "a1", true);
   }
+  const resolve = vi.spyOn(world.projects, "resolve");
   const first = await (await app.request("/sidebar/rows", { headers })).text();
+  expect(resolve).toHaveBeenCalledTimes(50);
   expect(parseHtml(first).querySelectorAll(".session-row")).toHaveLength(50);
   expect(first).toContain("after=50");
   expect(first).not.toContain('id="row-s1"');
   const last = await (
     await app.request("/sidebar/rows?after=50", { headers })
   ).text();
+  expect(resolve).toHaveBeenCalledTimes(53);
   expect(parseHtml(last).querySelectorAll(".session-row")).toHaveLength(3);
   expect(last).not.toContain("Loading more sessions");
 });
@@ -209,4 +205,79 @@ it("counts stars across branches and honors the latest unstar", async () => {
   expect(
     await (await app.request("/sidebar/rows", { headers })).text(),
   ).not.toContain('id="row-s1"');
+});
+
+it("does not reconnect or request recovery for an excluded selection, but still follows navigation and lifecycle", async () => {
+  const { app, world, workspace } = testApp();
+  const b = await htmxBrowser(
+    await (await app.request("/sessions/s1")).text(),
+    (request) => app.request(request),
+    { clock: true },
+  );
+  const requests = (path: string) =>
+    b.requests.filter((r) => new URL(r.url).pathname === path);
+  await b.advanceTime(300);
+  expect(requests("/sidebar/rows")).toHaveLength(1);
+  const scans = vi.spyOn(world.sessions, "discover");
+  for (const pressed of ["true", "false", "true"]) {
+    b.window.eval("document.querySelector('#starred-filter').click()");
+    await b.advanceTime(300);
+    expect(
+      b.document.querySelector("#starred-filter")?.getAttribute("aria-pressed"),
+    ).toBe(pressed);
+    expect(b.document.querySelector("#row-s1") === null).toBe(
+      pressed === "true",
+    );
+    expect(requests("/sidebar/rows")).toHaveLength(1);
+    expect(requests("/events")).toHaveLength(1);
+    expect(scans).toHaveBeenCalledOnce();
+    scans.mockClear();
+  }
+  world.store.set("external", storedSession({ id: "external" }));
+  await world.sessions.setStar("external", "a1", true);
+  b.window.eval(
+    "void htmx.ajax('GET','/sessions/external',{source:'#session-region', target:'#session-region', swap:'outerHTML'})",
+  );
+  await b.advanceTime(300);
+  expect(b.document.querySelector("#row-external.is-selected")).not.toBeNull();
+  expect(requests("/sidebar/rows")).toHaveLength(2);
+  await workspace.activate("external");
+  await b.advanceTime(300);
+  expect(b.document.querySelector("#row-external.is-live")).not.toBeNull();
+  expect(requests("/sidebar/rows")).toHaveLength(3);
+  expect(
+    requests("/sidebar/rows").at(-1)?.headers.get("X-Web-Pi-Starred"),
+  ).toBe("true");
+});
+
+it("delivers lifecycle changes during a toggle under the winning filter", async () => {
+  const { app, world, workspace } = testApp();
+  const release = Promise.withResolvers<undefined>();
+  const b = await htmxBrowser(
+    await (await app.request("/sessions/s1")).text(),
+    async (request) => {
+      const response = await app.request(request);
+      if (new URL(request.url).pathname === "/sidebar") await release.promise;
+      return response;
+    },
+    { clock: true },
+  );
+  await b.advanceTime(300);
+  b.window.eval("document.querySelector('#starred-filter').click()");
+  await b.advanceTime(100);
+  world.store.set("new", storedSession({ id: "new" }));
+  await world.sessions.setStar("new", "a1", true);
+  await workspace.activate("new");
+  await b.advanceTime(100);
+  release.resolve(undefined);
+  await b.advanceTime(300);
+  expect(b.document.querySelector("#row-new.is-live")).not.toBeNull();
+  expect(b.document.querySelector("#row-s1")).toBeNull();
+  const refreshes = b.requests.filter(
+    (r) => new URL(r.url).pathname === "/sidebar/rows",
+  );
+  expect(refreshes.map((r) => r.headers.get("X-Web-Pi-Starred"))).toEqual([
+    "false",
+    "true",
+  ]);
 });

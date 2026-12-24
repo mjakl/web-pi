@@ -1107,6 +1107,16 @@ export function createFakeWorld(
     return newId;
   }
 
+  function storedRow({ summary, entries }: FakeStoredSession) {
+    return {
+      summary,
+      metadata: rowMetadata(entries, {
+        modifiedAt: summary.modifiedAt,
+        fileSize: summary.fileSize,
+      }),
+    };
+  }
+
   function savedRead(id: string, leafId?: string) {
     const stored = store.get(id);
     if (!stored) return undefined;
@@ -1129,6 +1139,13 @@ export function createFakeWorld(
         const summaries = [...store.values()].map((s) => s.summary);
         const known = new Set(summaries.map((summary) => summary.id));
         return Promise.resolve({
+          ...(options.complete
+            ? {
+                rows: new Map(
+                  [...store].map(([id, stored]) => [id, storedRow(stored)]),
+                ),
+              }
+            : {}),
           summaries: [
             ...summaries,
             ...options.runtime.filter((summary) => !known.has(summary.id)),
@@ -1156,17 +1173,7 @@ export function createFakeWorld(
       },
       rowMetadata: (id) => {
         const stored = store.get(id);
-        return Promise.resolve(
-          stored
-            ? {
-                summary: stored.summary,
-                metadata: rowMetadata(stored.entries, {
-                  modifiedAt: stored.summary.modifiedAt,
-                  fileSize: stored.summary.fileSize,
-                }),
-              }
-            : undefined,
-        );
+        return Promise.resolve(stored && storedRow(stored));
       },
       // A rough stand-in for Pi's context build: every message on the path
       // from the compaction entry, 4 characters to the token.
@@ -1335,8 +1342,19 @@ export function createFakeWorld(
       invalidate: () => undefined,
     },
     projects: {
-      resolve: (cwd) =>
-        Promise.resolve(options.projects?.(cwd) ?? fakeProject(cwd)),
+      async resolve(cwd) {
+        const project = options.projects?.(cwd) ?? fakeProject(cwd);
+        return (await this.available(cwd))
+          ? project
+          : { ...project, available: false };
+      },
+      async resolveAll(cwds) {
+        return new Map(
+          await Promise.all(
+            cwds.map(async (cwd) => [cwd, await this.resolve(cwd)] as const),
+          ),
+        );
+      },
       available: (cwd) => Promise.resolve(!missing.has(cwd)),
     },
     browser: createDirectoryBrowser(),

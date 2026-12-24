@@ -160,6 +160,7 @@ function setUpSessionTree(): void {
   let displayedSelection = displayedSessionId();
   const collapsedSelection = new Set<string>();
   let pending = false;
+  let filtering: ReturnType<typeof requestContext> | undefined;
   let refreshNeeded = false;
   let automaticRefreshNeeded = false;
 
@@ -179,6 +180,7 @@ function setUpSessionTree(): void {
     if (active !== displayedSelection) {
       displayedSelection = active;
       collapsedSelection.clear();
+      attemptedSelection = undefined;
     }
     paintSelection();
     // A row, sibling page or whole subtree can arrive independently.
@@ -215,23 +217,29 @@ function setUpSessionTree(): void {
       }
     }
     const selected = list.querySelector(".session-row.is-selected");
+    // Consume this response's exclusion once. Navigating away and back can
+    // legitimately reveal an answer starred by another tab in the meantime.
+    const excluded = list.querySelector<HTMLElement>("[data-filtered-session]");
     if (!active || selected) attemptedSelection = undefined;
+    else if (excluded?.dataset["filteredSession"] === active)
+      attemptedSelection = active;
+    excluded?.remove();
     const automaticRefresh = automaticRefreshNeeded && !document.hidden;
     if (
       pending ||
+      filtering ||
       (!refreshNeeded &&
         !automaticRefresh &&
         (!active || selected || attemptedSelection === active))
     )
       return;
-    const explicitRefresh = refreshNeeded;
     refreshNeeded = false;
     automaticRefreshNeeded = false;
     attemptedSelection = active;
     pending = true;
     const htmx = (globalThis as unknown as { htmx: Htmx }).htmx;
-    // The stream cannot know about later navigation. Replace just its first
-    // page to reveal an off-page path; a missing ID gets one attempt, not a loop.
+    // The same first-page request handles lifecycle changes, external edits
+    // and off-page navigation. A missing ID gets one attempt, not a loop.
     void htmx
       .ajax("GET", "/sidebar/rows", {
         source: list,
@@ -243,8 +251,6 @@ function setUpSessionTree(): void {
       })
       .finally(() => {
         pending = false;
-        if (explicitRefresh && active !== displayedSessionId())
-          refreshNeeded = true;
         reconcile();
       });
   };
@@ -358,8 +364,16 @@ function setUpSessionTree(): void {
     refreshNeeded = true;
     reconcile();
   });
+  document.addEventListener("htmx:finally:request", (event) => {
+    if (filtering && requestContext(event) === filtering) {
+      filtering = undefined;
+      // Release hx-sync before replaying any real refresh during the toggle.
+      queueMicrotask(reconcile);
+    }
+  });
   document.addEventListener("htmx:before:request", (event) => {
     const ctx = requestContext(event);
+    if (ctx.sourceElement.id === "starred-filter") filtering = ctx;
     if (new URL(ctx.request.action, location.href).pathname !== "/sidebar/rows")
       return;
     if (

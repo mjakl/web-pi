@@ -322,6 +322,45 @@ describe("catalog delegation discovery", () => {
     });
   });
 
+  it("keeps starred metadata tied to the last inventoried path and rejects a changing EOF", async () => {
+    const manager = makeSession("copies");
+    const original = fileOf(manager);
+    const other = join(sessionDir, "copy.jsonl");
+    writeFileSync(other, readFileSync(original));
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const files = await catalog.list();
+    const path = await catalog.pathOf("copies");
+    if (!path) throw new Error("Missing session");
+    const earlier = path === original ? other : original;
+    const star = JSON.stringify({
+      type: "custom",
+      customType: "web-pi:star",
+      data: { targetId: manager.getLeafId(), starred: true },
+    });
+    appendFileSync(earlier, `${star}\n`);
+    const scan = () => catalog.discover({ runtime: [], complete: true });
+    const first = await scan();
+    expect(first.summaries.map((s) => s.filePath)).toEqual(
+      files.map((s) => s.filePath),
+    );
+    expect(first.rows?.get("copies")?.metadata.starCount).toBe(0);
+    appendFileSync(path, `${star}\n`);
+    const open = vi.mocked(fs.createReadStream).getMockImplementation();
+    if (!open) throw new Error("Missing stream");
+    vi.mocked(fs.createReadStream).mockImplementationOnce((...args) => {
+      const stream = open(...args);
+      stream.once("data", () => {
+        appendFileSync(path, "\n");
+      });
+      return stream;
+    });
+    expect((await scan()).rows?.has("copies")).toBe(false);
+    expect((await scan()).rows?.get("copies")).toMatchObject({
+      summary: { filePath: path },
+      metadata: { starCount: 1 },
+    });
+  });
+
   it("notices replacement with the same length and modification time", async () => {
     const manager = makeSession("replaced");
     manager.appendCustomEntry(DELEGATION_TYPE, origin("replaced", "parent-a"));

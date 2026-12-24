@@ -224,13 +224,13 @@ frame. Inspection-only sessions never hand off.
 ### The sidebar
 
 `GET /events` is the global session list's stream. On `opened`, `started`,
-`finished`, `stopped` and `history_changed` it re-renders the list's first page
-through `hx-partial`; a render that has not started yet covers every event
-queued before it, so a burst of events costs one scan of the store. Named
-`finished` and `completed` events carry `{"id": …}`. The browser plays the
-completion tone for another session's `completed`, since the session on screen
-already rang through its own `done`. The list and its stream owner live in
-`#session-nav` and survive conversation and folder navigation.
+`finished`, `stopped` and `history_changed` it sends `web-pi:sidebar-refresh`,
+coalescing queued changes. The browser requests the first page with the tab's
+current filter and selection. The stream lives outside `#session-nav`, so a
+filter swap neither reconnects nor loses lifecycle events. Named `finished` and
+`completed` events carry `{"id": …}`. The browser plays the completion tone for
+another session's `completed`, since the session on screen already rang through
+its own `done`.
 
 The workspace tracks unread activity once per runtime event, independently of
 connected browsers. Each eligible `finished` replaces that session's pending
@@ -280,12 +280,15 @@ snapshot: changed or unreadable files are left out and reconciled by later
 refreshes. Counts of children can miss older or late-arriving edges, which is
 accepted rather than adding checking controls. Expanding a row classifies the
 sessions created no earlier than its parent, through to the end of each file, so
-its child pages are exact. The starred-answer filter requests complete discovery
-and reads cached row metadata before building and paging the matching tree. Only
-matches need project metadata. Unlike the ordinary list, its first cold scan
-must inspect all candidates to find older stars; the filter button shows a
-spinner while waiting. Each tab sends its filter state on HTMX requests; the
-sidebar stream URL fixes the same state until the filter replaces its owner.
+its child pages are exact.
+
+The starred-answer filter needs every candidate before paging. Complete
+discovery reuses rows at the inventoried revision and streams up to four misses
+at once, checking each revision again at EOF. Inventory order, not completion
+order, decides duplicate IDs. This read optimization never admits a writer. The
+filtered page identifies an excluded selection so the browser need not request
+it again. Both lists resolve folders only for rendered rows, including pinned
+ancestors and preloaded children.
 
 A delegation origin is a `pi-subagent:delegation` custom entry
 (`{version:1, childSessionId, parentSessionId, agent, handle}`) and belongs only
@@ -579,14 +582,14 @@ the policy, because a reader has to see a folder before asking for it.
 
 `src/core/workspaces.ts` holds the repository identity rules: bare repositories,
 linked worktrees, and subdirectories that keep their own identity. The resolver
-in `src/adapters/pi/projects.ts` runs Git, caches answers for 60 seconds and
-answers an expired one while refreshing it, because a sidebar render resolves
-every folder at once (a branch switch may show one render late). It checks that
-a folder exists before using the cache, so a deleted folder is never masked. Git
-forgets a worktree when it is removed, so the resolver writes observed
-folder-to-repository mappings to `<agentDir>/web-pi/worktree-projects.json`,
-atomically and only when one changed; that map keeps a removed worktree's
-sessions grouped.
+in `src/adapters/pi/projects.ts` checks each distinct folder asynchronously
+before using a cached Git identity, so a deleted folder is never masked. Git
+lookups share four slots and in-flight results across requests and background
+refreshes. After 60 seconds the resolver returns the cached answer while
+refreshing it (a branch switch may show one render late). The picker asks for
+all historical folders in one batch. Changed mappings are saved together in one
+atomic update to `<agentDir>/web-pi/worktree-projects.json`, keeping a removed
+worktree's sessions grouped after Git forgets it.
 
 A session whose folder is missing still reads, shows statistics and stops.
 Everything that would run the agent there is refused by one `requireFolder`

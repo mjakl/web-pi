@@ -100,6 +100,8 @@ export type SessionView = {
 
 /** The global session list, bounded to one page of metadata. */
 export type SidebarView = {
+  /** Selection checked but intentionally absent from the filtered root page. */
+  excludedId?: string;
   starredOnly?: boolean;
   /** This page's readable rows, with metadata ready to render. */
   rows: {

@@ -1,7 +1,7 @@
 import { createFakeWorld, type FakeStoredSession } from "@adapters/fake";
 import { createWorkspace } from "@core/workspace";
 import { createWebApp } from "@web/app";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HTMLDetailsElement, HTMLElement } from "happy-dom";
 import { parseHtml, requestFinished } from "#/web/helpers";
 import { htmxBrowser } from "#/web/htmx4-browser";
@@ -107,7 +107,7 @@ describe("sidebar tree HTTP fragments", () => {
   });
 
   it("pins the selected ancestry beyond each first sibling page and excludes pins on later pages", async () => {
-    const { app } = fixture([
+    const { app, world } = fixture([
       ...Array.from({ length: 55 }, (_, i) =>
         session(`root-${String(i)}`, undefined, i),
       ),
@@ -117,8 +117,15 @@ describe("sidebar tree HTTP fragments", () => {
       ),
       session("selected", "parent", 200),
     ]);
+    const lookup = vi.spyOn(world.projects, "resolveAll");
     const displayed = { headers: { "X-Web-Pi-Session": "selected" } };
     const first = await (await app.request("/sidebar/rows", displayed)).text();
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(lookup.mock.calls[0]?.[0].toSorted()).toEqual(
+      ids(first)
+        .map((id) => `/repo/${id}`)
+        .sort(),
+    );
     expect(ids(first)).toContain("parent");
     expect(ids(first)).toContain("selected");
     expect(ids(first)).not.toContain("root-50");

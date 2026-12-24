@@ -38,7 +38,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, stat: vi.fn(actual.stat) };
+  return { ...actual, open: vi.fn(actual.open), stat: vi.fn(actual.stat) };
 });
 
 // These run against real session files the Pi SDK wrote, in a throwaway agent
@@ -465,6 +465,41 @@ describe("Pi session catalog", () => {
     expect(await catalog.read(id)).toBeUndefined();
   });
 
+  it("shares cold star probes across tabs and only reprobes a changed revision", async () => {
+    const target = makeSession(["target"]);
+    const targetId = target.getLeafId();
+    for (const manager of [
+      target,
+      makeSession(["b"]),
+      makeSession(["c"]),
+      makeSession(["d"]),
+    ]) {
+      manager.appendCustomEntry("padding", "x".repeat(300_000));
+    }
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const scan = () => catalog.discover({ runtime: [], starredOnly: true });
+    const tabs = () => Promise.all([scan(), scan(), scan()]);
+    const probes = vi.mocked(fsp.open).mockClear();
+    const folds = vi.mocked(fs.createReadStream).mockClear();
+    for (const result of await tabs()) expect(result.summaries).toEqual([]);
+    expect(probes).toHaveBeenCalledTimes(4);
+    expect(folds).not.toHaveBeenCalled();
+
+    probes.mockClear();
+    await tabs();
+    expect(probes).not.toHaveBeenCalled();
+    expect(folds).not.toHaveBeenCalled();
+
+    target.appendCustomEntry("web-pi:star", { targetId, starred: true });
+    for (const result of await tabs()) {
+      expect(result.rows?.get(target.getSessionId())?.metadata.starCount).toBe(
+        1,
+      );
+    }
+    expect(probes).toHaveBeenCalledTimes(1);
+    expect(folds).toHaveBeenCalledTimes(1);
+  });
+
   it("does not cache a negative if the EOF revision cannot be verified", async () => {
     const manager = makeSession(["target"]);
     manager.appendCustomEntry("padding", "x".repeat(100_000));
@@ -476,7 +511,7 @@ describe("Pi session catalog", () => {
     stat
       .mockImplementationOnce(original)
       .mockRejectedValueOnce(new Error("unavailable"));
-    await scan();
+    await Promise.all([scan(), scan()]);
     stat.mockClear();
     await scan();
     expect(stat).toHaveBeenCalledTimes(2); // Inventory and another EOF check.

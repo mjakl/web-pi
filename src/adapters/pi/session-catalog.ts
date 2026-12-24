@@ -291,6 +291,31 @@ export function createPiSessionCatalog(options: {
     return read;
   }
 
+  // Starred requests can join a full row read, but exact admission must
+  // never join a probe that can return without classifying the file.
+  const pendingStars = new Map<string, Promise<SessionRow | undefined>>();
+
+  function readStarCandidate(filePath: string, header: Header) {
+    const key = `${filePath}\0${header.stamp}`;
+    const pending = pendingRows.get(key) ?? pendingStars.get(key);
+    if (pending) return pending;
+    const cached = rows.get(filePath);
+    const read = mayContainStar(filePath)
+      .then(async (possible) => {
+        if (possible) return readMetadata(filePath, header);
+        // Never downgrade a full row published while we were scanning.
+        if (
+          fileStamp(await stat(filePath)) === header.stamp &&
+          rows.get(filePath) === cached
+        )
+          rows.set(filePath, { stamp: header.stamp, row: null });
+        return undefined;
+      })
+      .finally(() => pendingStars.delete(key));
+    pendingStars.set(key, read);
+    return read;
+  }
+
   // Pi and web-pi only append to a session file or replace it whole, and
   // Pi's in-place migration keeps a header's identity, so a header parsed
   // once stays right while its file keeps its inode.
@@ -424,15 +449,7 @@ export function createPiSessionCatalog(options: {
       if (mode === "starred-candidate" && header.fileSize >= 64 * 1024) {
         if (cached?.stamp === header.stamp && cached.row === null)
           return undefined;
-        if (!(await mayContainStar(filePath))) {
-          // Never downgrade a full row published while we were scanning.
-          if (
-            fileStamp(await stat(filePath)) === header.stamp &&
-            rows.get(filePath) === cached
-          )
-            rows.set(filePath, { stamp: header.stamp, row: null });
-          return undefined;
-        }
+        return await readStarCandidate(filePath, header);
       }
       return await readMetadata(filePath, header);
     } catch {

@@ -29,7 +29,7 @@ jobs:
           echo "HOME=$RUNNER_TEMP/validation-home" >> "$GITHUB_ENV"
           echo "PI_CODING_AGENT_DIR=$RUNNER_TEMP/validation-agent" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
-      - name: Build, validate sources, and smoke-test the installed tarball on Node 24
+      - name: Build, validate sources, and smoke-test the installed tarball with the mise toolchain
         run: just ci
       # The build refreshes Pi to stable latest, so the run may have tested a
       # newer Pi than the commit pins.

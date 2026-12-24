@@ -18,7 +18,7 @@ the browser keeps drafts and presentation preferences, not a second transcript.
   still-relevant runtime evidence.
 - Non-executable documentation-only changes may use content, link/path, and diff
   checks instead of an application gate. Run
-  `node scripts/check-doc-path-references.ts` (Node 24) and `git diff --check`,
+  `node scripts/check-doc-path-references.ts` (Node 26) and `git diff --check`,
   and inspect changed guidance and links. This exception does not cover runtime
   content, fixtures, configuration, dependencies, tests, executable skills,
   validation scripts, or workflows. Packaged documentation changes ship on the

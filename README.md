@@ -162,11 +162,12 @@ feature or API parity; pi-web itself is a fork of
 
 ## Install and run
 
-Use **Node 24 or newer**. web-pi installs its own Pi runtime; no system `pi` is
-required or changed. Configure provider credentials in the existing Pi agent
-directory before starting real turns. If you use terminal Pi for login, it
-continues to share those credentials. Windows is not currently supported. web-pi
-does not require `pi-server`.
+Use **Node 26** for development, builds and the supplied service templates. The
+package still supports **Node 24 or newer** and targets Node 24. web-pi installs
+its own Pi runtime; no system `pi` is required or changed. Configure provider
+credentials in the existing Pi agent directory before starting real turns. If
+you use terminal Pi for login, it continues to share those credentials. Windows
+is not currently supported. web-pi does not require `pi-server`.
 
 Every `just build` moves web-pi's Pi to the latest stable release and records
 that version in `package.json` and `pnpm-lock.yaml`, so builds need network

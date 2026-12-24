@@ -1,3 +1,4 @@
+import { pathKey } from "@core/path-access";
 import type { ProjectResolver } from "@core/ports";
 import {
   plainProject,
@@ -96,9 +97,11 @@ export function createPiProjectResolver(options: {
     parseProjects,
   );
   const cache = new Map<string, { at: number; project: ProjectInfo }>();
-  // Stage by destination, not by batch. A newer observation through any
-  // alias supersedes the older one even if its batch finishes first.
-  const observed = new Map<string, { cwd: string; project: ProjectInfo }>();
+  // Completed observations survive availability eviction. Keep their order
+  // across batch flushes while older probes can still finish through aliases.
+  const staged = new Map<string, string>();
+  const latest = new Map<string, { order: number; project: ProjectInfo }>();
+  let sequence = 0;
 
   // Cold requests and stale-while-revalidate share both the work and the
   // resolver's subprocess budget. A queued folder already counts as pending.
@@ -109,19 +112,26 @@ export function createPiProjectResolver(options: {
   function lookAndCache(cwd: string) {
     const existing = pending.get(cwd);
     if (existing) return existing;
+    const order = ++sequence;
     const work = look(cwd).then((result) => {
+      let project = result.project;
       // A deletion seen during the lookup invalidates its result too.
       if (pending.get(cwd) === work) {
         pending.delete(cwd);
-        const { project, real } = result;
-        cache.set(cwd, { at: Date.now(), project });
-        if (project.isTopLevel) {
-          const source = { cwd, project };
-          observed.set(cwd, source);
-          observed.set(real, source);
+        const key = pathKey(cwd);
+        const newer = latest.get(key);
+        if (newer && newer.order > order) project = newer.project;
+        else if (project.isTopLevel) {
+          for (const path of [key, pathKey(result.real)]) {
+            if ((latest.get(path)?.order ?? 0) >= order) continue;
+            latest.set(path, { order, project });
+            staged.set(path, project.root);
+          }
         }
+        cache.set(cwd, { at: Date.now(), project });
       }
-      return result.project;
+      if (!pending.size) latest.clear();
+      return project;
     });
     pending.set(cwd, work);
     return work;
@@ -193,13 +203,8 @@ export function createPiProjectResolver(options: {
         projects?.set(cwd, project);
       }),
     );
-    // A folder may have disappeared while another lookup was still running.
-    const mappings = new Map<string, string>();
-    for (const [path, { cwd, project }] of observed) {
-      if (cache.get(cwd)?.project === project) mappings.set(path, project.root);
-    }
-    observed.clear();
-    remember(options.agentDir, mappings);
+    remember(options.agentDir, staged);
+    staged.clear();
   }
 
   // Availability always precedes cached identity. A branch switch can show
@@ -214,7 +219,10 @@ export function createPiProjectResolver(options: {
       if (!present[index]) {
         cache.delete(cwd);
         pending.delete(cwd);
-        known ??= knownProjects(options.agentDir);
+        known ??= {
+          ...knownProjects(options.agentDir),
+          ...Object.fromEntries(staged),
+        };
         projects.set(cwd, removedProject(cwd, known));
         continue;
       }

@@ -10,6 +10,7 @@ import {
   removeSessionFile,
   rewindSessionFile,
 } from "@adapters/pi/session-files";
+import { DELEGATION_TYPE } from "@core/session-delegation";
 import { readStars, rowMetadata, userMessageText } from "@core/session-entries";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -762,6 +763,153 @@ describe("Pi session catalog", () => {
     if (!last) throw new Error("missing entry");
     expect(catalog.contextTokensAt(id, entries, last.id)).toBeGreaterThan(0);
   });
+});
+
+describe("ordinary discovery during live saves", () => {
+  async function fixture() {
+    const manager = makeSession(["live"]);
+    const catalog = createPiSessionCatalog({ agentDir: root });
+    const [summary] = await catalog.list();
+    if (!summary) throw new Error("Missing session");
+    const live = {
+      ...summary,
+      live: true,
+      running: true,
+      lastUserAt: "2026-01-01T00:00:00.000Z",
+    };
+    return { manager, catalog, live, file: fileOf(manager) };
+  }
+
+  // Let inventory see the old revision, then write just before validation.
+  function onValidation(write: () => void) {
+    const stats = vi.mocked(fsp.stat);
+    const stat = stats.getMockImplementation();
+    if (!stat) throw new Error("Missing stat");
+    stats.mockImplementationOnce(stat).mockImplementationOnce((...args) => {
+      write();
+      return stat(...args);
+    });
+  }
+
+  it.each(["cached", "streamed"])(
+    "keeps a %s runtime through repeated appends, selected or not, without caching a moving row",
+    async (source) => {
+      const { manager, catalog, live } = await fixture();
+      const runtime = [live];
+      const streams = vi.mocked(fs.createReadStream);
+      const open = streams.getMockImplementation();
+      if (!open) throw new Error("Missing stream");
+      for (const selectedId of [live.id, undefined]) {
+        if (source === "cached") await catalog.discover({ runtime });
+        else manager.appendSessionInfo("Next turn");
+        onValidation(() => manager.appendSessionInfo("First save"));
+        // Every further pass also races a save, so retrying until stable
+        // cannot produce this row.
+        streams.mockImplementation((...args) => {
+          const stream = open(...args);
+          stream.once("end", () => manager.appendSessionInfo("Still saving"));
+          return stream;
+        });
+        try {
+          const { summaries } = await catalog.discover({ runtime, selectedId });
+          expect(summaries).toMatchObject([
+            {
+              id: live.id,
+              live: true,
+              running: true,
+              lastUserAt: live.lastUserAt,
+            },
+          ]);
+        } finally {
+          streams.mockImplementation(open);
+        }
+        streams.mockClear();
+        expect((await catalog.rowMetadata(live.id))?.metadata.name).toBe(
+          "Still saving",
+        );
+        expect(streams).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it("honors a delegation appended after a cached live classification", async () => {
+    const { manager, catalog, live } = await fixture();
+    const runtime = [live];
+    await catalog.discover({ runtime });
+    onValidation(() =>
+      manager.appendCustomEntry(DELEGATION_TYPE, {
+        version: 1,
+        childSessionId: live.id,
+        parentSessionId: "parent",
+        agent: "coder",
+        handle: "task",
+      }),
+    );
+    const { summaries } = await catalog.discover({ runtime });
+    expect(summaries).toMatchObject([
+      { inspectionOnly: true, delegation: { parentSessionId: "parent" } },
+    ]);
+    expect(summaries[0]?.live).not.toBe(true);
+  });
+
+  it("rejects growing revisions for exact admission, metadata and starred discovery", async () => {
+    const { manager, catalog, live } = await fixture();
+    const race = () => {
+      onValidation(() => manager.appendSessionInfo("Saving"));
+    };
+    race();
+    expect(await catalog.classification(live.id)).toEqual({
+      kind: "unavailable",
+    });
+    race();
+    expect(await catalog.rowMetadata(live.id)).toBeUndefined();
+    race();
+    const starred = await catalog.discover({
+      runtime: [live],
+      starredOnly: true,
+    });
+    expect(starred.summaries).toEqual([]);
+    expect(starred.rows?.size).toBe(0);
+  });
+
+  it("does not recover a growing copy of a duplicate ID", async () => {
+    const { manager, catalog, live, file } = await fixture();
+    const copy = join(sessionDir, "copy.jsonl");
+    writeFileSync(copy, readFileSync(file));
+    const streams = vi.mocked(fs.createReadStream);
+    const open = streams.getMockImplementation();
+    if (!open) throw new Error("Missing stream");
+    const append = (...args: Parameters<typeof fs.createReadStream>) => {
+      const stream = open(...args);
+      if (args[0] === file)
+        stream.once("end", () => manager.appendSessionInfo("Saving"));
+      return stream;
+    };
+    streams.mockImplementationOnce(append).mockImplementationOnce(append);
+    const { summaries } = await catalog.discover({ runtime: [live] });
+    expect(summaries.map((s) => s.filePath)).toEqual([copy]);
+  });
+
+  it.each(["replacement", "changed header", "unreadable"])(
+    "does not substitute a runtime when validation fails: %s",
+    async (failure) => {
+      const { catalog, live, file } = await fixture();
+      const runtime = [live];
+      await catalog.discover({ runtime });
+      onValidation(() => {
+        const content = `${readFileSync(file, "utf8")}\n`;
+        if (failure === "replacement") {
+          writeFileSync(`${file}.next`, content);
+          fs.renameSync(`${file}.next`, file);
+        } else if (failure === "changed header") {
+          writeFileSync(file, content.replace(live.id, `${live.id}-new`));
+        } else {
+          throw new Error("Cannot stat file");
+        }
+      });
+      expect((await catalog.discover({ runtime })).summaries).toEqual([]);
+    },
+  );
 });
 
 describe("opportunistic starred discovery", () => {

@@ -276,11 +276,16 @@ row metadata stamped with the file's revision. The catalog retains one metadata
 entry per inventoried file and prunes removed files; it never retains transcript
 bodies. Complete scans therefore cannot evict unchanged rows needed by the same
 filter. The order is certified against the revisions seen, not an atomic
-snapshot: changed or unreadable files are left out and reconciled by later
-refreshes. Counts of children can miss older or late-arriving edges, which is
-accepted rather than adding checking controls. Expanding a row classifies the
-sessions created no earlier than its parent, through to the end of each file, so
-its child pages are exact.
+snapshot. Changed or unreadable files normally wait for a later refresh. If a
+unique live session's file grows during ordinary root discovery, the catalog
+checks ownership through the newly observed file size and verifies the file and
+header identity again. Further appends need not stop for the row to appear. This
+bounded read never populates the cache or authorizes a writer.
+
+Counts of children can miss older or late-arriving edges, which is accepted
+rather than adding checking controls. Expanding a row classifies the sessions
+created no earlier than its parent, through to the end of each file, so its
+child pages are exact.
 
 The starred-answer filter checks every candidate before paging. It reuses rows
 at the inventoried revision and reads up to four misses at once, checking each

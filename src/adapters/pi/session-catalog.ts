@@ -62,6 +62,8 @@ type Header = {
   modifiedAt: string;
   fileSize: number;
   stamp: string;
+  dev: number;
+  ino: number;
 };
 
 function headerOf(header: SessionHeader, info: Stats): Header {
@@ -76,12 +78,26 @@ function headerOf(header: SessionHeader, info: Stats): Header {
     modifiedAt: info.mtime.toISOString(),
     fileSize: info.size,
     stamp: fileStamp(info),
+    dev: info.dev,
+    ino: info.ino,
   };
 }
 
 function readHeader(filePath: string): Header | undefined {
   const read = readSessionHeader(filePath);
   return read && headerOf(read.header, read.info);
+}
+
+// A changed revision is never a row. Only ordinary live discovery can
+// resolve same-file growth; exact readers sharing the pass still fail closed.
+type RowRead = SessionRow | { growth: Stats } | undefined;
+
+function fileGrowth(header: Header, info: Stats) {
+  return info.dev === header.dev &&
+    info.ino === header.ino &&
+    info.size > header.fileSize
+    ? { growth: info }
+    : undefined;
 }
 
 const quotedStar = Buffer.from(JSON.stringify(STAR_TYPE));
@@ -142,7 +158,7 @@ async function streamRowMetadata(
 > {
   const fold = rowMetadataFold();
   const delegation = delegationFold(header.id);
-  const valid = await streamEntries(filePath, header.id, (entry) => {
+  const valid = await streamEntries(filePath, header, (entry) => {
     delegation.add(entry);
     fold.add(entry as SessionEntry);
   });
@@ -158,10 +174,14 @@ async function streamRowMetadata(
 
 async function streamEntries(
   filePath: string,
-  sessionId: string,
+  header: Header,
   add: (entry: unknown) => void,
 ): Promise<boolean> {
-  const input = createReadStream(filePath, "utf8");
+  // Bound even the first pass: a busy writer need not reach a quiet EOF.
+  const input = createReadStream(filePath, {
+    encoding: "utf8",
+    end: header.fileSize - 1,
+  });
   const lines = createInterface({
     input,
     crlfDelay: Number.POSITIVE_INFINITY,
@@ -172,7 +192,7 @@ async function streamEntries(
       try {
         const entry: unknown = JSON.parse(line);
         if (first) {
-          if (sessionHeader(entry)?.id !== sessionId) return false;
+          if (sessionHeader(entry)?.id !== header.id) return false;
           first = false;
         } else {
           add(entry);
@@ -182,11 +202,61 @@ async function streamEntries(
         // A producer may still be appending the last JSONL entry.
       }
     }
-    return !first;
+    return !first && input.bytesRead === header.fileSize;
   } finally {
     // Closing readline leaves its input open; an early return would leak it.
     lines.close();
     input.destroy();
+  }
+}
+
+/**
+ * A live row gets its metadata from the runtime, but ownership still comes
+ * from disk. Fold through the newly observed EOF, not a moving target. More
+ * appends belong to the next refresh; never publish this prefix to the cache.
+ */
+async function growingSummary(
+  summary: SessionSummary,
+  live: SessionSummary,
+  header: Header,
+  info: Stats,
+): Promise<SessionSummary | undefined> {
+  const filePath = summary.filePath;
+  if (
+    !filePath ||
+    isSubagentSession(live) ||
+    live.cwd !== header.cwd ||
+    live.createdAt !== header.timestamp ||
+    (live.filePath !== undefined && live.filePath !== filePath)
+  )
+    return undefined;
+
+  const boundary = { ...header, fileSize: info.size, stamp: fileStamp(info) };
+  const delegation = delegationFold(header.id);
+  try {
+    const valid = await streamEntries(filePath, boundary, (entry) => {
+      delegation.add(entry);
+    });
+    if (!valid) return undefined;
+    const current = readSessionHeader(filePath);
+    if (
+      !current ||
+      current.header.id !== header.id ||
+      current.header.cwd !== header.cwd ||
+      current.header.timestamp !== header.timestamp ||
+      current.header.parentSession !== header.parentSession ||
+      (fileStamp(current.info) !== boundary.stamp &&
+        !fileGrowth(boundary, current.info))
+    )
+      return undefined;
+    return {
+      ...summary,
+      modifiedAt: info.mtime.toISOString(),
+      fileSize: info.size,
+      ...delegation.finish(),
+    };
+  } catch {
+    return undefined;
   }
 }
 
@@ -260,7 +330,7 @@ export function createPiSessionCatalog(options: {
   // A null row records only that this revision cannot contain a star.
   const rows = new Map<string, { stamp: string; row: SessionRow | null }>();
 
-  const pendingRows = new Map<string, Promise<SessionRow | undefined>>();
+  const pendingRows = new Map<string, Promise<RowRead>>();
 
   /** One revision's EOF pass: its classification, and the row it caches. */
   function readMetadata(filePath: string, header: Header) {
@@ -276,8 +346,8 @@ export function createPiSessionCatalog(options: {
         // again if the cache slot changed while the EOF stat was pending.
         for (;;) {
           const cached = rows.get(filePath);
-          if (fileStamp(await stat(filePath)) !== header.stamp)
-            return undefined;
+          const info = await stat(filePath);
+          if (fileStamp(info) !== header.stamp) return fileGrowth(header, info);
           if (rows.get(filePath) === cached) break;
         }
         const { metadata, classification } = streamed;
@@ -310,7 +380,7 @@ export function createPiSessionCatalog(options: {
 
   // Starred requests can join a full row read, but exact admission must
   // never join a probe that can return without classifying the file.
-  const pendingStars = new Map<string, Promise<SessionRow | undefined>>();
+  const pendingStars = new Map<string, Promise<RowRead>>();
 
   function readStarCandidate(filePath: string, header: Header) {
     const key = `${filePath}\0${header.stamp}`;
@@ -450,7 +520,7 @@ export function createPiSessionCatalog(options: {
     header: Header,
     filePath: string,
     mode: "exact" | "starred-required" | "starred-candidate" = "exact",
-  ): Promise<SessionRow | undefined> {
+  ): Promise<RowRead> {
     try {
       const cached = rows.get(filePath);
       if (
@@ -459,10 +529,11 @@ export function createPiSessionCatalog(options: {
       ) {
         // Starred discovery is a read of the inventoried revisions. Exact
         // admission and adaptive candidates still revalidate at point of use.
-        return mode !== "exact" ||
-          fileStamp(await stat(filePath)) === header.stamp
+        if (mode !== "exact") return cached.row;
+        const info = await stat(filePath);
+        return fileStamp(info) === header.stamp
           ? cached.row
-          : undefined;
+          : fileGrowth(header, info);
       }
       if (mode === "starred-candidate" && header.fileSize >= 64 * 1024) {
         if (cached?.stamp === header.stamp && cached.row === null)
@@ -561,7 +632,7 @@ export function createPiSessionCatalog(options: {
     const header = readHeader(filePath);
     if (!header || header.id !== id) return { kind: "unavailable" };
     const row = await classifyFile(header, filePath);
-    return row
+    return row && "summary" in row
       ? { kind: "classified", summary: row.summary }
       : { kind: "unavailable" };
   }
@@ -671,10 +742,28 @@ export function createPiSessionCatalog(options: {
                 : "starred-candidate",
           );
           if (!row) return undefined;
-          // Match pathOf(id), regardless of the order concurrent reads finish.
-          if (candidateRows && known.get(summary.id) === summary)
-            candidateRows.set(summary.id, row);
-          const classified = { ...summary, ...row.summary };
+          let classified: SessionSummary | undefined;
+          if ("growth" in row) {
+            if (
+              !live ||
+              options.starredOnly ||
+              options.parentId !== undefined ||
+              duplicates.has(summary.id)
+            )
+              return undefined;
+            classified = await growingSummary(
+              summary,
+              live,
+              header,
+              row.growth,
+            );
+            if (!classified) return undefined;
+          } else {
+            // Match pathOf(id), regardless of the order concurrent reads finish.
+            if (candidateRows && known.get(summary.id) === summary)
+              candidateRows.set(summary.id, row);
+            classified = { ...summary, ...row.summary };
+          }
           return live && !isSubagentSession(classified)
             ? {
                 ...classified,
@@ -759,10 +848,13 @@ export function createPiSessionCatalog(options: {
         return cached.row;
       const header = readHeader(filePath);
       if (!header || header.id !== id) return undefined;
-      return readMetadata(filePath, header).catch((error: unknown) => {
-        if (isFileReadError(error)) return undefined;
-        throw error;
-      });
+      const row = await readMetadata(filePath, header).catch(
+        (error: unknown) => {
+          if (isFileReadError(error)) return undefined;
+          throw error;
+        },
+      );
+      return row && "summary" in row ? row : undefined;
     }),
 
     async rename(id, name) {

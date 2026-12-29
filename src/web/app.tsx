@@ -95,7 +95,7 @@ export function createWebApp(deps: WebDeps) {
   ): Promise<Response> {
     const [sidebar, view] = await Promise.all([
       sidebarOf(c, id),
-      deps.workspace.viewSession(id),
+      deps.workspace.viewSession(id, { deferToolOutput: true }),
     ]);
     if (!view) return c.notFound();
     if (!c.req.header("HX-Request")) {

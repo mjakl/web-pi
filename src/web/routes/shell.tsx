@@ -120,6 +120,7 @@ export function shellRoutes(app: WebApp, ctx: RouteContext): void {
     const id = c.req.param("id");
     const through = c.req.query("through");
     const options = {
+      deferToolOutput: true,
       ...(c.req.query("leaf") === undefined
         ? {}
         : { leaf: c.req.query("leaf") }),

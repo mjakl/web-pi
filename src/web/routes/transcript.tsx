@@ -41,6 +41,7 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     const through = c.req.query("through");
     const leaf = c.req.query("leaf");
     const update = await deps.workspace.observeSavedSession(id, {
+      deferToolOutput: true,
       revision,
       leaf: leaf === undefined || leaf === "" ? null : leaf,
       contentLeaf: contentLeaf === "" ? null : contentLeaf,
@@ -83,6 +84,7 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     let view;
     try {
       view = await deps.workspace.viewSession(id, {
+        deferToolOutput: true,
         before,
         ...(leaf === undefined ? {} : { leaf }),
         ...(through === undefined ? {} : { through }),
@@ -203,7 +205,9 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
           : recoverSkillPrompt(draft);
       if (tip) {
         // Same session and URL: leave the shell, sidebar and file tabs mounted.
-        const view = await deps.workspace.viewSession(id);
+        const view = await deps.workspace.viewSession(id, {
+          deferToolOutput: true,
+        });
         if (!view) return c.notFound();
         return c.html(
           await ctx.sessionPage(view, {

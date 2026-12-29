@@ -105,6 +105,26 @@ it("resolves deferred results by entry even when a provider reuses a call ID", a
   expect((await get("two")).status).toBe(404);
 });
 
+it("ships result headers for web views and fetches the complete body on disclosure", async () => {
+  const f = fixture(false, [
+    userEntry("u", null, "Read"),
+    tool("call", "u", "read-one"),
+    result("output", "call", "read-one", "Large body"),
+  ]);
+  const view = vi.spyOn(f.workspace, "viewSession");
+  const html = await (await f.app.request(`/sessions/${f.id}`)).text();
+  const sent = await f.workspace.viewSession(...required(view.mock.calls[0]));
+  expect(sent?.items[1]).toMatchObject({
+    blocks: [{}, { call: { result: { entryId: "output", text: "" } } }],
+  });
+  const url = `/sessions/${f.id}/entries/output/tool-result/read-one`;
+  expect(html).toContain(url);
+  expect(await (await f.app.request(url)).text()).toContain("Large body");
+  expect((await f.workspace.viewSession(f.id))?.items[1]).toMatchObject({
+    blocks: [{}, { call: { result: { text: "Large body" } } }],
+  });
+});
+
 it("propagates the saved content cursor through page metadata and HTTP observation", async () => {
   const f = fixture(false, [
     userEntry("u1", null, "Saved question"),
@@ -145,6 +165,7 @@ it("propagates the saved content cursor through page metadata and HTTP observati
     `/sessions/${f.id}/saved?${query.toString()}`,
   );
   expect(observe).toHaveBeenLastCalledWith(f.id, {
+    deferToolOutput: true,
     revision: "old revision",
     leaf: "metadata",
     contentLeaf: "saved-result",
@@ -169,6 +190,7 @@ it("propagates the saved content cursor through page metadata and HTTP observati
   query.set("contentLeaf", "");
   await f.app.request(`/sessions/${f.id}/saved?${query.toString()}`);
   expect(observe).toHaveBeenLastCalledWith(f.id, {
+    deferToolOutput: true,
     revision: "old revision",
     leaf: "metadata",
     contentLeaf: null,

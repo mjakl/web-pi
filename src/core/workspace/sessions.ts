@@ -90,7 +90,9 @@ export function sessionUseCases({
     const settledBranch = snapshot.branch.slice(0, snapshot.turnStart);
     const page = projectPage(settledBranch, options);
     deferThinking(page.items);
-    const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart));
+    const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart), {
+      deferToolOutput: options.deferToolOutput,
+    });
     // A long run is mostly reasoning too. The partial message has no entry
     // to fetch its reasoning from, so only finished messages are deferred.
     deferThinking(turn.items);
@@ -393,6 +395,7 @@ export function sessionUseCases({
         return { kind: "unavailable", revision: read.revision };
     }
     const options = resolveViewOptions(stored.entries, {
+      deferToolOutput: observation.deferToolOutput,
       ...(leaf === null ? {} : { leaf }),
       ...(observation.through === undefined
         ? {}

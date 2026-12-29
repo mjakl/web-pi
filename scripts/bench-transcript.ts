@@ -9,6 +9,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { serialize } from "node:v8";
 import assert from "node:assert/strict";
 
 async function measure(label: string, run: () => unknown, batch = 1) {
@@ -132,6 +133,17 @@ try {
       output,
     );
   });
+  // Measure the value format used on the private backend socket, not HTML.
+  for (const deferToolOutput of [false, true]) {
+    const view = await workspace.viewSession(id, {
+      through: "u500",
+      deferToolOutput,
+    });
+    assert(view?.items.length === 300);
+    process.stdout.write(
+      `100-turn RPC view (deferToolOutput=${String(deferToolOutput)}): ${String(serialize(view).length)} bytes\n`,
+    );
+  }
   await world.runtime.open({ sessionId: id });
   await measure("Live view at settled cursor", async () => {
     assert.equal(

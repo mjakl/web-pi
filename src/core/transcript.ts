@@ -759,17 +759,21 @@ function attachResult(
   entryId: string,
   message: Extract<AgentMessage, { role: "toolResult" }>,
   requestedMs: number | undefined,
+  deferOutput: boolean,
 ): void {
   const seconds =
     requestedMs === undefined
       ? 0
       : Math.round((message.timestamp - requestedMs) / 1000);
-  const patch = message.isError ? undefined : resultPatch(message.details);
+  // Completed cards only render their headers. Keep the result identity and
+  // timing, not the potentially multi-megabyte body, in those RPC responses.
+  const patch =
+    message.isError || deferOutput ? undefined : resultPatch(message.details);
   call.result = {
     entryId,
-    text: contentText(message.content),
+    text: deferOutput ? "" : contentText(message.content),
     isError: message.isError,
-    images: imageIndices(message.content),
+    images: deferOutput ? [] : imageIndices(message.content),
     ...optional("patch", patch),
     ...(seconds > 0 ? { seconds } : {}),
   };
@@ -826,12 +830,17 @@ function hasCard(entry: SessionEntry): boolean {
  * entry for branch metadata, reasoning times and results outside the page. */
 export function projectPage(
   branch: readonly SessionEntry[],
-  options: { before?: string; through?: string; after?: string },
+  options: {
+    before?: string;
+    through?: string;
+    after?: string;
+    deferToolOutput?: boolean;
+  },
 ) {
   // The common live frame has no new settled cards, not even hidden ones.
   if (options.after === (branch.at(-1)?.id ?? "")) {
     return {
-      ...projectTranscript(branch, new Set()),
+      ...projectTranscript(branch, { selected: new Set() }),
       hasMore: false,
       oldestId: undefined,
       reset: false,
@@ -846,10 +855,10 @@ export function projectPage(
   });
   return {
     ...page,
-    ...projectTranscript(
-      branch,
-      new Set(page.items.map((item) => item.entryId)),
-    ),
+    ...projectTranscript(branch, {
+      selected: new Set(page.items.map((item) => item.entryId)),
+      deferToolOutput: options.deferToolOutput,
+    }),
   };
 }
 
@@ -860,7 +869,10 @@ export function projectPage(
  */
 export function projectTranscript(
   branch: readonly SessionEntry[],
-  selected?: ReadonlySet<string>,
+  {
+    selected,
+    deferToolOutput = false,
+  }: { selected?: ReadonlySet<string>; deferToolOutput?: boolean } = {},
 ): Transcript {
   const items: TranscriptItem[] = [];
   const openCalls = new Map<string, ToolCallView>();
@@ -931,6 +943,7 @@ export function projectTranscript(
               entry.id,
               message,
               requestedAt.get(message.toolCallId),
+              deferToolOutput,
             );
           }
         } else if (message.role === "bashExecution") {

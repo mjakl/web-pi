@@ -240,6 +240,12 @@ describe("remote Markdown images", () => {
       vi.stubGlobal(
         "EventSource",
         class extends EventTarget {
+          constructor() {
+            super();
+            void Promise.resolve().then(() =>
+              this.dispatchEvent(new Event("connected")),
+            );
+          }
           close() {}
         },
       );

@@ -360,16 +360,20 @@ const TOOL_PROGRESS_CHARS = 500;
  */
 export function toolProgress(partialResult: unknown): string | undefined {
   if (!isRecord(partialResult)) return undefined;
-  const text = contentParts(partialResult["content"])
-    .filter((part) => part.type === "text")
-    .map((part) => part.text ?? "")
-    .join("\n");
-  const latest = text
-    .split(/\r?\n/)
-    .findLast((line) => line.trim() !== "")
-    ?.trim();
-  if (latest === undefined || latest === "") return undefined;
-  return preview(latest, -TOOL_PROGRESS_CHARS);
+  // Updates often contain the entire log so far. The separator between
+  // text parts is itself a newline, so no earlier part can extend this line.
+  const parts = contentParts(partialResult["content"]);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i];
+    if (part?.type !== "text") continue;
+    const text = part.text?.trimEnd();
+    if (text)
+      return preview(
+        text.slice(text.lastIndexOf("\n") + 1),
+        -TOOL_PROGRESS_CHARS,
+      );
+  }
+  return undefined;
 }
 
 /** Trailing `<read-files>` / `<modified-files>` sections of a compaction. */

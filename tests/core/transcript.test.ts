@@ -624,6 +624,20 @@ describe("tool text helpers", () => {
     expect(toolProgress("nope")).toBeUndefined();
   });
 
+  it("skips trailing blank parts, images, and CRLFs without joining adjacent lines", () => {
+    expect(
+      toolProgress({
+        content: [
+          { type: "text", text: "earlier" },
+          { type: "text", text: "log\r\n  last  line \r\n \n" },
+          { type: "image" },
+          { type: "text", text: "\t\n" },
+        ],
+      }),
+    ).toBe("last line");
+    expect(toolProgress({ content: "\n \r\n" })).toBeUndefined();
+  });
+
   it("keeps the latest end of a long progress line", () => {
     const line = `start ${"x".repeat(600)} 45%`;
     const progress = toolProgress({ content: [{ type: "text", text: line }] });

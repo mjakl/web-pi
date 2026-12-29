@@ -81,6 +81,9 @@ export function SessionStatsButton({
       title={parts.length === 0 ? "Session info" : parts.join("  |  ")}
       aria-label="Session info"
     >
+      <span class={`shell-stats-icon is-${usage?.level ?? "ok"}`}>
+        <ContextGaugeIcon />
+      </span>
       {tokens !== undefined && tokens.input > 0 ? (
         <span class="mobile-session-stat-io">
           <TokenArrowIcon direction="in" />

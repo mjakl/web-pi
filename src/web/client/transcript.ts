@@ -42,10 +42,6 @@ export function followsTail(
   return wasFollowing;
 }
 
-function atTail(view: HTMLElement): boolean {
-  return isAtTail(view.scrollTop, view.clientHeight, view.scrollHeight);
-}
-
 /** Each button's pending reset, so a second click restarts it. */
 const copiedResets = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
@@ -184,6 +180,7 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   let follow = true;
   let previousTop = 0;
   let newMessages = false;
+  let announced: boolean | undefined;
   let handoff:
     | {
         ctx: ReturnType<typeof requestContext>;
@@ -193,26 +190,22 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   const sync = () => {
     // The two completion swaps can temporarily clamp the viewport to the tail.
     if (handoff) return;
-    const top = view.scrollTop;
-    follow = followsTail(
-      follow,
-      previousTop,
-      top,
-      view.clientHeight,
-      view.scrollHeight,
-    );
+    const { scrollTop: top, clientHeight, scrollHeight } = view;
+    follow = followsTail(follow, previousTop, top, clientHeight, scrollHeight);
     previousTop = top;
-    if (atTail(view)) newMessages = false;
+    const atTail = isAtTail(top, clientHeight, scrollHeight);
+    if (atTail) newMessages = false;
     if (jump) {
-      jump.hidden = atTail(view);
+      if (jump.hidden !== atTail) jump.hidden = atTail;
+      // Scrolling can call sync every frame. Only a change of message state
+      // needs to touch the label, title and accessibility tree.
+      if (announced === newMessages) return;
+      announced = newMessages;
       jump.classList.toggle("has-new-messages", newMessages);
-      jump.setAttribute(
-        "aria-label",
-        newMessages ? "New messages — jump to latest" : "Jump to latest",
-      );
       jump.title = newMessages
         ? "New messages — jump to latest"
         : "Jump to latest";
+      jump.setAttribute("aria-label", jump.title);
       const label = jump.querySelector<HTMLElement>("[data-new-messages]");
       if (label) label.hidden = !newMessages;
     }

@@ -46,6 +46,21 @@ describe("following the tail", () => {
     expect(view.scrollTop).toBe(1000);
   });
 
+  it("does not rewrite the jump control on every scroll away from the tail", async () => {
+    const view = await load();
+    view.scrollTop = 500;
+    view.dispatchEvent(new Event("scroll"));
+    const changes = new MutationObserver(() => {});
+    changes.observe(byId("jump-to-latest"), {
+      attributes: true,
+      subtree: true,
+    });
+    view.scrollTop = 600;
+    view.dispatchEvent(new Event("scroll"));
+    expect(changes.takeRecords()).toHaveLength(0);
+    changes.disconnect();
+  });
+
   it("follows again from the end, but only for the log and the turn", async () => {
     const view = await load();
     view.scrollTop = 1000;

@@ -42,10 +42,6 @@ export function followsTail(
   return wasFollowing;
 }
 
-function atTail(view: HTMLElement): boolean {
-  return isAtTail(view.scrollTop, view.clientHeight, view.scrollHeight);
-}
-
 /** Each button's pending reset, so a second click restarts it. */
 const copiedResets = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
@@ -129,41 +125,62 @@ export function setUpTranscript(): void {
 }
 
 /** Settled messages survive status swaps, including pages loaded while busy. */
-function syncHistoryActions(view: HTMLElement, statusUpdated = false): void {
+function syncHistoryActions(
+  view: HTMLElement,
+  target?: EventTarget | null,
+  previousBusy?: boolean,
+): boolean {
   const state = document.getElementById("session-state");
   const busy =
     state?.hasAttribute("data-running") === true ||
     state?.hasAttribute("data-bash-running") === true ||
     state?.hasAttribute("data-compacting") === true;
   // The list carries its own fresh busy state, possibly ahead of this tab.
-  const list = statusUpdated ? document.getElementById("branch-list") : null;
+  const list =
+    target instanceof Element && target.id === "status"
+      ? document.getElementById("branch-list")
+      : null;
   const notice = list?.querySelector<HTMLElement>("[role=status]");
   if (list && notice?.hidden === busy) {
     notice.hidden = !busy;
     for (const button of list.querySelectorAll("button"))
       button.disabled = busy;
   }
+  // A live delta never inserts settled history controls. Still reconcile on
+  // every busy transition, and on pagination or a whole-history replacement.
+  if (
+    busy === previousBusy &&
+    target instanceof Element &&
+    (target.id === "turn-live" ||
+      target.id === "status" ||
+      target.id === "live-recovery")
+  )
+    return busy;
   for (const button of view.querySelectorAll<HTMLButtonElement>(
     "[data-history-action]",
   )) {
-    button.disabled = busy;
+    if (button.disabled !== busy) button.disabled = busy;
     if (button.dataset["historyAction"] === "rewind") {
-      button.hidden = busy;
+      if (button.hidden !== busy) button.hidden = busy;
     } else {
       const title = button.dataset[busy ? "busyTitle" : "idleTitle"];
       if (title !== undefined) {
-        button.title = title;
-        button.parentElement?.setAttribute("title", title);
+        if (button.title !== title) button.title = title;
+        const parent = button.parentElement;
+        if (parent && parent.title !== title) parent.title = title;
       }
     }
   }
+  return busy;
 }
 
 function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   const jump = document.getElementById("jump-to-latest");
+  let historyBusy = syncHistoryActions(view);
   let follow = true;
   let previousTop = 0;
   let newMessages = false;
+  let announced: boolean | undefined;
   let handoff:
     | {
         ctx: ReturnType<typeof requestContext>;
@@ -173,26 +190,22 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   const sync = () => {
     // The two completion swaps can temporarily clamp the viewport to the tail.
     if (handoff) return;
-    const top = view.scrollTop;
-    follow = followsTail(
-      follow,
-      previousTop,
-      top,
-      view.clientHeight,
-      view.scrollHeight,
-    );
+    const { scrollTop: top, clientHeight, scrollHeight } = view;
+    follow = followsTail(follow, previousTop, top, clientHeight, scrollHeight);
     previousTop = top;
-    if (atTail(view)) newMessages = false;
+    const atTail = isAtTail(top, clientHeight, scrollHeight);
+    if (atTail) newMessages = false;
     if (jump) {
-      jump.hidden = atTail(view);
+      if (jump.hidden !== atTail) jump.hidden = atTail;
+      // Scrolling can call sync every frame. Only a change of message state
+      // needs to touch the label, title and accessibility tree.
+      if (announced === newMessages) return;
+      announced = newMessages;
       jump.classList.toggle("has-new-messages", newMessages);
-      jump.setAttribute(
-        "aria-label",
-        newMessages ? "New messages — jump to latest" : "Jump to latest",
-      );
       jump.title = newMessages
         ? "New messages — jump to latest"
         : "Jump to latest";
+      jump.setAttribute("aria-label", jump.title);
       const label = jump.querySelector<HTMLElement>("[data-new-messages]");
       if (label) label.hidden = !newMessages;
     }
@@ -346,10 +359,7 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     (event) => {
       if (signal.aborted || !view.isConnected) return;
       const target = event.target;
-      syncHistoryActions(
-        view,
-        target instanceof Element && target.id === "status",
-      );
+      historyBusy = syncHistoryActions(view, target, historyBusy);
       // Only the log and the running turn move the reader to the tail. A tool
       // card fetching its own body must leave the scroll position alone.
       const appended =
@@ -385,6 +395,5 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
       { once: true },
     );
   }
-  syncHistoryActions(view);
   sync();
 }

@@ -46,6 +46,21 @@ describe("following the tail", () => {
     expect(view.scrollTop).toBe(1000);
   });
 
+  it("does not rewrite the jump control on every scroll away from the tail", async () => {
+    const view = await load();
+    view.scrollTop = 500;
+    view.dispatchEvent(new Event("scroll"));
+    const changes = new MutationObserver(() => {});
+    changes.observe(byId("jump-to-latest"), {
+      attributes: true,
+      subtree: true,
+    });
+    view.scrollTop = 600;
+    view.dispatchEvent(new Event("scroll"));
+    expect(changes.takeRecords()).toHaveLength(0);
+    changes.disconnect();
+  });
+
   it("follows again from the end, but only for the log and the turn", async () => {
     const view = await load();
     view.scrollTop = 1000;
@@ -67,6 +82,31 @@ describe("following the tail", () => {
     setGeometry(view, { scrollHeight: 2400 });
     htmxEvent(byId("turn-live"), "htmx:after:settle");
     expect(view.scrollTop).toBe(2400);
+  });
+
+  it("leaves history untouched on live deltas but applies transitions and paged controls", async () => {
+    await load('<button data-history-action="rewind" id="old"></button>');
+    byId("turn").innerHTML =
+      '<div id="turn-live"></div><span id="session-state" data-running></span>';
+    const delta = () => htmxEvent(byId("turn-live"), "htmx:after:settle");
+    delta();
+    const old = byId("old");
+    if (!(old instanceof HTMLButtonElement)) throw new Error("Missing rewind");
+    expect(old.disabled && old.hidden).toBe(true);
+    const changes = new MutationObserver(() => {});
+    changes.observe(old, { attributes: true });
+    delta();
+    expect(changes.takeRecords()).toHaveLength(0);
+    changes.disconnect();
+    byId("messages").insertAdjacentHTML(
+      "afterbegin",
+      '<button data-history-action="rewind" id="older"></button>',
+    );
+    htmxEvent(byId("messages"), "htmx:after:settle");
+    expect(byId("older").hidden).toBe(true);
+    byId("session-state").removeAttribute("data-running");
+    delta();
+    expect(old.disabled || old.hidden || byId("older").hidden).toBe(false);
   });
 
   it("keeps the reader's place when an older page is prepended", async () => {

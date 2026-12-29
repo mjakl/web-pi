@@ -20,6 +20,7 @@ import {
   readStars,
   rowMetadata,
   sessionStats,
+  sessionUsage,
   type SessionStats,
 } from "@core/session-entries";
 import {
@@ -39,9 +40,9 @@ import {
   assistantItem,
   deferThinking,
   projectTranscript,
+  projectPage,
   type TranscriptItem,
 } from "@core/transcript";
-import { pageItems } from "@core/turns";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Shared } from "./deps.ts";
 import type {
@@ -61,6 +62,7 @@ export function sessionUseCases({
   withRuntime,
   projectDecorator,
   entriesOf,
+  savedRead,
   heldRuntime,
   modelsFor,
   openRuntime,
@@ -87,13 +89,11 @@ export function sessionUseCases({
     // Settlement moves the boundary, so canonical history and the live tail
     // always come from the same snapshot and never overlap.
     const settledBranch = snapshot.branch.slice(0, snapshot.turnStart);
-    const settled = projectTranscript(settledBranch);
-    const page = pageItems(settled.items, {
-      ...options,
-      entryIds: settledBranch.map((entry) => entry.id),
-    });
+    const page = projectPage(settledBranch, options);
     deferThinking(page.items);
-    const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart));
+    const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart), {
+      deferToolOutput: options.deferToolOutput,
+    });
     // A long run is mostly reasoning too. The partial message has no entry
     // to fetch its reasoning from, so only finished messages are deferred.
     deferThinking(turn.items);
@@ -122,9 +122,10 @@ export function sessionUseCases({
     }
     const { status } = snapshot;
     const starred = readStars(snapshot.entries);
+    const branched = hasBranches(snapshot.entries);
     const leafId = snapshot.branch.at(-1)?.id ?? null;
     const reported = status.contextTokens;
-    const fallback = turn.lastContextTokens ?? settled.lastContextTokens;
+    const fallback = turn.lastContextTokens ?? page.lastContextTokens;
     fillCompactions(summary.id, snapshot.entries, [
       ...page.items,
       ...turn.items,
@@ -134,7 +135,7 @@ export function sessionUseCases({
       title: sessionTitle(summary, rowMetadata(snapshot.entries, summary)),
       liveRecovery: {
         leaf: leafId,
-        contentLeaf: turn.contentLeaf ?? settled.contentLeaf,
+        contentLeaf: turn.contentLeaf ?? page.contentLeaf,
       },
       items: page.items,
       hasMore: page.hasMore,
@@ -144,7 +145,7 @@ export function sessionUseCases({
       settledCursor: settledBranch.at(-1)?.id ?? "",
       resetTranscript: page.reset,
       status,
-      tokens: sessionStats(snapshot.entries).tokens,
+      tokens: sessionUsage(snapshot.entries).tokens,
       usage: contextUsage({
         tokens: reported ?? fallback,
         contextWindow: status.model?.contextWindow,
@@ -157,8 +158,8 @@ export function sessionUseCases({
       starred,
       otherBranch:
         options.leaf !== undefined && options.leaf !== (leafId ?? undefined),
-      rail: conversationRail(snapshot.entries, leafId, starred),
-      branched: hasBranches(snapshot.entries),
+      rail: conversationRail(snapshot.entries, leafId, starred, branched),
+      branched,
     };
   }
 
@@ -181,13 +182,10 @@ export function sessionUseCases({
     options: ViewOptions,
     enrichModels = true,
   ): Promise<SessionView> {
-    const transcript = projectTranscript(stored.branch);
+    const page = projectPage(stored.branch, options);
     const starred = readStars(stored.entries);
+    const branched = hasBranches(stored.entries);
     const leafId = stored.branch.at(-1)?.id ?? null;
-    const page = pageItems(transcript.items, {
-      ...options,
-      entryIds: stored.branch.map((entry) => entry.id),
-    });
     deferThinking(page.items);
     fillCompactions(stored.summary.id, stored.entries, page.items);
     const readOnly =
@@ -197,21 +195,24 @@ export function sessionUseCases({
     const listing = readOnly
       ? { models: [], warnings: [] }
       : await modelsFor(stored.summary.cwd, stored.summary.id);
-    const { lastModel } = transcript;
+    const { lastModel } = page;
+    // The full catalog overlays these same scoped options. Ask for it only
+    // when the saved choice is outside the cycling scope (or listing failed).
     const model =
       !readOnly && lastModel
-        ? (
+        ? (listing.models.find((option) => sameModel(option, lastModel)) ??
+          (
             await deps.models
               .listAvailable(stored.summary.cwd, stored.summary.id)
-              .catch(() => listing.models)
-          ).find((option) => sameModel(option, lastModel))
+              .catch(() => [])
+          ).find((option) => sameModel(option, lastModel)))
         : undefined;
     return {
       summary,
       title: sessionTitle(summary, rowMetadata(stored.entries, summary)),
       ...(summary.live
         ? {
-            liveRecovery: { leaf: leafId, contentLeaf: transcript.contentLeaf },
+            liveRecovery: { leaf: leafId, contentLeaf: page.contentLeaf },
           }
         : {}),
       ...(stored.revision === undefined || summary.live
@@ -220,7 +221,7 @@ export function sessionUseCases({
             savedObservation: {
               revision: stored.revision,
               leaf: leafId,
-              contentLeaf: transcript.contentLeaf,
+              contentLeaf: page.contentLeaf,
             },
           }),
       items: page.items,
@@ -231,7 +232,7 @@ export function sessionUseCases({
       settledCursor: stored.branch.at(-1)?.id ?? "",
       resetTranscript: page.reset,
       status: null,
-      tokens: sessionStats(stored.entries).tokens,
+      tokens: sessionUsage(stored.entries).tokens,
       // pi-web reads context usage off the running agent, so a session
       // nothing is attached to shows no gauge, no warning tint on the
       // compact button, and no context rows in the stats popover. Without a
@@ -244,9 +245,8 @@ export function sessionUseCases({
             thinking: await deps.models.resolveThinking(
               stored.summary.cwd,
               model,
-              transcript.lastThinking !== null &&
-                isThinkingLevel(transcript.lastThinking)
-                ? transcript.lastThinking
+              page.lastThinking !== null && isThinkingLevel(page.lastThinking)
+                ? page.lastThinking
                 : undefined,
               true,
               stored.summary.id,
@@ -256,8 +256,8 @@ export function sessionUseCases({
       modelWarnings: listing.warnings,
       starred,
       otherBranch: options.leaf !== undefined && options.leaf !== stored.leafId,
-      rail: conversationRail(stored.entries, leafId, starred),
-      branched: hasBranches(stored.entries),
+      rail: conversationRail(stored.entries, leafId, starred, branched),
+      branched,
     };
   }
 
@@ -337,15 +337,18 @@ export function sessionUseCases({
         view.status = { ...snapshot.status, processBadge: badge };
       return view;
     }
-    const stored = await deps.sessions.read(id, options.leaf);
+    const stored = (await savedRead(id))?.read;
     if (!stored) return undefined;
     const [summary] = await decorate([stored.summary]);
     if (!summary) return undefined;
-    return storedView(
-      stored,
-      summary,
-      resolveViewOptions(stored.entries, options),
-    );
+    const resolved = resolveViewOptions(stored.entries, options);
+    // Paging pins the rendered tip, even on the default branch. Never change
+    // the cached branch when another tab is reading a different leaf.
+    const selected =
+      resolved.leaf === undefined || resolved.leaf === stored.leafId
+        ? stored
+        : { ...stored, branch: branchTo(stored.entries, resolved.leaf) };
+    return storedView(selected, summary, resolved);
   }
 
   async function savedOwned(id: string): Promise<boolean> {
@@ -398,6 +401,7 @@ export function sessionUseCases({
         return { kind: "unavailable", revision: read.revision };
     }
     const options = resolveViewOptions(stored.entries, {
+      deferToolOutput: observation.deferToolOutput,
       ...(leaf === null ? {} : { leaf }),
       ...(observation.through === undefined
         ? {}

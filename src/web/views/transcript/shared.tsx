@@ -55,25 +55,36 @@ export function itemKey(item: { entryId: string; timestamp: string }): string {
     : item.entryId;
 }
 
+// A page can show dozens of timestamps. Construct ICU formatters once, not
+// once per message. The date choice still depends on the current local day.
+const clock = new Intl.DateTimeFormat("en", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+const monthDay = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+});
+const fullDate = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
 /** pi-web's `formatTimestamp`: 24h, and the date once it is not today. */
 export function formatTimestamp(value: string, now = new Date()): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const time = date.toLocaleTimeString("en", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  const time = clock.format(date);
   const today =
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
   if (today) return time;
-  const day = date.toLocaleDateString("en", {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  const day = (
+    date.getFullYear() === now.getFullYear() ? monthDay : fullDate
+  ).format(date);
   return `${day} ${time}`;
 }
 

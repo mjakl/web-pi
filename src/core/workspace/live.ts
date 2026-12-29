@@ -363,7 +363,22 @@ export function liveUseCases({
       const branch = stored.branch.some((entry) => entry.id === targetId)
         ? stored.branch
         : branchTo(stored.entries, targetId);
-      for (const item of projectTranscript(branch).items) {
+      // Only calls and results with this ID can affect its pairing. Keep all
+      // such messages in order: providers may reuse IDs, and a later result
+      // replaces an earlier one on the same card.
+      const relevant = branch.filter((entry) => {
+        if (entry.type !== "message") return false;
+        const { message } = entry;
+        if (message.role === "toolResult") return message.toolCallId === callId;
+        return (
+          message.role === "assistant" &&
+          Array.isArray(message.content) &&
+          message.content.some(
+            (part) => part.type === "toolCall" && part.id === callId,
+          )
+        );
+      });
+      for (const item of projectTranscript(relevant).items) {
         if (item.kind !== "assistant") continue;
         for (const block of item.blocks) {
           if (block.kind !== "tool" || block.call.id !== callId) continue;

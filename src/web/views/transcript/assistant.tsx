@@ -1,3 +1,4 @@
+import { formatTokenCount } from "@core/context-usage";
 import { baseName } from "@core/file-types";
 import type { AssistantBlock, AssistantItem } from "@core/transcript";
 import { CardChevronIcon, FileIcon } from "@web/views/icons";
@@ -135,12 +136,15 @@ function Blocks({
 function usageLine(item: AssistantItem): string {
   const { usage } = item;
   if (!usage) return "";
-  const number = (value: number) => value.toLocaleString("en");
   return [
-    usage.input > 0 ? `${number(usage.input)} input` : "",
-    usage.output > 0 ? `${number(usage.output)} output` : "",
-    usage.cacheRead > 0 ? `${number(usage.cacheRead)} cache read` : "",
-    usage.cacheWrite > 0 ? `${number(usage.cacheWrite)} cache write` : "",
+    usage.input > 0 ? `${formatTokenCount(usage.input)} input` : "",
+    usage.output > 0 ? `${formatTokenCount(usage.output)} output` : "",
+    usage.cacheRead > 0
+      ? `${formatTokenCount(usage.cacheRead)} cache read`
+      : "",
+    usage.cacheWrite > 0
+      ? `${formatTokenCount(usage.cacheWrite)} cache write`
+      : "",
   ]
     .filter(Boolean)
     .join(" · ");

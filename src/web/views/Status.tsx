@@ -1,6 +1,7 @@
 import { Partial } from "@web/views/Partial";
 import {
   formatCompactCount,
+  formatTokenCount,
   formatContextTooltip,
   formatContextUsage,
 } from "@core/context-usage";
@@ -63,10 +64,10 @@ export function SessionStatsButton({
   const parts: string[] = [];
   if (tokens) {
     parts.push(
-      `in: ${tokens.input.toLocaleString("en")}`,
-      `out: ${tokens.output.toLocaleString("en")}`,
-      `cache read: ${tokens.cacheRead.toLocaleString("en")}`,
-      `cache write: ${tokens.cacheWrite.toLocaleString("en")}`,
+      `in: ${formatTokenCount(tokens.input)}`,
+      `out: ${formatTokenCount(tokens.output)}`,
+      `cache read: ${formatTokenCount(tokens.cacheRead)}`,
+      `cache write: ${formatTokenCount(tokens.cacheWrite)}`,
     );
   }
   const context = usage === undefined ? "" : formatContextTooltip(usage);

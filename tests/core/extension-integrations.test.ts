@@ -95,8 +95,8 @@ function wait(reason: string, message: string) {
   );
 }
 
-function projected(entries: SessionEntry[]) {
-  const { items } = projectTranscript(entries);
+function projected(entries: SessionEntry[], deferToolOutput = false) {
+  const { items } = projectTranscript(entries, { deferToolOutput });
   const first = items[0];
   const block = first?.kind === "assistant" && first.blocks[0];
   if (!block || block.kind !== "tool") throw new Error("Expected tool call");
@@ -123,6 +123,8 @@ describe("pi-processes history", () => {
       completionSummaryFile: "reports/end.md",
       process: { command, status: "running" },
     });
+    expect(projected(output, true).process?.output).toBeUndefined();
+    expect(projected(output).process?.output).toEqual(["last"]);
     expect(projected(output).result?.text).toContain("first\nlast");
     expect(extractSessionProcesses([...entries, ...output])).toMatchObject([
       {
@@ -404,6 +406,8 @@ it("projects only matching Exa v1 evidence with safe source links", () => {
     errors: [error, { code: "timeout", requestId: 42 }],
   });
   const call = projected(entries);
+  expect(projected(entries, true).exa?.sources[0]?.snippet).toBeUndefined();
+  expect(projected(entries, true).exa?.sources).toHaveLength(1);
   expect(call.arguments).toEqual(args);
   expect(call.result?.text).toBe("Full evidence");
   expect(call.exa).toEqual({

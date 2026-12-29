@@ -1,3 +1,4 @@
+import { pageItems } from "@core/turns";
 import { assistantEntry, bashEntry, userEntry } from "@adapters/fake/index";
 import { conversationRail } from "@core/conversation-rail";
 import {
@@ -6,6 +7,7 @@ import {
   pairSubagentLive,
   preview,
   projectTranscript,
+  projectPage,
   toolPreview,
   toolProgress,
   toolSubagentLive,
@@ -79,6 +81,58 @@ const readCall = {
   name: "read",
   arguments: { path: "/repo/x.ts", extra: 1 },
 };
+
+describe("projectPage", () => {
+  const branch: SessionEntry[] = [
+    ...Array.from({ length: 60 }, (_, i) =>
+      userEntry(`u${String(i)}`, i ? `u${String(i - 1)}` : null, "prompt"),
+    ),
+    {
+      type: "custom_message",
+      id: "hidden",
+      parentId: "u59",
+      timestamp: new Date(1000).toISOString(),
+      customType: "note",
+      display: false,
+      content: "context",
+    },
+    assistantWith(
+      "call",
+      "hidden",
+      [{ type: "thinking", thinking: "reason" }, readCall],
+      4000,
+    ),
+    userEntry("boundary", "call", "next"),
+    toolResult("late", "boundary"),
+    assistantWith("reused", "late", [readCall]),
+    toolResult("new-result", "reused", { text: "new" }),
+    {
+      type: "thinking_level_change",
+      id: "level",
+      parentId: "new-result",
+      timestamp: "",
+      thinkingLevel: "high",
+    },
+  ];
+  it.each([
+    {},
+    { before: "boundary" },
+    { through: "u0" },
+    { after: "hidden" },
+    { after: "level" },
+    { after: "gone" },
+  ])(
+    "matches the full fold including off-page results and metadata: %j",
+    (options) => {
+      const full = projectTranscript(branch);
+      const page = pageItems(full.items, {
+        ...options,
+        entryIds: branch.map((entry) => entry.id),
+      });
+      expect(projectPage(branch, options)).toEqual({ ...full, ...page });
+    },
+  );
+});
 
 describe("projectTranscript", () => {
   it("folds a tool result into the call that asked for it", () => {
@@ -328,10 +382,26 @@ describe("projectTranscript", () => {
         { agent: "writer", exitCode: 2, messages: [], stderr: "boom" },
       ],
     };
-    const paired = projectTranscript([
+    const entries = [
       assistantWith("a1", null, [calls]),
       toolResult("t1", "a1", { toolCallId: "call-2", details }),
-    ]);
+    ];
+    const deferred = projectTranscript(entries, { deferToolOutput: true });
+    expect(deferred.items[0]).toMatchObject({
+      blocks: [
+        {
+          call: {
+            subagent: {
+              runs: [
+                { status: "completed", output: "", model: "fake-1" },
+                { status: "failed", output: "" },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    const paired = projectTranscript(entries);
     const item = paired.items[0];
     if (item?.kind !== "assistant") throw new Error("expected an assistant");
     const block = item.blocks[0];
@@ -622,6 +692,21 @@ describe("tool text helpers", () => {
     ).toBe("two");
     expect(toolProgress({ content: [] })).toBeUndefined();
     expect(toolProgress("nope")).toBeUndefined();
+    expect(toolProgress({ content: [{ type: "text", text: 42 }] })).toBe("42");
+  });
+
+  it("skips trailing blank parts, images, and CRLFs without joining adjacent lines", () => {
+    expect(
+      toolProgress({
+        content: [
+          { type: "text", text: "earlier" },
+          { type: "text", text: "log\r\n  last  line \r\n \n" },
+          { type: "image" },
+          { type: "text", text: "\t\n" },
+        ],
+      }),
+    ).toBe("last line");
+    expect(toolProgress({ content: "\n \r\n" })).toBeUndefined();
   });
 
   it("keeps the latest end of a long progress line", () => {

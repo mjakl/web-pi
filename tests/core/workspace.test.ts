@@ -249,6 +249,43 @@ describe("workspace over the fake runtime", () => {
       return { world, workspace: createWorkspace(world) };
     }
 
+    it("revalidates one saved read across pages without changing its active leaf", async () => {
+      const { world, workspace } = stopped();
+      const check = vi.spyOn(world.sessions, "readSaved");
+      const first = await workspace.viewSession("s1");
+      const revision = first?.savedObservation?.revision;
+      expect(revision).toBeTruthy();
+      const page = await workspace.viewSession("s1", {
+        before: "a1",
+        leaf: "a1",
+      });
+      expect(page?.items.map((item) => item.entryId)).toEqual(["u1"]);
+      expect(check).toHaveBeenLastCalledWith("s1", revision);
+      expect(
+        (await workspace.viewSession("s1", { leaf: "u1" }))?.items,
+      ).toHaveLength(1);
+      expect(await workspace.lastAssistantText("s1")).toBe("answer");
+      world.store.get("s1")?.entries.push(userEntry("u2", "a1", "more"));
+      expect((await workspace.viewSession("s1"))?.settledCursor).toBe("u2");
+      expect(
+        (await workspace.viewSession("s1", { leaf: "a1" }))?.items,
+      ).toHaveLength(2);
+    });
+
+    it("only loads the full catalog for a saved model missing from scope", async () => {
+      const { world, workspace } = stopped();
+      const available = vi.spyOn(world.models, "listAvailable");
+      const model = (await workspace.viewSession("s1"))?.model;
+      expect(model).toBeDefined();
+      expect(available).not.toHaveBeenCalled();
+      vi.spyOn(world.models, "list").mockResolvedValue({
+        models: [],
+        warnings: [],
+      });
+      expect((await workspace.viewSession("s1"))?.model).toEqual(model);
+      expect(available).toHaveBeenCalledOnce();
+    });
+
     it("checks its folder and lists its commands without reading the transcript", async () => {
       const { world, workspace } = stopped();
       const read = vi.spyOn(world.sessions, "read");
@@ -314,7 +351,11 @@ describe("workspace over the fake runtime", () => {
         assistantEntry(`${id}-a`, `${id}-u`, "answer", 100),
       ],
     });
-    const world = createFakeWorld({ sessions: [large("a"), large("b")] });
+    const oversized = large("oversized");
+    oversized.summary.fileSize = 33 * 1024 * 1024;
+    const world = createFakeWorld({
+      sessions: [large("a"), large("b"), oversized],
+    });
     const workspace = createWorkspace(world);
     const readSaved = vi.spyOn(world.sessions, "readSaved");
     // A kept read is checked against its revision; a new one has none.
@@ -324,6 +365,9 @@ describe("workspace over the fake runtime", () => {
       return readSaved.mock.calls[0]?.[1] !== undefined;
     };
     expect(await kept("a")).toBe(false);
+    expect(await kept("a")).toBe(true);
+    expect((await workspace.viewSession("oversized"))?.items).toHaveLength(2);
+    expect(await kept("oversized")).toBe(false);
     expect(await kept("a")).toBe(true);
     // Two 20 MiB files do not fit the 32 MiB bound: the older read goes.
     expect(await kept("b")).toBe(false);

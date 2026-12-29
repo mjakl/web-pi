@@ -12,6 +12,13 @@ export type ContextUsage = {
   estimated: boolean;
 };
 
+const tokenCount = new Intl.NumberFormat("en");
+const percentFormat = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+
+export function formatTokenCount(value: number): string {
+  return tokenCount.format(value);
+}
+
 /**
  * pi-web's red zone (`lib/context-warning.ts`): the percentage alone turns the
  * readout red. There is no percentage that turns it yellow — below this, only
@@ -62,7 +69,7 @@ export function contextUsage(input: {
 export function formatCompactCount(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `${String(Math.round(value / 1_000))}k`;
-  return value.toLocaleString("en");
+  return formatTokenCount(value);
 }
 
 /**
@@ -77,9 +84,7 @@ export function formatContextUsage(usage: ContextUsage): string {
   const percent =
     usage.percent === null
       ? "?"
-      : mark(
-          `${usage.percent.toLocaleString("en", { maximumFractionDigits: 1 })}%`,
-        );
+      : mark(`${percentFormat.format(usage.percent)}%`);
   return `${used} / ${formatCompactCount(usage.contextWindow)} (${percent})`;
 }
 
@@ -91,12 +96,10 @@ export function formatContextTooltip(usage: ContextUsage): string {
   if (usage.contextWindow === null) return "";
   const mark = (value: string) => (usage.estimated ? `~${value}` : value);
   const used =
-    usage.tokens === null ? "?" : mark(usage.tokens.toLocaleString("en"));
+    usage.tokens === null ? "?" : mark(formatTokenCount(usage.tokens));
   const percent =
     usage.percent === null
       ? "?"
-      : mark(
-          `${usage.percent.toLocaleString("en", { maximumFractionDigits: 1 })}%`,
-        );
-  return `Context: ${used} / ${usage.contextWindow.toLocaleString("en")} tokens (${percent})`;
+      : mark(`${percentFormat.format(usage.percent)}%`);
+  return `Context: ${used} / ${formatTokenCount(usage.contextWindow)} tokens (${percent})`;
 }

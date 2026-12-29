@@ -50,13 +50,19 @@ export function starTarget(entry: SessionEntry | undefined): SessionEntry {
  * across every branch, and only assistant messages of this file count.
  */
 export function readStars(entries: readonly SessionEntry[]): Set<string> {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const state = new Map<string, boolean>();
   for (const entry of entries) {
     const star = starData(entry);
     if (star) state.set(star.targetId, star.starred);
   }
   const starred = new Set<string>();
+  if (!state.size) return starred;
+  // Keep only requested targets, still taking the last entry per ID and
+  // preserving first-star order even if the record predates its answer.
+  const byId = new Map<string, SessionEntry>();
+  for (const entry of entries) {
+    if (state.get(entry.id)) byId.set(entry.id, entry);
+  }
   for (const [targetId, on] of state) {
     if (on && isAssistantMessage(byId.get(targetId))) starred.add(targetId);
   }
@@ -91,20 +97,11 @@ type Usage = {
   cost?: { total: number };
 };
 
-/**
- * Aggregates over *all* entries, including branches and history that was
- * compacted away, so the totals say what the session actually cost.
- */
-export function sessionStats(entries: readonly SessionEntry[]): SessionStats {
+/** The top bar needs usage on every frame, but not the statistics panel's
+ * per-entry date parsing, tool counts or activity calculations. */
+export function sessionUsage(entries: readonly SessionEntry[]) {
   const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-  let userMessages = 0;
-  let assistantMessages = 0;
-  let toolCalls = 0;
-  let toolResults = 0;
   let cost = 0;
-  let activeMs = 0;
-  let previous: number | undefined;
-
   const add = (usage: Usage | undefined) => {
     if (!usage) return;
     tokens.input += usage.input;
@@ -123,21 +120,43 @@ export function sessionStats(entries: readonly SessionEntry[]): SessionStats {
         break;
       case "message": {
         const { message } = entry;
-        if (message.role === "user") userMessages += 1;
-        else if (message.role === "toolResult") {
-          toolResults += 1;
+        if (message.role === "toolResult" || message.role === "assistant")
           add(message.usage);
-        } else if (message.role === "assistant") {
-          assistantMessages += 1;
-          toolCalls += message.content.filter(
-            (part) => part.type === "toolCall",
-          ).length;
-          add(message.usage);
-        }
         break;
       }
       default:
         break;
+    }
+  }
+  tokens.total =
+    tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
+  return { tokens, cost };
+}
+
+/**
+ * Aggregates over *all* entries, including branches and history that was
+ * compacted away, so the totals say what the session actually cost.
+ */
+export function sessionStats(entries: readonly SessionEntry[]): SessionStats {
+  const { tokens, cost } = sessionUsage(entries);
+  let userMessages = 0;
+  let assistantMessages = 0;
+  let toolCalls = 0;
+  let toolResults = 0;
+  let activeMs = 0;
+  let previous: number | undefined;
+
+  for (const entry of entries) {
+    if (entry.type === "message") {
+      const { message } = entry;
+      if (message.role === "user") userMessages += 1;
+      else if (message.role === "toolResult") toolResults += 1;
+      else if (message.role === "assistant") {
+        assistantMessages += 1;
+        toolCalls += message.content.filter(
+          (part) => part.type === "toolCall",
+        ).length;
+      }
     }
     if (
       entry.type === "message" ||
@@ -161,8 +180,6 @@ export function sessionStats(entries: readonly SessionEntry[]): SessionStats {
     }
   }
 
-  tokens.total =
-    tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
   const cacheBase = tokens.cacheRead + tokens.cacheWrite + tokens.input;
   return {
     userMessages,

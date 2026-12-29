@@ -120,6 +120,30 @@ describe("conversation rail", () => {
     expect(marks[1]?.parentId).toBe("u1");
   });
 
+  it("links only the latest 400 linear anchors and retains a historical position", () => {
+    const entries = Array.from({ length: 405 }, (_, i) =>
+      userEntry(String(i), i ? String(i - 1) : null, "prompt"),
+    );
+    const marks = conversationRail(entries, "404");
+    expect(marks).toHaveLength(400);
+    expect(marks[0]).toMatchObject({
+      id: "5",
+      parentId: null,
+      row: 0,
+      targetLeafId: "404",
+    });
+    expect(marks.at(-1)).toMatchObject({
+      id: "404",
+      parentId: "403",
+      row: 399,
+      targetLeafId: "404",
+    });
+    const earlier = conversationRail(entries, "403");
+    expect(earlier).toEqual(
+      marks.map((mark) => ({ ...mark, active: mark.id !== "404" })),
+    );
+  });
+
   it("sees a branch as soon as two entries share a parent", () => {
     expect(hasBranches(branched)).toBe(true);
     expect(

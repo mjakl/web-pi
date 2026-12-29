@@ -7,6 +7,7 @@ import {
   type ProcessToolView,
   type ProcessUpdateView,
 } from "./processes.ts";
+import { pageItems } from "./turns.ts";
 import { isSafeHttpUrl } from "./linkify.ts";
 import type { SkillSelection } from "./ports.ts";
 import {
@@ -360,16 +361,24 @@ const TOOL_PROGRESS_CHARS = 500;
  */
 export function toolProgress(partialResult: unknown): string | undefined {
   if (!isRecord(partialResult)) return undefined;
-  const text = contentParts(partialResult["content"])
-    .filter((part) => part.type === "text")
-    .map((part) => part.text ?? "")
-    .join("\n");
-  const latest = text
-    .split(/\r?\n/)
-    .findLast((line) => line.trim() !== "")
-    ?.trim();
-  if (latest === undefined || latest === "") return undefined;
-  return preview(latest, -TOOL_PROGRESS_CHARS);
+  // Updates often contain the entire log so far. The separator between
+  // text parts is itself a newline, so no earlier part can extend this line.
+  const parts = contentParts(partialResult["content"]);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i];
+    if (part?.type !== "text") continue;
+    // Extensions can supply non-string values; preserve the old join coercion.
+    const text =
+      typeof part.text === "string"
+        ? part.text.trimEnd()
+        : [part.text].join("").trimEnd();
+    if (text)
+      return preview(
+        text.slice(text.lastIndexOf("\n") + 1),
+        -TOOL_PROGRESS_CHARS,
+      );
+  }
+  return undefined;
 }
 
 /** Trailing `<read-files>` / `<modified-files>` sections of a compaction. */
@@ -511,6 +520,7 @@ export function pairSubagentLive(
 export function subagentRuns(
   calls: readonly SubagentCall[],
   details: unknown,
+  deferOutput = false,
 ): SubagentRun[] | null {
   if (!isRecord(details) || details["kind"] !== "pi-subagent") return null;
   const results = details["results"];
@@ -539,8 +549,8 @@ export function subagentRuns(
       (stringOf(item["errorMessage"]) ?? "") || stringOf(item["stderr"]);
     runs[index] = {
       status,
-      output: finalAssistantText(item["messages"]),
-      ...(status === "failed" || status === "cancelled"
+      output: deferOutput ? "" : finalAssistantText(item["messages"]),
+      ...(!deferOutput && (status === "failed" || status === "cancelled")
         ? optional("error", failure)
         : {}),
       ...subagentMetadata(item),
@@ -579,6 +589,7 @@ function exaCall(name: string, args: unknown): ExaView | undefined {
 function attachExaDetails(
   base: ExaView,
   details: unknown,
+  deferOutput: boolean,
 ): ExaView | undefined {
   if (
     !isRecord(details) ||
@@ -607,7 +618,10 @@ function attachExaDetails(
       ...optional("title", stringOf(raw["title"])),
       ...optional("publishedDate", stringOf(raw["publishedDate"])),
       status,
-      ...optional("snippet", stringOf(raw["snippet"])),
+      ...optional(
+        "snippet",
+        deferOutput ? undefined : stringOf(raw["snippet"]),
+      ),
     });
   }
   const rawErrors = Array.isArray(details["errors"]) ? details["errors"] : [];
@@ -754,24 +768,28 @@ function attachResult(
   entryId: string,
   message: Extract<AgentMessage, { role: "toolResult" }>,
   requestedMs: number | undefined,
+  deferOutput: boolean,
 ): void {
   const seconds =
     requestedMs === undefined
       ? 0
       : Math.round((message.timestamp - requestedMs) / 1000);
-  const patch = message.isError ? undefined : resultPatch(message.details);
+  // Completed cards only render their headers. Keep the result identity and
+  // timing, not the potentially multi-megabyte body, in those RPC responses.
+  const patch =
+    message.isError || deferOutput ? undefined : resultPatch(message.details);
   call.result = {
     entryId,
-    text: contentText(message.content),
+    text: deferOutput ? "" : contentText(message.content),
     isError: message.isError,
-    images: imageIndices(message.content),
+    images: deferOutput ? [] : imageIndices(message.content),
     ...optional("patch", patch),
     ...(seconds > 0 ? { seconds } : {}),
   };
   if (call.subagent) {
     call.subagent = {
       calls: call.subagent.calls,
-      runs: subagentRuns(call.subagent.calls, message.details),
+      runs: subagentRuns(call.subagent.calls, message.details, deferOutput),
       failed:
         message.isError ||
         (isRecord(message.details) &&
@@ -784,7 +802,8 @@ function attachResult(
     call.process = message.isError
       ? undefined
       : processResult(call.process, details);
-  if (call.exa) call.exa = attachExaDetails(call.exa, details);
+  if (deferOutput && call.process) delete call.process.output;
+  if (call.exa) call.exa = attachExaDetails(call.exa, details, deferOutput);
 }
 
 /**
@@ -797,12 +816,74 @@ function entryMs(timestamp: string): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
+/** Cards have anchors; a tool result only updates an earlier anchor. */
+function hasCard(entry: SessionEntry): boolean {
+  switch (entry.type) {
+    case "message":
+      return (
+        entry.message.role === "user" ||
+        entry.message.role === "assistant" ||
+        entry.message.role === "bashExecution"
+      );
+    case "custom_message":
+      return entry.display;
+    case "compaction":
+      return true;
+    case "branch_summary":
+      return entry.summary.trim() !== "";
+    default:
+      return false;
+  }
+}
+
+/** Page cheap anchors before decoding card bodies. The fold still sees every
+ * entry for branch metadata, reasoning times and results outside the page. */
+export function projectPage(
+  branch: readonly SessionEntry[],
+  options: {
+    before?: string;
+    through?: string;
+    after?: string;
+    deferToolOutput?: boolean;
+  },
+) {
+  // The common live frame has no new settled cards, not even hidden ones.
+  if (options.after === (branch.at(-1)?.id ?? "")) {
+    return {
+      ...projectTranscript(branch, { selected: new Set() }),
+      hasMore: false,
+      oldestId: undefined,
+      reset: false,
+    };
+  }
+  const anchors = branch
+    .filter(hasCard)
+    .map((entry) => ({ entryId: entry.id }));
+  const page = pageItems(anchors, {
+    ...options,
+    entryIds: branch.map((entry) => entry.id),
+  });
+  return {
+    ...page,
+    ...projectTranscript(branch, {
+      selected: new Set(page.items.map((item) => item.entryId)),
+      deferToolOutput: options.deferToolOutput,
+    }),
+  };
+}
+
 /**
  * Project the entries of one branch (root first) into transcript items.
  * Entries with no visible representation (model changes, labels, hidden
  * custom messages) are skipped.
  */
-export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
+export function projectTranscript(
+  branch: readonly SessionEntry[],
+  {
+    selected,
+    deferToolOutput = false,
+  }: { selected?: ReadonlySet<string>; deferToolOutput?: boolean } = {},
+): Transcript {
   const items: TranscriptItem[] = [];
   const openCalls = new Map<string, ToolCallView>();
   const requestedAt = new Map<string, number>();
@@ -816,8 +897,11 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
     switch (entry.type) {
       case "message": {
         const { message } = entry;
+        const prior = previousMs;
+        previousMs = message.timestamp;
         if (message.role === "user") {
           contentLeaf = entry.id;
+          if (selected && !selected.has(entry.id)) break;
           const text = contentText(message.content);
           const decoded = displaySkillPrompt(text);
           items.push({
@@ -838,18 +922,27 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
           });
         } else if (message.role === "assistant") {
           contentLeaf = entry.id;
+          const tokens = contextTokensOf(message);
+          if (tokens !== undefined) lastContextTokens = tokens;
+          lastModel = { provider: message.provider, id: message.model };
+          if (selected && !selected.has(entry.id)) {
+            // A later call with a reused ID owns subsequent results, even
+            // when that call is beyond this page's `before` boundary.
+            if (openCalls.size && Array.isArray(message.content)) {
+              for (const part of message.content)
+                if (part.type === "toolCall") openCalls.delete(part.id);
+            }
+            break;
+          }
           const item = assistantItem(entry.id, message, {
             timestamp: entry.timestamp,
-            ...(previousMs === undefined ? {} : { previousMs }),
+            ...(prior === undefined ? {} : { previousMs: prior }),
           });
           for (const block of item.blocks) {
             if (block.kind !== "tool") continue;
             openCalls.set(block.call.id, block.call);
             requestedAt.set(block.call.id, message.timestamp);
           }
-          const tokens = contextTokensOf(message);
-          if (tokens !== undefined) lastContextTokens = tokens;
-          lastModel = { provider: message.provider, id: message.model };
           items.push(item);
         } else if (message.role === "toolResult") {
           contentLeaf = entry.id;
@@ -860,10 +953,12 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
               entry.id,
               message,
               requestedAt.get(message.toolCallId),
+              deferToolOutput,
             );
           }
         } else if (message.role === "bashExecution") {
           contentLeaf = entry.id;
+          if (selected && !selected.has(entry.id)) break;
           items.push({
             kind: "bash",
             entryId: entry.id,
@@ -878,12 +973,12 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
             timestamp: entry.timestamp,
           });
         }
-        previousMs = message.timestamp;
         break;
       }
       case "compaction": {
         contentLeaf = entry.id;
         previousMs = entryMs(entry.timestamp);
+        if (selected && !selected.has(entry.id)) break;
         const parsed = parseCompactionSummary(entry.summary);
         items.push({
           kind: "compaction",
@@ -906,6 +1001,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
         if (entry.summary.trim() !== "") {
           contentLeaf = entry.id;
           previousMs = entryMs(entry.timestamp);
+          if (selected && !selected.has(entry.id)) break;
           items.push({
             kind: "branch_summary",
             entryId: entry.id,
@@ -918,6 +1014,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
         previousMs = entryMs(entry.timestamp);
         if (entry.display) {
           contentLeaf = entry.id;
+          if (selected && !selected.has(entry.id)) break;
           const text = contentText(entry.content);
           items.push({
             kind: "note",

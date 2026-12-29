@@ -1,3 +1,4 @@
+import { formatTimestamp } from "@web/views/transcript/shared";
 import type { LiveStatus } from "@core/ports";
 import type { AssistantItem, ToolCallView } from "@core/transcript";
 import {
@@ -16,6 +17,16 @@ import {
   fixtureCalls,
   settledItems,
 } from "./fixtures/transcript-items.ts";
+
+it("formats each timestamp relative to the local day of this render", () => {
+  const value = new Date(2025, 0, 3, 0, 5).toISOString();
+  expect(formatTimestamp(value, new Date(2025, 0, 3))).toBe("00:05");
+  expect(formatTimestamp(value, new Date(2025, 0, 4))).toBe("Jan 3 00:05");
+  expect(formatTimestamp(value, new Date(2026, 0, 3))).toBe(
+    "Jan 3, 2025 00:05",
+  );
+  expect(formatTimestamp("invalid")).toBe("");
+});
 
 const actions: ItemActions = {
   sessionId: "s1",

@@ -20,6 +20,8 @@ export type FileScope = { sessionId?: string; cwd?: string };
 
 /** Which slice of which branch a page shows. */
 export type ViewOptions = {
+  /** Renderer fetches completed result bodies separately via toolCall. */
+  deferToolOutput?: boolean;
   /** Only deliveries that render notices and editor insertions consume them (SSE). */
   consumePending?: boolean;
   /** Branch tip to view; the session's own leaf by default. */
@@ -39,7 +41,8 @@ export type SavedObservation = {
   contentLeaf: string | null;
 };
 
-export type SavedObservationOptions = SavedObservation & { through?: string };
+export type SavedObservationOptions = SavedObservation &
+  Pick<ViewOptions, "through" | "deferToolOutput">;
 
 export type SavedSessionUpdate =
   | { kind: "unchanged" }

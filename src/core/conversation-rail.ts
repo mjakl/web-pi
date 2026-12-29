@@ -49,14 +49,13 @@ export function hasBranches(entries: readonly SessionEntry[]): boolean {
 function markKind(
   entry: SessionEntry,
   starred: ReadonlySet<string>,
-  active: ReadonlySet<string>,
+  anchor: boolean,
 ): RailMark["kind"] | undefined {
   // A compaction or a summary is an anchor of the branch being read
   // (lib/session-reader.ts builds them from that branch alone). Off it, both
   // are only nodes when the graph needs one, which the structural test in
   // `conversationRail` decides: pi-web keeps prompts and stars everywhere,
   // and nothing else.
-  const anchor = active.has(entry.id);
   if (anchor && entry.type === "compaction") return "compaction";
   if (starred.has(entry.id)) return "star";
   if (entry.type === "message" && entry.message.role === "user") {
@@ -72,6 +71,38 @@ function markKind(
   return undefined;
 }
 
+/** On a single root-to-tip chain every kept mark links to the previous
+ * one. No parent, child, lane or depth indexes are needed. */
+function linearRail(
+  entries: readonly SessionEntry[],
+  starred: ReadonlySet<string>,
+): RailMark[] {
+  const marks: RailMark[] = [];
+  for (let i = entries.length - 1; i >= 0 && marks.length < MAX_MARKS; i--) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const kind = markKind(entry, starred, true);
+    if (!kind) continue;
+    const text = userMessageText(entry);
+    marks.push({
+      id: entry.id,
+      kind,
+      parentId: null,
+      targetLeafId: marks[0]?.id ?? entry.id,
+      active: true,
+      ...(text ? { preview: preview(text, PREVIEW_CHARS) } : {}),
+      lane: 0,
+      row: 0,
+    });
+  }
+  marks.reverse();
+  for (const [row, mark] of marks.entries()) {
+    mark.row = row;
+    mark.parentId = marks[row - 1]?.id ?? null;
+  }
+  return marks;
+}
+
 /**
  * Marks for one session, in lanes and rows. The active path keeps lane 0 and
  * every other branch gets a lane of its own; a mark's `targetLeafId` is the
@@ -82,7 +113,17 @@ export function conversationRail(
   entries: readonly SessionEntry[],
   leafId: string | null,
   starred: ReadonlySet<string> = new Set(),
+  branched = hasBranches(entries),
 ): RailMark[] {
+  // Earlier positions and disconnected or out-of-order histories still need
+  // the graph walk even when no two entries share a parent.
+  if (
+    !branched &&
+    leafId === entries.at(-1)?.id &&
+    entries.every((entry, i) => entry.parentId === (entries[i - 1]?.id ?? null))
+  )
+    return linearRail(entries, starred);
+
   const parents = new Map<string, string | null>();
   for (const entry of entries) parents.set(entry.id, entry.parentId);
 
@@ -95,7 +136,6 @@ export function conversationRail(
     active.add(current);
   }
 
-  const branched = hasBranches(entries);
   const childCount = new Map<string, number>();
   for (const entry of entries) {
     const parentId = entry.parentId;
@@ -105,7 +145,7 @@ export function conversationRail(
 
   const kinds = new Map<string, RailMark["kind"]>();
   for (const entry of entries) {
-    const kind = markKind(entry, starred, active);
+    const kind = markKind(entry, starred, active.has(entry.id));
     if (kind !== undefined) {
       kinds.set(entry.id, kind);
       continue;

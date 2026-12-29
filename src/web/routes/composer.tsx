@@ -407,7 +407,9 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
    */
   app.get("/sessions/:id/model-selector", async (c) => {
     const id = c.req.param("id");
-    const view = await deps.workspace.viewSession(id);
+    const view = await deps.workspace.viewSession(id, {
+      deferToolOutput: true,
+    });
     return view
       ? c.html(<ModelSelector pick={modelPick(view)} />)
       : c.notFound();
@@ -434,7 +436,9 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
         return c.text(error.message, 403);
       return c.text(errorText(error), 400);
     }
-    const view = await deps.workspace.viewSession(id);
+    const view = await deps.workspace.viewSession(id, {
+      deferToolOutput: true,
+    });
     if (!view) return c.notFound();
     return c.html(<ModelSelector pick={modelPick(view)} />);
   });
@@ -546,6 +550,7 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
         let resetHandoff = false;
         try {
           view = await deps.workspace.viewSession(id, {
+            deferToolOutput: true,
             // A missing saved window must not consume notices before its
             // fallback can render them. The next frame consumes a valid handoff.
             consumePending: !savedHandoff,
@@ -567,6 +572,7 @@ export function composerRoutes(app: WebApp, ctx: RouteContext): void {
           // just as the ordinary cursor path does after a rewind or navigation.
           resetHandoff = true;
           view = await deps.workspace.viewSession(id, {
+            deferToolOutput: true,
             consumePending: true,
           });
         }

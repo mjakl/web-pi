@@ -1165,6 +1165,103 @@ button.extension-widget-trigger:focus-visible {
   display: none;
 }
 
+/* Keep the input and toolbar in view even as the stream replaces the
+   queue. Let banners and attachment strips scroll in the remaining space. */
+@container composing (max-height: 500px) {
+  .chat-composer > .extension-status-shelf {
+    max-height: 0;
+    border: 0;
+    overflow: clip;
+  }
+  .extension-widget-triggers,
+  .extension-processes-button {
+    display: none;
+  }
+}
+@container composing (240px < height <= 500px) {
+  .chat-composer,
+  .chat-input,
+  .composer-column,
+  .composer-input-host,
+  .composer-surface {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .composer-column {
+    width: 100%;
+  }
+  #status,
+  .composer-recovery,
+  .composer-submission-status,
+  .composer-shell-mode,
+  .composer-image-previews,
+  .composer-dictation-status.is-error {
+    max-height: 20cqh;
+    overflow: auto;
+  }
+  .composer-image-previews {
+    flex-wrap: nowrap;
+    padding: var(--space-2);
+  }
+  .composer-textarea {
+    min-height: 1lh;
+  }
+}
+
+/* A landscape keyboard can leave just one line between Safari's bars.
+   Keep the real textarea and primary action side by side, including Stop
+   and Steer. Ancillary controls return as soon as the keyboard closes. */
+@container composing (max-height: 240px) {
+  .chat-input {
+    padding: clamp(0px, 50cqh - 23px, var(--space-2)) var(--space-4);
+  }
+  .composer-surface {
+    display: flex;
+    align-items: center;
+    padding: 0 var(--space-1) 0 var(--space-5);
+  }
+  .composer-textarea {
+    min-width: 0;
+    min-height: 1lh;
+    /* A long draft can show two complete lines beside a 44px Send. */
+    line-height: 1.35;
+    max-height: min(100cqh - 2px, max(2lh, 35cqh));
+    padding-bottom: 0;
+  }
+  .composer-toolbar {
+    flex-shrink: 0;
+    margin-top: 0;
+  }
+  .composer-dictation-actions > button {
+    height: min(44px, 100cqh - 2px);
+    min-height: 0;
+    min-width: 44px;
+  }
+  #composer
+    .composer-surface
+    .composer-toolbar
+    > :not(.composer-dictation-actions),
+  .composer-dictation-actions
+    > .composer-dictation:has([data-dictation-icon="idle"]:not([hidden])),
+  .composer-image-previews,
+  .composer-skill-chips,
+  .composer-queue,
+  .composer-shell-mode {
+    display: none;
+  }
+  /* Keep announcements live without reserving rows or covering Send. */
+  #status,
+  .composer-submission-status,
+  .composer-dictation-status,
+  .chat-notices {
+    position: absolute;
+    max-height: 0;
+    overflow: clip;
+    padding: 0;
+    margin: 0;
+  }
+}
 /* The outgoing composer is inert. Only the named destination draft can
    accept input until its real composer, attachments and actions arrive. */
 .chat-window:has(+ .opening-draft) .chat-composer {

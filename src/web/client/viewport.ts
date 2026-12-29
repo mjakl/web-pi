@@ -38,6 +38,7 @@ export function setUpViewport(): void {
       layoutHeight: root.clientHeight,
       viewportHeight: viewport.height,
     });
+    root.classList.toggle("is-keyboard-pinned", use);
     if (use) {
       root.style.setProperty(HEIGHT, `${String(viewport.height)}px`);
       // Safari can pan the visual viewport within the layout viewport even

@@ -1447,6 +1447,43 @@ button.shell-branch-row:not(:disabled):hover,
   overflow-y: auto;
 }
 
+/* Query the pinned session, not the layout viewport behind the keyboard.
+   Only change the shell while editing the draft, never for a menu filter. */
+.is-keyboard-pinned .shell-session-region:has(.composer-textarea:focus) {
+  container: composing / size;
+}
+/* With interactive-widget=resizes-content there is no separate pin. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .shell-session-region:has(.composer-textarea:focus) {
+    container: composing / size;
+  }
+}
+@container composing (max-height: 500px) {
+  /* Let the folder picker scroll in the space left above the composer. */
+  .chat-window.is-empty {
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: clip;
+  }
+  .chat-window.is-empty::after {
+    content: none;
+  }
+  .chat-empty {
+    padding-top: 0;
+  }
+}
+@container composing (max-height: 240px) {
+  .chat-empty h1,
+  .new-session-directory-label,
+  .new-session-directory .directory-favorites {
+    display: none;
+  }
+}
+@container composing (max-height: 140px) {
+  .shell-top-bar {
+    display: none;
+  }
+}
+
 .chat-window:has(.chat-minimap.is-expanded) {
   --conversation-rail-width: min(
     var(--expanded-conversation-rail-width, 36px),

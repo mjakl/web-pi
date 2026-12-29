@@ -14,6 +14,8 @@ import { ExplorerSection } from "./Files.tsx";
 import {
   ActiveDotIcon,
   BranchBadgeIcon,
+  CloseIcon,
+  ExpandViewIcon,
   MoreDotsIcon,
   PlusIcon,
   SettingsSectionIcon,
@@ -94,6 +96,59 @@ function RowMenu({ summary, metadata }: Row) {
   );
 }
 
+/** Inspection rows have no actions. Reveal their full identity without navigating. */
+function SessionDetails({
+  summary,
+  title,
+}: {
+  summary: SessionSummary;
+  title: string;
+}) {
+  const id = `row-details-${summary.id}`;
+  return (
+    <>
+      <button
+        type="button"
+        class="session-details-trigger"
+        popovertarget={id}
+        aria-label={`Session details for ${title}`}
+        title="Session details"
+      >
+        <ExpandViewIcon />
+      </button>
+      <div
+        id={id}
+        class="session-row-details menu-surface"
+        popover="auto"
+        role="group"
+        aria-label="Session details"
+        tabindex={-1}
+        autofocus
+      >
+        <strong>{title}</strong>
+        <dl>
+          <dt>
+            {summary.cwdAvailable === false
+              ? "Working directory unavailable"
+              : "Working directory"}
+          </dt>
+          <dd>{summary.cwd}</dd>
+          {summary.branch !== undefined && (
+            <>
+              <dt>
+                {summary.isWorktree === true ? "Worktree branch" : "Branch"}
+              </dt>
+              <dd>{summary.branch}</dd>
+            </>
+          )}
+          <dt>Last modified</dt>
+          <dd>{summary.modifiedAt}</dd>
+        </dl>
+      </div>
+    </>
+  );
+}
+
 /** The row while it is being renamed: pi-web swaps the whole row for an input. */
 export function RenameRow({ summary, metadata }: Row) {
   const id = summary.id;
@@ -107,6 +162,9 @@ export function RenameRow({ summary, metadata }: Row) {
       hx-target="this"
       hx-swap="outerHTML"
     >
+      <span id={`session-name-${id}`} hidden>
+        {title}
+      </span>
       <input
         name="name"
         value={metadata.name ?? summary.name ?? ""}
@@ -155,7 +213,7 @@ export function SessionRow({
     >
       <a href={`/sessions/${id}`} class="session-row-link">
         {inspectionOnly ? null : <SessionIndicator summary={summary} />}
-        <div title={title} class="session-row-title">
+        <div id={`session-name-${id}`} title={title} class="session-row-title">
           <span class="session-title-text">{title}</span>
         </div>
         <div
@@ -219,7 +277,9 @@ export function SessionRow({
             row re-rendered on its own does not know its position — so
             client/sidebar.ts fills this in and decides what shows. */}
         <kbd class="session-shortcut" aria-hidden="true" hidden />
-        {inspectionOnly ? null : (
+        {inspectionOnly ? (
+          <SessionDetails summary={summary} title={title} />
+        ) : (
           <button
             type="button"
             class="session-menu-trigger"
@@ -258,14 +318,21 @@ function SessionNode({
           data-parent-session-id={summary.id}
           open={children !== undefined}
         >
-          <summary class="session-children-toggle">
+          {/* Reference the row's current name, even after a row-only rename. */}
+          <summary
+            class="session-children-toggle"
+            aria-labelledby={`child-count-${summary.id} session-name-${summary.id}`}
+          >
             <span class="session-children-closed" aria-hidden="true">
               ▸
             </span>
             <span class="session-children-open" aria-hidden="true">
               ▾
             </span>
-            {`${String(childCount)} ${childCount === 1 ? "sub-session" : "sub-sessions"}`}
+            <span id={`child-count-${summary.id}`} aria-hidden="true">
+              {plural(childCount, "sub-session")}
+              <span class="sr-only"> under</span>
+            </span>
           </summary>
           <div class="session-subtree">
             {children === undefined ? (
@@ -392,7 +459,8 @@ export function StarredFilter({ active = false }: { active?: boolean }) {
       id="starred-filter"
       type="button"
       class="sidebar-icon-button sidebar-starred-filter"
-      aria-label="Only sessions with starred answers"
+      aria-label="Starred only: sessions with starred answers"
+      aria-controls="session-nav"
       aria-pressed={active ? "true" : "false"}
       title={
         active ? "Show all sessions" : "Only sessions with starred answers"
@@ -402,11 +470,21 @@ export function StarredFilter({ active = false }: { active?: boolean }) {
       hx-swap="outerHTML"
       hx-sync="#sidebar:replace"
     >
-      <span class="sidebar-filter-idle">
-        <StarIcon size={16} filled={active} />
-      </span>
+      {active ? (
+        <>
+          <StarIcon size={12} filled />
+          Starred only
+          <span class="sidebar-filter-idle">
+            <CloseIcon size={12} />
+          </span>
+        </>
+      ) : (
+        <span class="sidebar-filter-idle">
+          <StarIcon size={16} />
+        </span>
+      )}
       <span class="sidebar-filter-pending" aria-hidden="true">
-        <SpinnerIcon size={16} />
+        <SpinnerIcon size={active ? 12 : 16} />
       </span>
     </button>
   );

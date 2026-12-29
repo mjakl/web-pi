@@ -13,7 +13,6 @@ import { setUpNotifications } from "./notify.ts";
 import { setUpPreferences } from "./preferences.ts";
 import { setUpPush } from "./push.ts";
 import { setUpResize } from "./resize.ts";
-import { displayedCwd, displayedSessionId } from "./navigation.ts";
 import { setUpTheme } from "./theme.ts";
 import { setUpToasts } from "./toasts.ts";
 import { isTextEntry, setUpViewport } from "./viewport.ts";
@@ -27,27 +26,45 @@ function sidebar(): HTMLElement | null {
   return document.getElementById("session-sidebar");
 }
 
-/**
- * pi-web's title: the folder on screen, then the product. Only a folder this
- * page load actually opened counts — a session, or a folder named in the URL
- * — because pi-web builds the title from `activeCwd`, which stays null on the
- * restored index and new-session views (AppShell.tsx L1096).
- */
-function setUpTitle(): void {
-  const opened =
-    displayedSessionId() !== "" ||
-    new URLSearchParams(location.search).has("cwd");
-  const name = baseName(displayedCwd());
-  document.title = name === "" || !opened ? "web-pi" : `${name} - web-pi`;
+/** The header survives renames, but a new main starts a fresh tab identity. */
+function setUpTitle(main: HTMLElement, signal: AbortSignal): void {
+  const session = main.dataset["sessionId"];
+  const header = session
+    ? document.querySelector<HTMLElement>("#top-bar .shell-session-title")
+    : null;
+  const folder =
+    session || new URLSearchParams(location.search).has("cwd")
+      ? baseName(main.dataset["cwd"] ?? "")
+      : "";
+  // setTitle lasts until the extension replaces it or we leave this session.
+  let override: string | undefined;
+  const update = () => {
+    const title = header?.textContent.trim();
+    if (header && title && header.title !== title) header.title = title;
+    override =
+      main.querySelector<HTMLElement>("#extension-title")?.dataset["title"] ??
+      override;
+    const next =
+      override ?? [title, folder, "web-pi"].filter(Boolean).join(" - ");
+    if (document.title !== next) document.title = next;
+  };
+  update();
+  header?.addEventListener("htmx:after:settle", update, { signal });
+  main
+    .querySelector("#status")
+    ?.addEventListener("htmx:after:settle", update, { signal });
 }
 
 export function closeMobileSidebar(): void {
   if (matchMedia("(max-width: 640px)").matches) setSidebarOpen(false);
 }
 
-function setSidebarOpen(open: boolean): void {
+function setSidebarOpen(open: boolean, moveFocus = false): void {
   const element = sidebar();
   if (!element) return;
+  const restore =
+    !open && (moveFocus || element.contains(document.activeElement));
+  element.inert = !open;
   element.classList.toggle("sidebar-open", open);
   element.classList.toggle("sidebar-closed", !open);
   const toggle = document.getElementById("sidebar-toggle");
@@ -67,15 +84,33 @@ function setSidebarOpen(open: boolean): void {
   backdrop?.classList.toggle("is-open", open);
   const handle = document.querySelector<HTMLElement>(".sidebar-resize-handle");
   if (handle) handle.hidden = !open;
+  if (restore) toggle?.focus({ preventScroll: true });
+  else if (open && moveFocus)
+    element
+      .querySelector<HTMLElement>("button:not(:disabled), a[href]")
+      ?.focus({ preventScroll: true });
 }
 
 /**
  * The drawer starts closed on a phone. `.sidebar-mobile-pending` holds it off
  * screen until this runs, so the first paint never slides it away.
  */
-function mountSidebar(element: HTMLElement): void {
-  const mobile = matchMedia("(max-width: 640px)").matches;
-  setSidebarOpen(!mobile);
+function mountSidebar(element: HTMLElement, signal: AbortSignal): void {
+  const mobile = matchMedia("(max-width: 640px)");
+  setSidebarOpen(!mobile.matches);
+  // When rotating back to portrait, the adjacent column becomes an overlay.
+  // Don't let it cover a draft that still has the keyboard.
+  mobile.addEventListener(
+    "change",
+    () => {
+      if (
+        mobile.matches &&
+        document.activeElement?.matches("#composer-text, .opening-draft")
+      )
+        setSidebarOpen(false);
+    },
+    { signal },
+  );
   element.classList.remove("sidebar-mobile-pending");
 }
 
@@ -202,11 +237,33 @@ function setUpTopPanels(): void {
 }
 
 function setUpShortcuts(): void {
+  // The drawer covers the composer, which also handles Escape. Give native
+  // dialogs/popovers and the higher file overlay first refusal.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !sidebar()?.classList.contains("sidebar-open") ||
+        !matchMedia("(max-width: 640px)").matches ||
+        somethingOpen() ||
+        document.querySelector("#file-panel.right-panel-open")
+      )
+        return;
+      event.preventDefault();
+      setSidebarOpen(false, true);
+    },
+    true,
+  );
   document.addEventListener("keydown", (event) => {
     // Escape inside a field is the composer's: it closes a menu first.
     if (event.key === "Escape") {
       if (
         !event.defaultPrevented &&
+        !event.repeat &&
+        !event.isComposing &&
         !isTextEntry(event.target) &&
         !somethingOpen()
       )
@@ -404,6 +461,15 @@ function mountModelSettings(form: HTMLElement, signal: AbortSignal): void {
     },
     { signal },
   );
+  // Filtering is local. Enter in a search field would otherwise activate
+  // the form's first submit button and write global model preferences.
+  filter?.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+    },
+    { signal },
+  );
   filter?.addEventListener("input", updateVisibility, { signal });
 }
 
@@ -433,8 +499,11 @@ export function setUpShell(): void {
     if (!(target instanceof Element)) return;
     if (target.closest("#page-refresh")) location.reload();
     else if (target.closest("#sidebar-toggle")) {
-      setSidebarOpen(!(sidebar()?.classList.contains("sidebar-open") ?? false));
+      setSidebarOpen(
+        !(sidebar()?.classList.contains("sidebar-open") ?? false),
+        event.detail === 0 || matchMedia("(max-width: 640px)").matches,
+      );
     } else if (target.closest(".sidebar-overlay-backdrop"))
-      setSidebarOpen(false);
+      setSidebarOpen(false, true);
   });
 }

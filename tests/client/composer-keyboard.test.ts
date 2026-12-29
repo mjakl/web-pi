@@ -30,6 +30,8 @@ async function setup(menu: MenuKind, width: number) {
         ),
       );
     }
+    if (url.includes("/file-completion"))
+      return json({ matches: [{ path: "./src", isDir: true }] });
     return json({ files: ["file.ts", "file2.ts"] });
   });
   mount(
@@ -51,6 +53,15 @@ async function setup(menu: MenuKind, width: number) {
   expect(menuElement.hidden).toBe(false);
   return { submits, initial, menuElement };
 }
+
+it("does not run a command when Enter repeats into a newly mounted composer", async () => {
+  const { submits, initial } = await setup("builtin", 1024);
+  expect(keydown(area(), "Enter", { repeat: true }).defaultPrevented).toBe(
+    true,
+  );
+  expect(area().value).toBe(initial);
+  expect(submits).not.toHaveBeenCalled();
+});
 
 type DispatchCase = {
   name: string;
@@ -211,3 +222,46 @@ for (const menu of ["slash", "at", "builtin"] as const) {
       });
   });
 }
+
+describe("changing completion queries", () => {
+  it.each([
+    ["slash", "/re", "/reload ", 80],
+    ["at", "look @./sr", "look @./src/", 150],
+  ] as const)(
+    "retires old %s rows before the debounce and reserves completion keys",
+    async (menu, draft, completion, delay) => {
+      const { submits, menuElement } = await setup(menu, 1024);
+      const previous = menuElement.querySelector("[data-active]");
+      expect(previous).not.toBeNull();
+      type(area(), draft);
+      await vi.advanceTimersByTimeAsync(30);
+      previous?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      expect(area().value).toBe(draft);
+      expect(keydown(area(), "Tab").defaultPrevented).toBe(true);
+      expect(area().value).toBe(draft);
+      expect(
+        keydown(area(), "Enter", { shiftKey: true }).defaultPrevented,
+      ).toBe(false);
+      expect(keydown(area(), "Enter").defaultPrevented).toBe(true);
+      expect(submits).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(delay - 30);
+      expect(area().value).toBe(draft);
+      keydown(area(), "Tab");
+      expect(area().value).toBe(completion);
+    },
+  );
+
+  it("allows sends for exact built-ins and settled misses, not a pending first lookup", async () => {
+    const { submits } = await setup("slash", 1024);
+    keydown(area(), "Escape");
+    type(area(), "/zzz");
+    keydown(area(), "Enter");
+    expect(submits).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(80);
+    keydown(area(), "Enter");
+    expect(submits).toHaveBeenCalledOnce();
+    type(area(), "/compact");
+    keydown(area(), "Enter");
+    expect(submits).toHaveBeenCalledTimes(2);
+  });
+});

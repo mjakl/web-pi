@@ -11,6 +11,7 @@ import { requestContext } from "./htmx.ts";
 import type { HtmxRequestCtx } from "htmx.org";
 import { openDialog } from "./dialogs.ts";
 import { openSubmittedSession } from "./navigation.ts";
+import { observeAcceptedSubmission } from "./saved-session.ts";
 import { showToast } from "./toasts.ts";
 
 const CHANGED = "web-pi:submissions-changed";
@@ -255,12 +256,25 @@ function pump(lane: Lane, origin: string): void {
           release(!!lane.id);
           return;
         } else if ("accepted" in receipt) {
+          if (!response.ok || !lane.id) throw new Error(UNCONFIRMED);
+          // Commands can finish without a turn. Still check for ownership,
+          // but never leave a command waiting for a message that won't arrive.
+          const text = job.body.get("text");
+          observeAcceptedSubmission({
+            id: lane.id,
+            prompt:
+              job.body.has("attachments[]") ||
+              typeof text !== "string" ||
+              !text.trimStart().startsWith("/"),
+          });
           if (receipt.notice && job.current())
             showToast(receipt.notice, "info");
           if (receipt.dialog && job.current()) openDialog(receipt.dialog);
           if (receipt.location) {
             if (job.unchanged())
-              openSubmittedSession(receipt.location, { focus: job.focused() });
+              void openSubmittedSession(receipt.location, {
+                focus: job.focused(),
+              });
             else showToast("Session cloned. Open it from the sidebar.", "info");
             document.dispatchEvent(new Event("web-pi:sidebar-refresh"));
           }
@@ -297,7 +311,14 @@ async function* receipts(
       while ((end = buffer.indexOf("\n")) !== -1) {
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + 1);
-        yield JSON.parse(line) as SubmissionReceipt;
+        const receipt: unknown = JSON.parse(line);
+        if (
+          !receipt ||
+          typeof receipt !== "object" ||
+          ("accepted" in receipt && receipt.accepted !== true)
+        )
+          throw new Error(UNCONFIRMED);
+        yield receipt as SubmissionReceipt;
       }
     }
   } finally {
@@ -348,16 +369,18 @@ export function submitCopy(
 
 export function watchSubmissions(
   form: HTMLElement,
-  lane: Lane,
+  activeLane: () => Lane,
   origin: string,
   empty: () => boolean,
   restore: (body: FormData) => void,
   signal: AbortSignal,
 ): () => void {
+  const owner = form.closest("main[data-saved-session]");
   const status = form.querySelector("#composer-sending");
   const list = form.querySelector<HTMLElement>("#composer-recovery");
   const rows = new Map<Recovery, HTMLElement>();
   function paint(): void {
+    const lane = activeLane();
     if (status) {
       const waiting = lane.waiting.length;
       const label = lane.posting
@@ -366,7 +389,9 @@ export function watchSubmissions(
           : "Sending…"
         : lane.copying
           ? "Copying answer…"
-          : "";
+          : owner?.hasAttribute("data-awaiting-prompt")
+            ? "Updating conversation…"
+            : "";
       if (status.textContent !== label) status.textContent = label;
     }
     if (!list) return;
@@ -429,6 +454,7 @@ export function watchSubmissions(
     }
     list.hidden = entries.length === 0;
   }
+  owner?.addEventListener("web-pi:saved-updated", paint, { signal });
   document.addEventListener(CHANGED, paint, { signal });
   paint();
   return paint;

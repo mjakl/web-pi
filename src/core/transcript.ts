@@ -7,7 +7,7 @@ import {
   type ProcessToolView,
   type ProcessUpdateView,
 } from "./processes.ts";
-import { pageItems } from "./turns.ts";
+import { pageItems, type HistoryWindow } from "./turns.ts";
 import { isSafeHttpUrl } from "./linkify.ts";
 import type { SkillSelection } from "./ports.ts";
 import {
@@ -842,6 +842,7 @@ export function projectPage(
   branch: readonly SessionEntry[],
   options: {
     before?: string;
+    window?: HistoryWindow;
     through?: string;
     after?: string;
     deferToolOutput?: boolean;
@@ -852,6 +853,7 @@ export function projectPage(
     return {
       ...projectTranscript(branch, { selected: new Set() }),
       hasMore: false,
+      nextId: undefined,
       oldestId: undefined,
       reset: false,
     };

@@ -776,6 +776,45 @@
   position: relative;
 }
 
+.chat-window[aria-busy="true"] {
+  opacity: 0.32;
+}
+.shell-navigation-status {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-raised);
+  display: grid;
+  place-items: center;
+  padding: var(--space-8);
+  pointer-events: none;
+}
+.shell-navigation-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  max-width: min(100%, 48ch);
+  min-width: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.shell-navigation-progress .pi-spinner {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.shell-navigation-progress span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .shell-top-bar {
   flex-shrink: 0;
   background: var(--bg-panel);
@@ -791,8 +830,29 @@
   padding-top: env(safe-area-inset-top);
 }
 
-.shell-session-title {
+.shell-session-title,
+.shell-stats-icon {
   display: none;
+}
+
+/* The sidebar and file panel can leave a narrow conversation even on a
+   wide desktop. Give the title the space left by the controls, not vice versa. */
+@media (min-width: 641px) {
+  .shell-top-bar:has(.shell-session-title[data-session-id]) {
+    container: desktop-bar / inline-size;
+  }
+  .shell-session-title[data-session-id] {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: var(--space-6);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
 }
 
 .shell-top-bar-row {
@@ -1039,9 +1099,11 @@ button.shell-branch-row:not(:disabled):hover,
   white-space: nowrap;
   color: var(--text-muted);
 }
+.shell-stats-icon.is-critical,
 .mobile-session-context.is-critical {
   color: var(--danger);
 }
+.shell-stats-icon.is-warn,
 .mobile-session-context.is-warn {
   color: var(--warning);
 }
@@ -1197,6 +1259,56 @@ button.shell-branch-row:not(:disabled):hover,
     display: block;
   }
 }
+@container desktop-bar (max-width: 860px) {
+  .shell-session-stats:has([data-context-readout]) .mobile-session-stat-io,
+  .shell-cache-read,
+  .project-trust-badge > span {
+    display: none;
+  }
+}
+@container desktop-bar (max-width: 660px) {
+  .shell-top-bar-tab {
+    width: 36px;
+    padding: 0;
+  }
+  .shell-top-bar-tab > span:not(.shell-panel-icon) {
+    display: none;
+  }
+  .shell-branches-trigger > svg {
+    display: block;
+  }
+}
+@container desktop-bar (max-width: 520px) {
+  .shell-top-bar-row .shell-session-stats {
+    justify-content: center;
+    min-width: 32px;
+    padding: 0;
+  }
+  .shell-session-stats > :not(.shell-stats-icon) {
+    display: none;
+  }
+  .shell-stats-icon {
+    display: flex;
+  }
+}
+@container desktop-bar (max-width: 360px) {
+  .shell-top-bar-row:has(.shell-session-stats) {
+    flex-wrap: wrap;
+    height: auto;
+
+    .shell-session-title {
+      order: 1;
+      flex-basis: 100%;
+      padding: 0 var(--space-4) var(--space-3);
+    }
+    .shell-top-bar-tabs,
+    .shell-top-bar-tab,
+    .shell-session-stats,
+    .project-trust-badge {
+      height: 36px;
+    }
+  }
+}
 @media (max-width: 640px) {
   .shell-session-title {
     display: block;
@@ -1333,6 +1445,43 @@ button.shell-branch-row:not(:disabled):hover,
 .chat-window.is-empty {
   grid-template-rows: minmax(min-content, 1fr) auto minmax(0, 1fr);
   overflow-y: auto;
+}
+
+/* Query the pinned session, not the layout viewport behind the keyboard.
+   Only change the shell while editing the draft, never for a menu filter. */
+.is-keyboard-pinned .shell-session-region:has(.composer-textarea:focus) {
+  container: composing / size;
+}
+/* With interactive-widget=resizes-content there is no separate pin. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .shell-session-region:has(.composer-textarea:focus) {
+    container: composing / size;
+  }
+}
+@container composing (max-height: 500px) {
+  /* Let the folder picker scroll in the space left above the composer. */
+  .chat-window.is-empty {
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: clip;
+  }
+  .chat-window.is-empty::after {
+    content: none;
+  }
+  .chat-empty {
+    padding-top: 0;
+  }
+}
+@container composing (max-height: 240px) {
+  .chat-empty h1,
+  .new-session-directory-label,
+  .new-session-directory .directory-favorites {
+    display: none;
+  }
+}
+@container composing (max-height: 140px) {
+  .shell-top-bar {
+    display: none;
+  }
 }
 
 .chat-window:has(.chat-minimap.is-expanded) {

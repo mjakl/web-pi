@@ -1,7 +1,9 @@
 import { COOKIE_MAX_AGE, CWD_COOKIE, SESSION_COOKIE } from "@core/cookies";
+import { baseName } from "@core/file-types";
 import { settingsUrl } from "@web/settings-url";
 import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { requestContext, swapTasks } from "./htmx.ts";
+import { openDestinationDraft } from "./opening-draft.ts";
 import { setUpRegion } from "./lifecycle.ts";
 import { closeMobileSidebar } from "./shell.ts";
 import {
@@ -37,6 +39,68 @@ function sessionTarget(ctx: HtmxRequestCtx): boolean {
   return ctx.target?.id === "session-region";
 }
 
+export const OPENING_SESSION_EVENT = "web-pi:opening-session";
+
+function openingLabel(
+  url: URL,
+  id: string | undefined,
+  source?: Element,
+): string {
+  if (id) {
+    const title = document
+      .getElementById(`row-${id}`)
+      ?.querySelector(".session-title-text")?.textContent;
+    return `Opening ${title ?? id}…`;
+  }
+  if (url.pathname === "/new") {
+    const cwd = url.searchParams.get("cwd");
+    return cwd
+      ? `Opening new conversation in ${baseName(cwd) || cwd}…`
+      : "Opening new conversation…";
+  }
+  if (url.pathname.endsWith("/navigate")) {
+    const title = source?.querySelector(".shell-branch-row > span")?.firstChild
+      ?.textContent;
+    return title ? `Switching branch: ${title}…` : "Switching branch…";
+  }
+  if (url.pathname.endsWith("/rewind")) return "Rewinding conversation…";
+  if (url.pathname.endsWith("/delete")) return "Deleting conversation…";
+  if (url.pathname === "/workspaces/validate") return "Checking folder…";
+  return "Creating conversation…";
+}
+
+// Leave the sidebar, notices and extension dialogs (which may be needed to
+// finish switching branches) available, not the outgoing conversation.
+function setPending(url?: URL, source?: Element): void {
+  const chat = document.querySelector<HTMLElement>(
+    "#session-region .chat-window",
+  );
+  if (!chat) return;
+  if (url) {
+    // Blur before requesting focus for the destination; a later focusout
+    // from making the editor inert would cancel that request.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && chat.contains(active)) active.blur();
+    chat.setAttribute("aria-busy", "true");
+  } else chat.removeAttribute("aria-busy");
+  chat.inert = !!url;
+  const id = url && /^\/sessions\/([^/]+)$/.exec(url.pathname)?.[1];
+  const progress = document.querySelector<HTMLElement>(
+    ".shell-navigation-progress",
+  );
+  const label = progress?.querySelector("span");
+  if (progress && label) {
+    progress.hidden = !url;
+    label.textContent = url ? openingLabel(url, id, source) : "";
+  }
+  if (id !== chat.dataset["openingSession"]) {
+    document.querySelector(".opening-draft")?.remove();
+    if (id) chat.dataset["openingSession"] = id;
+    else delete chat.dataset["openingSession"];
+    document.dispatchEvent(new Event(OPENING_SESSION_EVENT));
+  }
+}
+
 let intent = 0;
 
 /** Release active microphone work as soon as navigation is admitted. */
@@ -54,10 +118,10 @@ const submittedNavigations = new WeakMap<Event, SubmittedNavigation>();
 export function openSubmittedSession(
   path: string,
   options: SubmittedNavigation,
-): void {
+): Promise<void> {
   const event = new Event("web-pi:submission-navigation");
   submittedNavigations.set(event, options);
-  void htmx()
+  return htmx()
     .ajax("GET", path, {
       event,
       source: "#session-region",
@@ -83,6 +147,59 @@ export function setUpNavigation(): void {
     !displayedSessionId()
   )
     history.replaceState(history.state, "", displayedUrl());
+
+  const restores: number[] = [];
+  function supersede(): void {
+    closeMobileSidebar();
+    intent += 1;
+    document.dispatchEvent(new Event(NAVIGATION_INTENT_EVENT));
+    cancelSessionInputFocus();
+    focusRedirect = undefined;
+    cancel?.();
+    cancel = undefined;
+    latest = undefined;
+  }
+
+  // Mirror the vendored HTMX history adapter. Navigation API traversals
+  // that it won't intercept (especially Back from a #heading) have no
+  // corresponding restore event to release the editor or drain our queue.
+  const firefox = /Firefox\/(\d+)/.exec(navigator.userAgent)?.[1];
+  let skippedTraversal = false;
+  if (!firefox || Number(firefox) >= 159) {
+    window.navigation?.addEventListener("navigate", (event) => {
+      skippedTraversal =
+        event.navigationType !== "traverse" ||
+        event.hashChange ||
+        !event.canIntercept;
+    });
+  }
+  // HTMX defers restoration one tick after the URL changes. Protect the
+  // outgoing draft now, and don't let a deferred restore undo a newer pick.
+  window.addEventListener("popstate", (event) => {
+    if (skippedTraversal) return;
+    const state = event.state as { htmx?: boolean } | null;
+    if (!state?.htmx || !document.getElementById("session-region")) return;
+    supersede();
+    restores.push(intent);
+    setPending(new URL(location.href));
+  });
+  document.addEventListener("htmx:before:history:restore", (event) => {
+    if (!document.getElementById("session-region")) return;
+    // Several popstates can precede their timers. Only admit the last: HTMX
+    // aborts the previous restore before each of these events, even on veto.
+    const restore = restores.shift();
+    if (restore !== intent) {
+      event.preventDefault();
+      return;
+    }
+    // Admission runs synchronously. A veto at restore, config or request
+    // leaves no admitted owner to release the lock in finally:request.
+    queueMicrotask(() => {
+      if (restore !== intent) return;
+      setPending();
+      history.replaceState(history.state, "", displayedUrl());
+    });
+  });
 
   document.addEventListener("click", (event) => {
     if (
@@ -114,19 +231,13 @@ export function setUpNavigation(): void {
     )
       return;
     event.preventDefault();
-    closeMobileSidebar();
-    intent += 1;
-    document.dispatchEvent(new Event(NAVIGATION_INTENT_EVENT));
-    cancelSessionInputFocus();
-    focusRedirect = undefined;
-    const canceledHistory =
-      latest?.request.headers["HX-History-Restore-Request"] === "true";
-    cancel?.();
-    cancel = undefined;
-    latest = undefined;
+    const canceled = latest !== undefined || restores.at(-1) === intent;
+    supersede();
+    setPending();
     if (url.pathname === `/sessions/${displayedSessionId()}` && !url.search) {
-      // Back/Forward changes the address before its replacement view arrives.
-      if (canceledHistory && location.pathname !== url.pathname)
+      // Back/Forward may already have changed the address, even when the
+      // request we're canceling was a subsequent sidebar pick.
+      if (canceled && location.pathname !== url.pathname)
         history.replaceState(history.state, "", displayedUrl());
       return;
     }
@@ -136,13 +247,19 @@ export function setUpNavigation(): void {
       swap: "outerHTML",
       push: url.pathname + url.search,
     });
+    openDestinationDraft(link);
   });
 
   document.addEventListener("htmx:config:request", (event) => {
     const ctx = requestContext(event);
     const id = displayedSessionId();
-    if (sessionTarget(ctx))
+    if (sessionTarget(ctx)) {
       ctx.request.headers["HX-Target"] = "div#session-region";
+      // Otherwise consecutive restores queue on body (queue first), dropping
+      // the newest Back/Forward before it can supersede an earlier request.
+      if (ctx.request.headers["HX-History-Restore-Request"] === "true")
+        ctx.sourceElement = ctx.target;
+    }
     ctx.request.headers["X-Web-Pi-Session"] = id;
     // A header cannot carry characters above U+00FF; the server decodes it.
     ctx.request.headers["X-Web-Pi-Cwd"] = encodeURIComponent(displayedCwd());
@@ -176,12 +293,15 @@ export function setUpNavigation(): void {
       url.pathname === `/sessions/${displayedSessionId()}/delete` ||
       /^\/sessions\/[^/]+\/(rewind|navigate)$/.test(url.pathname)
     ) {
+      const submission =
+        ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent);
+      // A first send promotes the same editor and submission lane. It must
+      // still accept edits and follow-ups while its session page loads.
+      setPending(submission?.promote ? undefined : url, ctx.sourceElement);
       // HX-Location continues the same opening operation, including any
       // interaction that canceled focus while session creation was loading.
       if (url.href !== focusRedirect) {
         cancelSessionInputFocus();
-        const submission =
-          ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent);
         if (
           (sessionTarget(ctx) || createsSession) &&
           submission?.focus !== false
@@ -242,10 +362,15 @@ export function setUpNavigation(): void {
     document.addEventListener(name, rejectObsolete);
   document.addEventListener("htmx:before:swap", (event) => {
     if (event.defaultPrevented) return;
-    const { sourceEvent, sourceElement } = requestContext(event);
+    const ctx = requestContext(event);
+    if (!ctx || ctx !== latest) return;
+    if (document.activeElement?.matches(".opening-draft"))
+      requestSessionInputFocus();
     const promote =
-      sourceEvent && submittedNavigations.get(sourceEvent)?.promote;
-    if (!promote && !sourceElement?.matches(".shell-branch-row")) return;
+      ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent)?.promote;
+    const path = new URL(ctx.request.action, location.href).pathname;
+    if (!promote && path !== `/sessions/${displayedSessionId()}/navigate`)
+      return;
     const tasks = swapTasks(event) as {
       type: string;
       fragment: DocumentFragment;
@@ -303,6 +428,24 @@ export function setUpNavigation(): void {
         "Could not open that conversation. Your current conversation is still here.",
       );
     }
+  });
+  document.addEventListener("htmx:finally:request", (event) => {
+    const ctx = requestContext(event);
+    // Includes no-swap refusals and aborts, but never let an obsolete request
+    // unlock its successor (including HX-Location's follow-up GET).
+    if (!ctx || ctx !== latest) return;
+    latest = undefined;
+    cancel = undefined;
+    focusRedirect = undefined;
+    // A successful swap removed the outgoing chat and owns its focus.
+    if (!document.querySelector("#session-region .chat-window[inert]")) return;
+    setPending();
+    cancelSessionInputFocus();
+    if (
+      ctx.request.headers["HX-History-Restore-Request"] === "true" &&
+      location.pathname + location.search !== displayedUrl()
+    )
+      history.replaceState(history.state, "", displayedUrl());
   });
   setUpRegion("main[data-cwd]", (main) => {
     const settingsLink = document.querySelector<HTMLAnchorElement>(

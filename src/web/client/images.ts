@@ -215,6 +215,13 @@ export function setUpImages(
         .filter((file) => file !== null);
       if (files.length === 0) return;
       event.preventDefault();
+      if (owner instanceof Element && owner.closest("[inert]")) {
+        showToast(
+          "Wait for the conversation to open before attaching files.",
+          "warning",
+        );
+        return;
+      }
       add(files);
     },
     { signal },

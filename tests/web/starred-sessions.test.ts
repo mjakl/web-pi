@@ -70,6 +70,34 @@ it("keeps the toggle, navigation, automatic refresh and lifecycle stream in the 
   expect(row("s1")).not.toBeNull();
 });
 
+it("keeps the open conversation identifiable when filtered out and clears the filter in place", async () => {
+  const { app } = testApp();
+  const b = await htmxBrowser(
+    await (
+      await app.request("/sessions/s1", {
+        headers: { Cookie: "web-pi-starred=true" },
+      })
+    ).text(),
+    (request) => app.request(request),
+  );
+  const main = b.document.querySelector("main");
+  const filter = () => b.document.querySelector("#starred-filter");
+  expect(b.document.querySelector("#row-s1")).toBeNull();
+  expect(b.document.querySelector(".shell-session-title")?.textContent).toBe(
+    "Stored one",
+  );
+  expect(b.document.title).toBe("Stored one - one - web-pi");
+  expect(filter()?.textContent).toContain("Starred only");
+  expect(filter()?.getAttribute("title")).toBe("Show all sessions");
+  b.window.eval("document.querySelector('#starred-filter').click()");
+  await expect
+    .poll(() => b.document.querySelector("#row-s1.is-selected"))
+    .not.toBeNull();
+  expect(filter()?.getAttribute("aria-pressed")).toBe("false");
+  expect(filter()?.textContent).not.toContain("Starred only");
+  expect(b.document.querySelector("main")).toBe(main);
+});
+
 it("filters before paging, ignores non-answer and legacy stars, and restores the ordinary list", async () => {
   const { app, world } = testApp();
   for (let index = 0; index < 55; index += 1) {

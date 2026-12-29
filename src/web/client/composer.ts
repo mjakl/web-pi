@@ -80,8 +80,9 @@ export function somethingOpen(): boolean {
 export function abortTurn(): void {
   // Only a page with a composer can run a turn: an inspection-only or other
   // read-only page names its session too, and would only be refused.
-  const id =
-    document.querySelector<HTMLElement>("#composer")?.dataset["sessionId"];
+  const form = document.getElementById("composer");
+  if (!form || form.closest("[inert]")) return;
+  const id = form.dataset["sessionId"];
   if (id) void fetch(`/sessions/${id}/abort`, { method: "POST" });
 }
 
@@ -110,7 +111,7 @@ export function setUpComposer(): void {
       "[data-mention]",
     );
     const area = textarea();
-    if (!chip || !area) return;
+    if (!chip || !area || area.closest("[inert]")) return;
     const path = chip.dataset["mention"] ?? "";
     if (path === "") return;
     const isDir = chip.dataset["mentionDir"] === "1";
@@ -133,7 +134,8 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
   const cwd = form.dataset["cwd"] ?? null;
   const key = draftKey(sessionId, cwd);
   const draft = openDraft(key);
-  const lane = submissionLane(sessionId ?? undefined);
+  let lane = submissionLane(sessionId ?? undefined);
+  let creatingAt: number | undefined;
   let paintSubmissions = () => {};
   const endpoints = menuEndpoints(form);
   const slash = setUpSlashMenu(endpoints, form, signal);
@@ -237,7 +239,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
 
   paintSubmissions = watchSubmissions(
     form,
-    lane,
+    () => lane,
     key,
     () =>
       (textarea()?.value ?? "") === "" &&
@@ -266,6 +268,19 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       event.preventDefault();
       const area = textarea();
       if (!area || composing) return;
+      // A receipt can bind the creation lane before its page arrives. If
+      // that handoff fails or is superseded, /new must create again. Leave
+      // already captured jobs on their original lane, never replay them.
+      if (
+        !sessionId &&
+        creatingAt !== undefined &&
+        ((handoff?.to ?? creatingAt) !== navigationIntent() ||
+          (lane.id && !handoff))
+      ) {
+        lane = submissionLane(undefined);
+        handoff = undefined;
+        creatingAt = undefined;
+      }
       const text = area.value.trim();
       const action = submissionCommand(
         text,
@@ -282,6 +297,8 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
         );
         return;
       }
+      // Synthetic submits (including requestSubmit) bypass native inert.
+      if (!form.isConnected || form.closest("[inert]")) return;
       if (action.error !== undefined) {
         showToast(action.error, "warning");
         return;
@@ -343,6 +360,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       }
 
       const intent = navigationIntent();
+      if (!sessionId) creatingAt ??= intent;
       const current = () => {
         const now = navigationIntent();
         return (
@@ -365,7 +383,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
           focused: () => document.activeElement === area,
           created(id) {
             if (!current()) return;
-            openSubmittedSession(`/sessions/${id}`, {
+            const opening = openSubmittedSession(`/sessions/${id}`, {
               focus: false,
               promote() {
                 const input = textarea();
@@ -376,6 +394,9 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
               },
             });
             handoff = { from: intent, to: navigationIntent(), id };
+            void opening.then(() => {
+              if (form.isConnected && handoff?.id === id) handoff = undefined;
+            });
           },
         });
     },
@@ -449,12 +470,16 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
     "keydown",
     (event) => {
       const area = textarea();
-      if (!area || event.target !== area) return;
+      if (event.defaultPrevented || !area || event.target !== area) return;
       // oxlint-disable-next-line typescript/no-deprecated -- IMEs can report 229 without isComposing.
       if (composing || event.isComposing || event.keyCode === 229) return;
       const sendNow = isSendShortcut(event);
-      // An IME confirmation must not complete a menu or run an exact command.
-      if (sendNow && Date.now() - compositionEndedAt < COMPOSITION_GRACE_MS) {
+      // A held Enter can cross from the opening draft into the real form.
+      // Neither repeats nor an IME confirmation should complete or submit.
+      if (
+        sendNow &&
+        (event.repeat || Date.now() - compositionEndedAt < COMPOSITION_GRACE_MS)
+      ) {
         event.preventDefault();
         return;
       }
@@ -501,7 +526,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
         submit(event.altKey ? "followUp" : "steer");
         return;
       }
-      if (event.key === "Escape" && !somethingOpen()) {
+      if (event.key === "Escape" && !event.repeat && !somethingOpen()) {
         event.preventDefault();
         abortTurn();
       }

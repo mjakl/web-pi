@@ -6,6 +6,7 @@ import { frame, htmxEvent, mount, setGeometry } from "./helpers.ts";
 
 class FakeViewport extends EventTarget {
   height = 768;
+  offsetTop = 0;
   scale = 1;
 }
 
@@ -42,6 +43,60 @@ describe("the visual viewport", () => {
     viewport.dispatchEvent(new Event("scroll"));
     frame();
     expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it("follows a keyboard through rotation even when the final geometry arrives silently", async () => {
+    const viewport = new FakeViewport();
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    await load(viewport);
+    document.getElementById("field")?.focus();
+    viewport.height = 400;
+    viewport.dispatchEvent(new Event("resize"));
+    frame();
+    viewport.height = 0;
+    window.dispatchEvent(new Event("orientationchange"));
+    frame();
+    expect(root().getPropertyValue("--app-viewport-height")).toBe("400px");
+    viewport.height = 56;
+    viewport.offsetTop = 32;
+    vi.advanceTimersByTime(600);
+    expect(
+      document.documentElement.classList.contains("is-keyboard-pinned"),
+    ).toBe(true);
+    expect(root().getPropertyValue("--app-viewport-height")).toBe("56px");
+    expect(root().getPropertyValue("--app-viewport-top")).toBe("32px");
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal("scrollY", 20);
+    viewport.offsetTop = 8;
+    window.dispatchEvent(new Event("scroll"));
+    frame();
+    expect(root().getPropertyValue("--app-viewport-top")).toBe("8px");
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+    document.getElementById("field")?.blur();
+    window.dispatchEvent(new Event("focusout"));
+    frame();
+    expect(root().getPropertyValue("--app-viewport-top")).toBe("");
+  });
+
+  it("does not reposition a pinch zoom during rotation or restore a stale pin", async () => {
+    const viewport = new FakeViewport();
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    await load(viewport);
+    document.getElementById("field")?.focus();
+    viewport.height = 400;
+    viewport.offsetTop = 12;
+    window.dispatchEvent(new Event("resize"));
+    frame();
+    viewport.scale = 2;
+    viewport.dispatchEvent(new Event("resize"));
+    vi.advanceTimersByTime(600);
+    expect(root().getPropertyValue("--app-viewport-height")).toBe("");
+    expect(
+      document.documentElement.classList.contains("is-keyboard-pinned"),
+    ).toBe(false);
+    expect(root().getPropertyValue("--app-viewport-top")).toBe("");
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it("clears a keyboard pin when history removes the focused field without blur", async () => {

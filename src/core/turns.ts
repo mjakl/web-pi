@@ -287,6 +287,9 @@ export function timestampedEntries(
   return marked;
 }
 
+/** A bounded seek, or the next chunk between a seek and the loaded tail. */
+export type HistoryWindow = { anchor: string; align: "around" | "start" };
+
 /**
  * The window of a branch a page shows. `before` pages backwards from an entry
  * already on screen, `through` widens the page until a target entry is in it.
@@ -304,12 +307,14 @@ export function pageItems<T extends { entryId: string }>(
     after?: string;
     before?: string;
     through?: string;
+    window?: HistoryWindow;
     /** The branch's entry ids, root first, for counting the tail in entries. */
     entryIds?: readonly string[];
   } = {},
 ): {
   items: T[];
   hasMore: boolean;
+  nextId?: string;
   oldestId: string | undefined;
   reset: boolean;
 } {
@@ -331,6 +336,32 @@ export function pageItems<T extends { entryId: string }>(
     const index = items.findIndex((item) => item.entryId === options.before);
     if (index === -1) throw new RangeError("Unknown entry for this branch");
     end = index;
+  }
+  if (options.window) {
+    const { anchor, align } = options.window;
+    const index = items.findIndex((item) => item.entryId === anchor);
+    if (index < 0 || index >= end)
+      throw new RangeError("Unknown entry for this branch");
+    // Count raw entries just like normal pages. A hidden run may be longer
+    // than a page; never let it push the requested visible card out.
+    const ids = options.entryIds ?? items.map((item) => item.entryId);
+    const at = ids.indexOf(anchor);
+    if (at < 0) throw new RangeError("Unknown entry for this branch");
+    const floor =
+      align === "start" ? at : Math.max(0, at - Math.floor(PAGE_SIZE / 3));
+    const range = new Set(ids.slice(floor, floor + PAGE_SIZE));
+    let start = index,
+      stop = index + 1;
+    while (start > 0 && range.has(items[start - 1]?.entryId ?? "")) start--;
+    while (stop < end && range.has(items[stop]?.entryId ?? "")) stop++;
+    const page = items.slice(start, stop);
+    return {
+      items: page,
+      oldestId: page[0]?.entryId,
+      hasMore: start > 0,
+      reset,
+      ...(stop < end ? { nextId: items[stop]?.entryId } : {}),
+    };
   }
   let start = Math.max(0, end - PAGE_SIZE);
   if (options.entryIds !== undefined && end > 0) {

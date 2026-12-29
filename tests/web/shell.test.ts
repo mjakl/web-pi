@@ -66,6 +66,13 @@ it("reads the session out in the top bar, as pi-web does", async () => {
     0,
     undefined,
   );
+  const page = parseHtml(bar);
+  expect(page.querySelector("#top-bar .shell-session-title")?.textContent).toBe(
+    "Stored one",
+  );
+  expect(
+    page.querySelector("#stats-trigger .shell-stats-icon svg"),
+  ).not.toBeNull();
   const stats = bar.slice(bar.indexOf('id="stats-trigger"'));
   // Cumulative totals first, then the context gauge, both compacted.
   expect(stats).toContain("40k");
@@ -80,6 +87,9 @@ it("reads the session out in the top bar, as pi-web does", async () => {
   const warned = await (await app.request("/sessions/s1")).text();
   expect(warned).toContain("data-warning");
   expect(warned).toContain('class="mobile-session-context is-warn"');
+  expect(
+    parseHtml(warned).querySelector("#stats-trigger .shell-stats-icon.is-warn"),
+  ).not.toBeNull();
 });
 
 it("renders a pending extension request in its dialog panel", async () => {
@@ -154,6 +164,9 @@ it("colours the context badge from the reader's own threshold", async () => {
     })
   ).text();
   expect(warned).toContain('class="mobile-session-context is-warn"');
+  expect(
+    parseHtml(warned).querySelector("#stats-trigger .shell-stats-icon.is-warn"),
+  ).not.toBeNull();
 });
 
 it("refuses to compact while a turn owns the context", async () => {

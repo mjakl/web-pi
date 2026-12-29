@@ -238,18 +238,4 @@ describe("what an extension writes into the page", () => {
     expect(area().value).toBe("zerofirst second");
     expect(byId("editor-insert").childElementCount).toBe(0);
   });
-
-  it("names the tab after the extension's title, on load and on a status swap", async () => {
-    await load(
-      '<div id="status"><span id="extension-title" data-title="Deploying"></span></div>',
-    );
-    expect(document.title).toBe("Deploying");
-    byId("status").innerHTML =
-      '<span id="extension-title" data-title="Done"></span>';
-    htmxEvent(byId("status"), "htmx:after:settle");
-    expect(document.title).toBe("Done");
-    byId("status").innerHTML = "";
-    htmxEvent(byId("status"), "htmx:after:settle");
-    expect(document.title).toBe("Done");
-  });
 });

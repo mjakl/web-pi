@@ -1,3 +1,4 @@
+import { Composer } from "@web/views/Composer";
 import { describe, expect, it, vi } from "vitest";
 import {
   byId,
@@ -9,6 +10,7 @@ import {
   mockFetch,
   mount,
   query,
+  render,
   text,
 } from "./helpers.ts";
 
@@ -35,6 +37,34 @@ describe("the title", () => {
     expect(document.title).toBe("proj - web-pi");
   });
 
+  it("keeps extension titles through status and header swaps, scoped to one session", async () => {
+    const region = (title: string, status = "") =>
+      `<div id="top-bar"><span class="shell-session-title">${title}</span></div>` +
+      `<main data-session-id="${title}" data-cwd="/repo"><div id="status">${status}</div></main>`;
+    await load(region("First"));
+    expect(document.title).toBe("First - repo - web-pi");
+    document.body.innerHTML = region(
+      "Second",
+      '<span id="extension-title" data-title="Deploying"></span>',
+    );
+    htmxEvent(document.body, "htmx:after:process");
+    expect(document.title).toBe("Deploying");
+    byId("status").innerHTML =
+      '<span id="extension-title" data-title="Done"></span>';
+    htmxEvent(byId("status"), "htmx:after:settle");
+    expect(document.title).toBe("Done");
+    byId("status").innerHTML = "";
+    htmxEvent(byId("status"), "htmx:after:settle");
+    const header = query(".shell-session-title");
+    header.textContent = "Renamed";
+    htmxEvent(header, "htmx:after:settle");
+    expect(header.title).toBe("Renamed");
+    expect(document.title).toBe("Done");
+    document.body.innerHTML = region("Third");
+    htmxEvent(document.body, "htmx:after:process");
+    expect(document.title).toBe("Third - repo - web-pi");
+  });
+
   it("stays plain on the index, unless the URL names a folder", async () => {
     await load('<main data-cwd="/home/me/proj" data-session-id=""></main>');
     expect(document.title).toBe("web-pi");
@@ -45,6 +75,16 @@ describe("the title", () => {
 });
 
 describe("the sidebar drawer", () => {
+  it("keeps the active draft exposed when a wide session rotates to phone width", async () => {
+    await load(`${SIDEBAR}<textarea id="composer-text"></textarea>`);
+    const area = byId("composer-text");
+    area.focus();
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event("resize"));
+    expect(byId("sidebar-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(area);
+  });
+
   it("opens on a desktop and toggles from the button and the backdrop", async () => {
     await load(SIDEBAR);
     const sidebar = byId("session-sidebar");
@@ -58,6 +98,7 @@ describe("the sidebar drawer", () => {
     ).toBe(true);
     click(byId("sidebar-toggle"));
     expect(sidebar.classList.contains("sidebar-closed")).toBe(true);
+    expect(sidebar.inert).toBe(true);
     expect(byId("sidebar-toggle").title).toBe("Show sidebar");
     expect(byId("sidebar-toggle").getAttribute("aria-label")).toBe("Sidebar");
     expect(query("[data-sidebar-closed-icon]").hidden).toBe(false);
@@ -69,6 +110,53 @@ describe("the sidebar drawer", () => {
     expect(sidebar.classList.contains("sidebar-open")).toBe(true);
     click(query(".sidebar-overlay-backdrop"));
     expect(sidebar.classList.contains("sidebar-open")).toBe(false);
+  });
+
+  it("keeps the collapsed drawer out of Tab order and returns focus on dismissal", async () => {
+    window.innerWidth = 640;
+    await load(SIDEBAR);
+    const drawer = byId("session-sidebar");
+    const toggle = byId("sidebar-toggle");
+    drawer.insertAdjacentHTML("afterbegin", '<a href="/new">New</a>');
+    expect(drawer.inert).toBe(true);
+    toggle.focus();
+    click(toggle);
+    expect(drawer.inert).toBe(false);
+    expect(document.activeElement).toBe(query("aside a"));
+    click(query(".sidebar-overlay-backdrop"));
+    expect(drawer.inert).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("dismisses the mobile drawer before either Escape shortcut can stop a turn", async () => {
+    window.innerWidth = 500;
+    const fetch = mockFetch(() => text(""));
+    await load(SIDEBAR + render(Composer({ sessionId: "s1", cwd: "/repo" })));
+    const { setUpComposer } = await import("@web/client/composer");
+    setUpComposer();
+    const toggle = byId("sidebar-toggle");
+    const drawer = byId("session-sidebar");
+    for (const target of [drawer, byId("composer-text")]) {
+      click(toggle);
+      expect(keydown(target, "Escape").defaultPrevented).toBe(true);
+      expect(drawer.inert).toBe(true);
+      expect(document.activeElement).toBe(toggle);
+      keydown(toggle, "Escape", { repeat: true });
+    }
+    // Another overlay can also consume the key in capture.
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        event.preventDefault();
+      },
+      { capture: true, once: true },
+    );
+    keydown(byId("composer-text"), "Escape");
+    expect(fetch).not.toHaveBeenCalled();
+    keydown(toggle, "Escape");
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/sessions/s1/abort", {
+      method: "POST",
+    });
   });
 
   it("starts closed on a phone", async () => {

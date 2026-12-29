@@ -1,4 +1,5 @@
-import type { Htmx } from "htmx.org";
+import { seekHistory } from "./history-window.ts";
+import { showToast } from "./toasts.ts";
 import { setUpRegion } from "./lifecycle.ts";
 // The conversation rail's browser half: which mark the reader is next to,
 // the hover preview, click-or-drag to scroll, and the branch expansion.
@@ -6,14 +7,10 @@ import { setUpRegion } from "./lifecycle.ts";
 
 /** Where a jumped-to entry lands, as a fraction of the visible height. */
 const TARGET = 0.3;
-/** How long the clicked mark stays lit after a jump. */
-const LOCK_MS = 1600;
+/** Let rapid scrubbing settle before doing any remote work. */
+const SEEK_MS = 75;
 /** pi-web shows the preview 180ms after the pointer reaches a mark. */
 const HOVER_MS = 180;
-
-function htmx(): Htmx | undefined {
-  return (globalThis as { htmx?: Htmx }).htmx;
-}
 
 /** The marks on the branch being read, in transcript order. */
 function rows(rail: HTMLElement): HTMLElement[] {
@@ -46,9 +43,9 @@ function nearestRow(
 
 function entryOf(view: HTMLElement, row: HTMLElement): HTMLElement | null {
   const id = row.dataset["minimapEntryId"];
-  return id === undefined
-    ? null
-    : view.querySelector<HTMLElement>(`#${CSS.escape(`entry-${id}`)}`);
+  const entry =
+    id === undefined ? null : document.getElementById(`entry-${id}`);
+  return view.contains(entry) ? entry : null;
 }
 
 /** Distance from the top of the scroller, whatever the offset parents are. */
@@ -73,7 +70,9 @@ function mountRail(view: HTMLElement, signal: AbortSignal): void {
   if (!view || !rail) return;
   const chatWindow = rail.closest<HTMLElement>(".chat-window");
 
-  let lockedUntil = 0;
+  let scrolling = false;
+  let seeking: AbortController | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let current: HTMLElement | undefined;
   let near: HTMLElement | undefined;
 
@@ -86,7 +85,7 @@ function mountRail(view: HTMLElement, signal: AbortSignal): void {
 
   /** The mark whose message sits nearest the reading line. */
   const track = () => {
-    if (Date.now() < lockedUntil) return;
+    if (scrolling || seeking) return;
     light(
       nearestRow(rail, view.scrollTop + view.clientHeight * TARGET, (row) => {
         const entry = entryOf(view, row);
@@ -136,41 +135,70 @@ function mountRail(view: HTMLElement, signal: AbortSignal): void {
   const smooth = () =>
     matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
-  /**
-   * Jump to a mark. An entry the page has not loaded yet is fetched through
-   * the "load earlier" sentinel first, which is what `through=` exists for.
-   */
+  const releaseJump = () => {
+    clearTimeout(timer);
+    seeking?.abort();
+    seeking = undefined;
+    scrolling = false;
+    rail.removeAttribute("aria-busy");
+    schedule();
+  };
+  signal.addEventListener("abort", releaseJump, { once: true });
+  for (const name of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    view.addEventListener(name, releaseJump, { signal, passive: true });
+  }
+  document
+    .getElementById("jump-to-latest")
+    ?.addEventListener("click", releaseJump, { signal });
+  view.addEventListener(
+    "scrollend",
+    () => {
+      if (scrolling) releaseJump();
+    },
+    { signal },
+  );
+  const land = (entry: HTMLElement, behavior: ScrollBehavior) => {
+    // Auto jumps are synchronous. Track the next scroll immediately; let a
+    // smooth jump finish, unless the reader takes over first.
+    scrolling = behavior === "smooth";
+    if (scrolling) timer = setTimeout(releaseJump, 1000);
+    view.scrollTo({
+      top: topOf(view, entry) - view.clientHeight * TARGET,
+      behavior,
+    });
+  };
+  const seek = async (id: string, controller: AbortController) => {
+    try {
+      await seekHistory(view, id, controller.signal);
+      if (controller.signal.aborted || !view.isConnected) return;
+      const entry = document.getElementById(`entry-${id}`);
+      if (!entry || !view.contains(entry))
+        throw new Error("Missing destination");
+      land(entry, "auto");
+    } catch {
+      if (!controller.signal.aborted)
+        showToast("Could not load that part of the conversation. Try again.");
+    } finally {
+      if (seeking === controller) releaseJump();
+    }
+  };
   const jump = (row: HTMLElement, behavior: ScrollBehavior) => {
-    lockedUntil = Date.now() + LOCK_MS;
+    if (row === current && seeking) return;
+    releaseJump();
     light(row);
     const entry = entryOf(view, row);
     if (entry) {
-      view.scrollTo({
-        top: topOf(view, entry) - view.clientHeight * TARGET,
-        behavior,
-      });
+      land(entry, behavior);
       return;
     }
-    const sentinel = view.querySelector<HTMLElement>(".chat-load-earlier");
-    const url = sentinel?.getAttribute("hx-get");
     const id = row.dataset["minimapEntryId"];
-    if (!sentinel || url === undefined || url === null || id === undefined) {
-      return;
-    }
-    const through = `${url}&through=${encodeURIComponent(id)}`;
-    void htmx()
-      ?.ajax("GET", through, { target: sentinel, swap: "outerHTML" })
-      .then(() => {
-        if (signal.aborted || !view.isConnected) return;
-        const loaded = entryOf(view, row);
-        if (loaded) {
-          view.scrollTo({
-            top: topOf(view, loaded) - view.clientHeight * TARGET,
-            behavior: "auto",
-          });
-          lockedUntil = Date.now() + LOCK_MS;
-        }
-      });
+    if (!id) return;
+    const controller = new AbortController();
+    seeking = controller;
+    rail.setAttribute("aria-busy", "true");
+    timer = setTimeout(() => {
+      void seek(id, controller);
+    }, SEEK_MS);
   };
 
   /**

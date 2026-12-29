@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   byId,
   frame,
+  mockFetch,
   htmx,
   htmxEvent,
   mount,
@@ -124,34 +125,86 @@ describe("jumping", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  it("loads an entry that is not on the page through the sentinel", async () => {
+  it("coalesces a scrub, aborts superseded windows and releases the mark on scroll", async () => {
     const view = await load({ loaded: ["a"] });
     const scrollTo = vi.spyOn(view, "scrollTo").mockImplementation(() => {});
-    let settle: () => void = () => {};
-    htmx().ajax.mockReturnValue(
-      new Promise<void>((resolve) => {
-        settle = resolve;
-      }),
+    const fetch = mockFetch(() => new Response("history"));
+    let release!: () => void;
+    fetch.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = () => {
+            resolve(new Response("stale"));
+          };
+        }),
     );
+    const swap = vi.fn(() => {
+      byId("content").insertAdjacentHTML(
+        "afterbegin",
+        '<div id="entry-c"></div>',
+      );
+      setRect(byId("entry-c"), { top: 900 });
+      return Promise.resolve();
+    });
+    Object.assign(htmx(), { swap });
     pointer("pointerdown", { clientY: 33 });
-    expect(htmx().ajax).toHaveBeenCalledWith(
-      "GET",
-      "/sessions/s1/earlier?before=x&through=b",
-      { target: query(".chat-load-earlier"), swap: "outerHTML" },
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch.mock.calls[0]?.[0]).toBe(
+      "/sessions/s1/earlier?before=x&around=b",
     );
-    expect(scrollTo).not.toHaveBeenCalled();
-    byId("content").insertAdjacentHTML(
-      "afterbegin",
-      '<div id="entry-b"></div>',
+    pointer("pointermove", { clientY: 55 });
+    pointer("pointermove", { clientY: 33 });
+    pointer("pointermove", { clientY: 55 });
+    pointer("pointerup");
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    release();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1]?.[0]).toBe(
+      "/sessions/s1/earlier?before=x&around=c",
     );
-    setRect(byId("entry-b"), { top: 50 });
-    settle();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(scrollTo).toHaveBeenCalledWith({
-      top: 50 - 500 * TARGET,
+    expect(swap).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "history" }),
+    );
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      top: 900 - 500 * TARGET,
       behavior: "auto",
     });
+    view.dispatchEvent(new Event("scroll"));
+    frame();
+    expect(row("a").classList.contains("is-active")).toBe(true);
+  });
+
+  it("retries against the new boundary if upward paging overtakes a seek", async () => {
+    const view = await load({ loaded: ["a"] });
+    const fetch = mockFetch(() => new Response("fresh"));
+    fetch.mockImplementationOnce(() => {
+      query(".chat-load-earlier").outerHTML =
+        '<div class="chat-load-earlier" hx-get="/earlier?before=next"></div>';
+      return Promise.resolve(new Response("stale"));
+    });
+    const swap = vi.fn(() => {
+      view.insertAdjacentHTML("afterbegin", '<div id="entry-c"></div>');
+      return Promise.resolve();
+    });
+    Object.assign(htmx(), { swap });
+    pointer("pointerdown", { clientY: 55 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch.mock.calls[1]?.[0]).toBe("/earlier?before=next&around=c");
+    expect(swap).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "fresh" }),
+    );
+  });
+
+  it("lets manual scrolling take over immediately, even during a smooth jump", async () => {
+    const view = await load();
+    setRect(byId("entry-b"), { top: 900 });
+    pointer("pointerdown", { clientY: 33 });
+    pointer("pointerup");
+    view.dispatchEvent(new Event("wheel"));
+    frame();
+    expect(row("a").classList.contains("is-active")).toBe(true);
   });
 });
 

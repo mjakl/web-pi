@@ -3,6 +3,7 @@ import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { requestContext } from "./htmx.ts";
 import { buildAtInsertText } from "@core/composer";
 import { baseName, catppuccinIcon } from "@core/file-types";
+import { somethingOpen } from "./composer.ts";
 import { replaceRange, textarea } from "./editor.ts";
 import { setUpRegion } from "./lifecycle.ts";
 import { setUpResize } from "./resize.ts";
@@ -16,6 +17,7 @@ import { TAB_CLOSE_ICON, catppuccinIconUrl } from "@web/views/icons";
 const WIDTH_KEY = "web-pi-right-panel-width";
 const MIN_WIDTH = 300;
 const MAX_WIDTH = 1200;
+const WATCH_GRACE_MS = 1000;
 
 function htmx(): Htmx | undefined {
   return (globalThis as { htmx?: Htmx }).htmx;
@@ -37,10 +39,69 @@ function scopeQuery(): string {
 }
 
 /** Per-tab, in memory only: reopening web-pi starts with no tabs, as pi-web. */
-type TabState = { mode: string; wrap: boolean; scrollTop: number };
+type TabState = {
+  mode: string;
+  wrap: boolean;
+  scrollTop: number;
+  scrollLeft: number;
+};
+
+// Keep the actual server-rendered nodes (including processed mode buttons),
+// not serialized live DOM to be parsed again. Bound both the number of open
+// tabs retained and the size of each original fragment. Never park players,
+// frames or images with their own resource lifetimes.
+const MAX_SNAPSHOTS = 5;
+const MAX_FRAGMENT_CHARS = 512 * 1024;
+type Snapshot = { shell: HTMLElement; html: string };
+const snapshots = new Map<string, Snapshot>();
+
+function remember(path: string, snapshot: Snapshot): void {
+  snapshots.delete(path);
+  if (
+    snapshot.html.length > MAX_FRAGMENT_CHARS ||
+    snapshot.shell.dataset["path"] !== path ||
+    snapshot.shell.querySelector(
+      "iframe, img, audio, video, [data-remote-image]",
+    )
+  )
+    return;
+  snapshots.set(path, snapshot);
+  if (snapshots.size > MAX_SNAPSHOTS) {
+    const oldest = snapshots.keys().next().value;
+    if (oldest !== undefined) snapshots.delete(oldest);
+  }
+}
 
 const tabs = new Map<string, TabState>();
 let active: string | null = null;
+let tabScope = "";
+
+// The shell (including the panel) survives session-region swaps. Even two
+// sessions in the same folder can have different transcript grants.
+function currentScope(): string {
+  const main = document.querySelector<HTMLElement>("main");
+  return JSON.stringify([main?.dataset["sessionId"], main?.dataset["cwd"]]);
+}
+
+function clearTabs(): void {
+  cancelViewerRequest();
+  disconnectWatch();
+  panelOpener = undefined;
+  snapshots.clear();
+  tabs.clear();
+  active = null;
+}
+
+function syncScope(): void {
+  const scope = currentScope();
+  if (tabScope === scope) return;
+  tabScope = scope;
+  clearTabs();
+  renderTabs();
+  emptyViewer();
+  setOpen(false);
+}
+
 let viewerRequest: HtmxRequestCtx | null = null;
 
 function cancelViewerRequest(): void {
@@ -74,6 +135,7 @@ function isViewerRequest(ctx: HtmxRequestCtx): boolean {
 function currentViewerRequest(ctx: HtmxRequestCtx): boolean {
   return (
     ctx === viewerRequest &&
+    tabScope === currentScope() &&
     ctx.target.isConnected &&
     !ctx.request.signal.aborted
   );
@@ -101,9 +163,39 @@ function isOpen(): boolean {
   return panel()?.classList.contains("right-panel-open") ?? false;
 }
 
+let panelOpener: WeakRef<HTMLElement> | undefined;
+
+function overlay(): boolean {
+  return innerWidth < 960;
+}
+
+function closePanel(): void {
+  setOpen(false);
+  const opener = panelOpener?.deref();
+  panelOpener = undefined;
+  if (opener?.isConnected && !opener.closest("[hidden], [inert]")) {
+    opener.focus({ preventScroll: true });
+    if (document.activeElement === opener) return;
+  }
+  document.getElementById("file-panel-toggle")?.focus({ preventScroll: true });
+}
+
 function setOpen(open: boolean): void {
   const element = panel();
   if (!element) return;
+  const opening = open && !isOpen();
+  const focused = document.activeElement;
+  if (opening) {
+    panelOpener =
+      focused instanceof HTMLElement && focused !== document.body
+        ? new WeakRef(focused)
+        : undefined;
+  }
+  element.inert = !open;
+  const handle = document.querySelector<HTMLElement>(
+    ".right-panel-resize-handle",
+  );
+  if (handle) handle.inert = !open;
   element.classList.toggle("right-panel-open", open);
   element.classList.toggle("right-panel-closed", !open);
   document.body.dataset["filePanel"] = open ? "open" : "closed";
@@ -115,6 +207,12 @@ function setOpen(open: boolean): void {
     const label = open ? "Hide file panel" : "Show file panel";
     toggle.title = label;
     toggle.setAttribute("aria-label", label);
+  }
+  if (opening && (overlay() || focused === toggle)) {
+    (
+      document.getElementById("active-file-tab") ??
+      document.getElementById("file-panel-close")
+    )?.focus({ preventScroll: true });
   }
   if (open) connectWatch();
   else disconnectWatch();
@@ -142,13 +240,30 @@ function fileIcon(name: string): HTMLSpanElement {
 function renderTabs(): void {
   const bar = tabBar();
   if (!bar) return;
+  const hadFocus = bar.contains(document.activeElement);
   bar.replaceChildren();
   bar.hidden = tabs.size === 0;
+  const host = document.getElementById("file-view");
+  if (active === null) {
+    host?.removeAttribute("role");
+    host?.removeAttribute("aria-labelledby");
+    return;
+  }
+  host?.setAttribute("role", "tabpanel");
+  host?.setAttribute("aria-labelledby", "active-file-tab");
   for (const path of tabs.keys()) {
     const selected = path === active;
     const label = baseName(path);
-    const tab = document.createElement("div");
+    const item = document.createElement("div");
+    item.className = "file-tab-item";
+    item.role = "presentation";
+    const tab = document.createElement("button");
+    tab.type = "button";
     tab.className = "file-tab";
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected) tab.id = "active-file-tab";
+    tab.setAttribute("aria-controls", "file-view");
+    tab.setAttribute("aria-keyshortcuts", "Delete");
     tab.role = "tab";
     tab.dataset["path"] = path;
     tab.setAttribute("aria-selected", selected ? "true" : "false");
@@ -165,14 +280,57 @@ function renderTabs(): void {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "tab-close";
+    close.tabIndex = -1;
+    close.dataset["path"] = path;
     close.dataset["close"] = "1";
-    close.title = "Close";
+    close.title = "Close (Delete)";
     close.setAttribute("aria-label", `Close ${label}`);
     close.innerHTML = TAB_CLOSE_ICON;
 
-    tab.append(icon, name, close);
-    bar.append(tab);
+    tab.append(icon, name);
+    item.append(tab, close);
+    bar.append(item);
   }
+  const selected = document.getElementById("active-file-tab");
+  if (hadFocus) selected?.focus({ preventScroll: true });
+  selected?.parentElement?.scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+  });
+}
+
+function onTabKey(event: KeyboardEvent): void {
+  const tab = event.target;
+  if (!(tab instanceof HTMLElement) || !tab.matches("#file-tabs [role='tab']"))
+    return;
+  const path = tab.dataset["path"];
+  if (!path) return;
+  if (event.key === "Delete") {
+    event.preventDefault();
+    closeTab(path);
+    return;
+  }
+  const paths = [...tabs.keys()];
+  const index = paths.indexOf(path);
+  let next: string | undefined;
+  switch (event.key) {
+    case "ArrowLeft":
+      next = paths.at(index - 1);
+      break;
+    case "ArrowRight":
+      next = paths[(index + 1) % paths.length];
+      break;
+    case "Home":
+      next = paths[0];
+      break;
+    case "End":
+      next = paths.at(-1);
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  if (next && next !== active) openFile(next);
 }
 
 function viewer(): HTMLElement | null {
@@ -190,22 +348,27 @@ function saveActiveState(): void {
   if (!element || !state || element.dataset["path"] !== active) return;
   state.mode = element.dataset["mode"] ?? state.mode;
   const body = viewerBody();
-  if (body) state.scrollTop = body.scrollTop;
+  if (body) {
+    state.scrollTop = body.scrollTop;
+    state.scrollLeft = body.scrollLeft;
+  }
 }
 
-function loadViewer(path: string, mode?: string): void {
+function loadViewer(path: string): void {
+  if (tabScope !== currentScope()) return;
   const state = tabs.get(path);
   // The same scope the tree is listed from: without a session the viewer
   // still needs the folder, for the relative path and the diff against HEAD.
   const query = new URLSearchParams(scopeQuery());
   query.set("path", path);
-  const wanted = mode ?? state?.mode;
+  const wanted = state?.mode;
   if (wanted !== undefined && wanted !== "") query.set("mode", wanted);
   const target = document.getElementById("file-view");
   if (!target) return;
-  cancelViewerRequest();
-  viewerStatus(path);
   void htmx()?.ajax("GET", `/files/view?${query.toString()}`, {
+    // HTMX queues by source, not target. Use #file-view:replace rather
+    // than body's default queue, which drops the last of three rapid opens.
+    source: target,
     target,
     swap: "innerHTML",
   });
@@ -221,7 +384,10 @@ function restoreViewer(): void {
   state.mode = element.dataset["mode"] ?? state.mode;
   applyWrap(state.wrap);
   const body = viewerBody();
-  if (body && state.scrollTop > 0) body.scrollTop = state.scrollTop;
+  if (body) {
+    body.scrollTop = state.scrollTop;
+    body.scrollLeft = state.scrollLeft;
+  }
   // Every mode switch and every change replaces the toolbar, so the live
   // indicator has to be re-lit from the stream that is already open.
   showWatching(watchConnected && watching === active);
@@ -239,19 +405,40 @@ function applyWrap(wrap: boolean): void {
 }
 
 export function openFile(path: string, mode?: string): void {
+  syncScope();
   saveActiveState();
   const existing = tabs.get(path);
   if (!existing) {
-    tabs.set(path, { mode: mode ?? "", wrap: false, scrollTop: 0 });
+    tabs.set(path, {
+      mode: mode ?? "",
+      wrap: false,
+      scrollTop: 0,
+      scrollLeft: 0,
+    });
   } else if (mode !== undefined && mode !== existing.mode) {
     // A hint ("open this at its diff") resets the position but keeps wrap.
     existing.mode = mode;
     existing.scrollTop = 0;
+    existing.scrollLeft = 0;
   }
+  cancelViewerRequest();
   active = path;
-  setOpen(true);
+  const host = document.getElementById("file-view");
+  const snapshot = snapshots.get(path);
+  if (host && snapshot && snapshot.shell.dataset["mode"] === existing?.mode) {
+    snapshots.delete(path);
+    snapshots.set(path, snapshot);
+    host.setAttribute("aria-busy", "true");
+    if (viewer() !== snapshot.shell) host.replaceChildren(snapshot.shell);
+  } else {
+    viewerStatus(path);
+  }
   renderTabs();
-  loadViewer(path, mode);
+  setOpen(true);
+  restoreViewer();
+  // Reopening the same file (e.g. retry or an explicit diff hint) can
+  // already have an established watch. Otherwise it owns the first read.
+  if (watchReadStarted) loadViewer(path);
 }
 
 function emptyViewer(): void {
@@ -266,23 +453,24 @@ function emptyViewer(): void {
 
 function closeTab(path: string): void {
   const wasActive = active === path;
+  const paths = [...tabs.keys()];
+  const index = paths.indexOf(path);
+  snapshots.delete(path);
   tabs.delete(path);
   if (!wasActive) {
     renderTabs();
     return;
   }
-  const last = [...tabs.keys()].at(-1);
-  active = last ?? null;
-  renderTabs();
-  if (last === undefined) {
+  const neighbor = paths[index + 1] ?? paths[index - 1];
+  if (neighbor === undefined) {
+    active = null;
+    renderTabs();
     cancelViewerRequest();
     emptyViewer();
-    disconnectWatch();
-    setOpen(false);
+    closePanel();
     return;
   }
-  connectWatch();
-  loadViewer(last);
+  openFile(neighbor);
 }
 
 // --- Live watch ----------------------------------------------------------
@@ -291,6 +479,7 @@ let stream: EventSource | null = null;
 let watchController: AbortController | null = null;
 let watching: string | null = null;
 let watchConnected = false;
+let watchReadStarted = false;
 
 function disconnectWatch(): void {
   watchController?.abort();
@@ -299,6 +488,8 @@ function disconnectWatch(): void {
   stream = null;
   watching = null;
   watchConnected = false;
+  watchReadStarted = false;
+  showWatching(false);
 }
 
 /** The dot, and the "live"/"static" word the toolbars carry beside it. */
@@ -328,28 +519,49 @@ function connectWatch(): void {
   stream = source;
   watchController = new AbortController();
   const { signal } = watchController;
-  const refresh = () => {
+  // The server acknowledges only after registering the watcher. One read
+  // after that barrier covers both the initial snapshot and a reconnect gap.
+  // Don't strand static files if SSE is rejected, buffered or unavailable.
+  const fallback = () => {
+    if (!watchReadStarted) refresh();
+  };
+  const timeout = setTimeout(fallback, WATCH_GRACE_MS);
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(timeout);
+    },
+    { once: true },
+  );
+  function refresh() {
+    clearTimeout(timeout);
+    watchReadStarted = true;
     if (active !== null) {
       saveActiveState();
       loadViewer(active);
     }
-  };
+  }
   source.addEventListener(
     "connected",
     () => {
       watchConnected = true;
-      // A new watch starts at the current disk revision, not the one shown
-      // before a disconnect. Read after establishment to cover that gap.
       refresh();
     },
     { signal },
   );
-  source.addEventListener("change", refresh, { signal });
+  source.addEventListener(
+    "change",
+    () => {
+      if (watchReadStarted) refresh();
+    },
+    { signal },
+  );
   source.addEventListener(
     "error",
     () => {
       watchConnected = false;
       showWatching(false);
+      fallback();
     },
     { signal },
   );
@@ -357,8 +569,8 @@ function connectWatch(): void {
   source.addEventListener(
     "watch-error",
     () => {
+      fallback();
       disconnectWatch();
-      showWatching(false);
     },
     { signal },
   );
@@ -394,7 +606,7 @@ function selectedRange(): { start: number; end: number } | null {
 function mentionActiveFile(): void {
   const element = viewer();
   const area = textarea();
-  if (!element || !area) return;
+  if (!element || !area || area.closest("[inert]")) return;
   const relative = element.dataset["relative"] ?? element.dataset["path"] ?? "";
   if (relative === "") return;
   const range = selectedRange();
@@ -437,20 +649,22 @@ function expand(item: HTMLElement, open: boolean): void {
 }
 
 function activate(item: HTMLElement): void {
-  const path = item.dataset["path"];
+  const path = item.dataset["path"] ?? item.dataset["filePath"];
   if (path === undefined) return;
   if (item.dataset["dir"] === "1") {
     expand(item, item.getAttribute("aria-expanded") !== "true");
     return;
   }
-  openFile(path);
+  openFile(path, item.dataset["fileMode"]);
 }
 
 function onTreeKey(event: KeyboardEvent): void {
-  const item = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-    "[role='treeitem']",
-  );
-  if (!item) return;
+  const item = event.target;
+  if (
+    !(item instanceof HTMLElement) ||
+    !item.matches("#file-tree:not([inert]) [role='treeitem']")
+  )
+    return;
   const items = treeItems();
   const index = items.indexOf(item);
   switch (event.key) {
@@ -521,10 +735,55 @@ function toggleFileSearch(button: Element): void {
     input.focus();
     return;
   }
-  if (input.value === "") return;
+  if (input.value !== "") clearSearch(input);
+}
+
+function clearSearch(input: HTMLInputElement): void {
   input.value = "";
   // htmx listens for `search`, which is what clearing the field fires.
   input.dispatchEvent(new Event("search", { bubbles: true }));
+}
+
+function fileSearch(): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>("#file-search");
+}
+
+function searchMatches(): HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      "#file-tree.file-tree-search:not([inert]) [role='treeitem'][data-path]:not([data-dir])",
+    ),
+  ];
+}
+
+function onSearchKey(event: KeyboardEvent): void {
+  if (
+    event.key !== "Escape" &&
+    event.key !== "ArrowDown" &&
+    event.key !== "Enter"
+  )
+    return;
+  const input = fileSearch();
+  if (!input) return;
+  if (
+    event.key === "Escape" &&
+    (event.target === input ||
+      (event.target instanceof Element &&
+        event.target.closest("#file-tree.file-tree-search")))
+  ) {
+    event.preventDefault();
+    input.focus();
+    clearSearch(input);
+    return;
+  }
+  if (event.target !== input || !input.value.trim()) return;
+  event.preventDefault();
+  // The expanded directories provide context, not additional hits. Count
+  // even collapsed matches for Enter, but only move focus to a visible row.
+  const matches = searchMatches();
+  if (event.key === "ArrowDown")
+    focusItem(matches.find((item) => item.offsetParent !== null));
+  else if (matches.length === 1 && matches[0]) activate(matches[0]);
 }
 
 /** pi-web only offers the toggle while something is actually changed. */
@@ -547,6 +806,7 @@ function syncChangesToggle(): void {
 // --- Resizing ------------------------------------------------------------
 
 function mountPanelResize(handle: HTMLElement, signal: AbortSignal): void {
+  handle.inert = !isOpen();
   setUpResize(
     {
       handle,
@@ -593,22 +853,27 @@ function describeMedia(root: ParentNode): void {
 
 export function setUpFiles(): void {
   setUpRegion("#file-panel", (_owner, signal) => {
-    tabs.clear();
-    active = null;
+    tabScope = currentScope();
+    clearTabs();
     renderTabs();
     emptyViewer();
     setOpen(false);
-    signal.addEventListener(
-      "abort",
+    signal.addEventListener("abort", clearTabs, { once: true });
+    const narrow = matchMedia("(max-width: 959px)");
+    narrow.addEventListener(
+      "change",
       () => {
-        cancelViewerRequest();
-        disconnectWatch();
-        tabs.clear();
-        active = null;
+        if (
+          narrow.matches &&
+          isOpen() &&
+          document.activeElement?.matches("#composer-text, .opening-draft")
+        )
+          setOpen(false);
       },
-      { once: true },
+      { signal },
     );
   });
+  setUpRegion("main[data-cwd]", syncScope);
   setUpRegion(".right-panel-resize-handle", mountPanelResize);
   setUpRegion("#file-panel-toggle", () => {
     setOpen(isOpen());
@@ -636,17 +901,33 @@ export function setUpFiles(): void {
   document.addEventListener("htmx:config:request", (event) => {
     const ctx = requestContext(event);
     if (!isViewerRequest(ctx)) return;
-    const path = new URL(ctx.request.action, document.baseURI).searchParams.get(
-      "path",
-    );
-    if (!ctx.target.isConnected || path === null || path !== active) {
+    const params = new URL(ctx.request.action, document.baseURI).searchParams;
+    const path = params.get("path");
+    if (
+      !ctx.target.isConnected ||
+      path === null ||
+      path !== active ||
+      tabScope !== currentScope()
+    ) {
       event.preventDefault();
       return;
     }
     saveActiveState();
     cancelViewerRequest();
     viewerRequest = ctx;
-    viewerStatus(path);
+    const state = tabs.get(path);
+    const mode = params.get("mode");
+    if (state && mode) state.mode = mode;
+    const shell = viewer();
+    if (
+      shell &&
+      shell.dataset["path"] === path &&
+      shell.dataset["mode"] === state?.mode
+    ) {
+      ctx.target.setAttribute("aria-busy", "true");
+    } else {
+      viewerStatus(path);
+    }
   });
   for (const type of ["htmx:before:response", "htmx:before:swap"]) {
     document.addEventListener(type, (event) => {
@@ -658,17 +939,35 @@ export function setUpFiles(): void {
   for (const type of ["htmx:after:request", "htmx:error"]) {
     document.addEventListener(type, (event) => {
       const ctx = requestContext(event) as HtmxRequestCtx | undefined;
-      if (
-        ctx &&
-        isViewerRequest(ctx) &&
-        (type === "htmx:error" || (ctx.response?.status ?? 0) >= 400)
-      ) {
-        // A mode request's source was removed by the pending state, so its
-        // inherited HTTP-error swap rule is no longer available to HTMX.
+      if (!ctx || !isViewerRequest(ctx)) return;
+      if (!currentViewerRequest(ctx) || active === null) {
         event.preventDefault();
-        if (currentViewerRequest(ctx) && active !== null) {
-          viewerStatus(active, true);
-        }
+        return;
+      }
+      if (type === "htmx:error" || ctx.response?.status !== 200 || !ctx.text) {
+        // Never leave stale text on screen or available to reopen on a
+        // refusal, deletion or failed validation.
+        event.preventDefault();
+        snapshots.delete(active);
+        viewerRequest = null;
+        viewerStatus(active, true);
+        return;
+      }
+      const snapshot = snapshots.get(active);
+      if (
+        snapshot &&
+        snapshot.shell === viewer() &&
+        snapshot.html === ctx.text
+      ) {
+        // Exact server response match: leave focus, selection and any
+        // interactions since activation untouched, without a second parse.
+        event.preventDefault();
+        viewerRequest = null;
+        ctx.target.removeAttribute("aria-busy");
+        showWatching(watchConnected && watching === active);
+      } else {
+        // The reader can keep scrolling while the read is in flight.
+        saveActiveState();
       }
     });
   }
@@ -685,10 +984,10 @@ export function setUpFiles(): void {
     // Between 641 and 959px the panel overlays the conversation, and the
     // dimmed backdrop over it closes the panel, as pi-web's does.
     if (target.closest("#file-panel-close, .right-panel-overlay-backdrop")) {
-      setOpen(false);
+      closePanel();
       return;
     }
-    const tab = target.closest<HTMLElement>(".file-tab");
+    const tab = target.closest<HTMLElement>("#file-tabs [data-path]");
     if (tab) {
       const path = tab.dataset["path"] ?? "";
       if (target.closest("[data-close]")) closeTab(path);
@@ -715,9 +1014,15 @@ export function setUpFiles(): void {
     if (toggle) {
       const showing = showingChanges();
       toggle.setAttribute("aria-pressed", showing ? "false" : "true");
+      const input = fileSearch();
+      if (input?.value) {
+        clearSearch(input);
+        return;
+      }
       void htmx()?.ajax("GET", explorerUrl(), {
-        target: "#file-tree",
-        swap: "outerHTML",
+        source: "#file-explorer",
+        target: "#file-explorer",
+        swap: "innerHTML settle:0ms",
       });
       return;
     }
@@ -751,37 +1056,85 @@ export function setUpFiles(): void {
   document.addEventListener("auxclick", (event) => {
     if (event.button !== 1) return;
     const tab = (event.target as Element | null)?.closest<HTMLElement>(
-      ".file-tab",
+      "#file-tabs [data-path]",
     );
     if (!tab) return;
     event.preventDefault();
     closeTab(tab.dataset["path"] ?? "");
   });
 
-  document.addEventListener("keydown", (event) => {
-    const search = document.getElementById("file-search");
-    if (event.key === "Escape" && event.target === search) {
-      if (search instanceof HTMLInputElement) {
-        search.value = "";
-        // htmx listens for `search`, which is what clearing the field fires.
-        search.dispatchEvent(new Event("search", { bubbles: true }));
+  // Capture Escape before the shell's turn shortcut, including when focus
+  // has moved from the input to a result.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === "Escape" && overlay() && isOpen() && !somethingOpen()) {
+        event.preventDefault();
+        // A focused composer underneath the overlay also handles Escape at
+        // the form, before the document's defaultPrevented-aware shortcuts.
+        if (
+          event.target instanceof Element &&
+          event.target.closest("#composer")
+        )
+          event.stopPropagation();
+        closePanel();
+        return;
       }
-      event.preventDefault();
-      return;
-    }
+      onSearchKey(event);
+    },
+    true,
+  );
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    onTabKey(event);
     onTreeKey(event);
+  });
+
+  // Invalidate immediately, including the debounce interval. The whole
+  // tree is replaced by the winning response; Escape can always clear it.
+  for (const type of ["input", "search"]) {
+    document.addEventListener(
+      type,
+      (event) => {
+        if (
+          event.target instanceof HTMLInputElement &&
+          event.target.id === "file-search"
+        )
+          document.getElementById("file-tree")?.setAttribute("inert", "");
+      },
+      true,
+    );
+  }
+  document.addEventListener("htmx:before:swap", (event) => {
+    const { request, target } = requestContext(event);
+    if (target.id !== "file-explorer") return;
+    const url = new URL(request.action, document.baseURI);
+    const value = fileSearch()?.value ?? "";
+    if (request.signal.aborted || (url.searchParams.get("q") ?? "") !== value)
+      event.preventDefault();
   });
 
   // The explorer refreshes itself on every settled turn, and clearing the
   // search puts it back; keep the changed files showing when that is what
   // the reader asked for.
   document.addEventListener("htmx:config:request", (event) => {
-    const { request } = requestContext(event);
-    const path = new URL(request.action, document.baseURI).pathname;
-    if (path !== "/files/explorer" && path !== "/files/search") return;
-    if (showingChanges() && request.body instanceof FormData) {
-      request.body.set("changes", "1");
+    const { request, target } = requestContext(event);
+    const url = new URL(request.action, document.baseURI);
+    if (url.pathname !== "/files/explorer" && url.pathname !== "/files/search")
+      return;
+    if (!(request.body instanceof FormData)) return;
+    const value = fileSearch()?.value ?? "";
+    if (
+      target.id === "file-explorer" &&
+      url.pathname === "/files/explorer" &&
+      value !== ""
+    ) {
+      // A settled turn or manual refresh must not replace hits with a listing.
+      request.action = `/files/search${url.search}`;
+      request.body.set("q", value);
     }
+    if (showingChanges()) request.body.set("changes", "1");
   });
 
   // A refreshed tree loses focus positions; the first row becomes the entry.
@@ -789,14 +1142,19 @@ export function setUpFiles(): void {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.id === "file-explorer" || target.id === "file-tree") {
-      const first = treeItems()[0];
+      const first = searchMatches()[0] ?? treeItems()[0];
       if (first) first.tabIndex = 0;
       syncChangesToggle();
     }
-    if (target.id === "file-view" && viewer()) {
-      target.removeAttribute("aria-busy");
-      restoreViewer();
+    if (target.id !== "file-view") return;
+    const shell = viewer();
+    if (!shell || active === null) return;
+    if (viewerRequest?.text && currentViewerRequest(viewerRequest)) {
+      remember(active, { shell, html: viewerRequest.text });
+      viewerRequest = null;
     }
+    target.removeAttribute("aria-busy");
+    restoreViewer();
   });
 
   // A viewer that scrolls records where it is, so switching tabs comes back.
@@ -815,4 +1173,5 @@ export function setUpFiles(): void {
   );
 
   addEventListener("pagehide", disconnectWatch);
+  addEventListener("pageshow", connectWatch);
 }

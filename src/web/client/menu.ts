@@ -5,6 +5,7 @@ export type Menu = {
   readonly element: HTMLElement;
   isOpen(): boolean;
   render(html: string, activeIndex?: number): void;
+  loading(html: string): void;
   close(): void;
   move(delta: number): void;
   applyActive(): boolean;
@@ -33,7 +34,14 @@ export function handleMenuKey(
       menu.applyActive();
       return true;
     case "Enter":
-      if (!completeOnEnter || !menu.applyActive()) return false;
+      if (!completeOnEnter) return false;
+      // A lookup with no rows yet isn't a settled no-match. Don't turn a
+      // fast completion into a send, or apply an unseen result later.
+      if (
+        !menu.applyActive() &&
+        menu.element.getAttribute("aria-busy") !== "true"
+      )
+        return false;
       event.preventDefault();
       return true;
     default:
@@ -97,13 +105,21 @@ export function createMenu(
     isOpen: () => !element.hidden,
     render(html, activeIndex = 0) {
       if (signal?.aborted) return;
+      element.removeAttribute("aria-busy");
       element.innerHTML = html;
       element.hidden = false;
       index = activeIndex;
       paint(index);
     },
+    loading(html) {
+      this.render(html);
+      element.setAttribute("aria-busy", "true");
+    },
     close() {
+      if (element.hidden) return;
       element.hidden = true;
+      element.removeAttribute("aria-busy");
+      element.replaceChildren();
     },
     move(delta) {
       const count = items().length;

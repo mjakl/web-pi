@@ -387,6 +387,31 @@ describe("pageItems", () => {
     expect(page.hasMore).toBe(true);
   });
 
+  it("bounds a seek in raw entries and pages forward without crossing the tail", () => {
+    const ids = long.flatMap((item) => [
+      item.entryId,
+      `hidden-${item.entryId}`,
+    ]);
+    const options = { entryIds: ids, before: "u40" };
+    const window = pageItems(long, {
+      ...options,
+      window: { align: "around", anchor: "u20" },
+    });
+    expect(window.items).toEqual(long.slice(32, 57));
+    expect(window.nextId).toBe("a28");
+    const next = pageItems(long, {
+      ...options,
+      window: { align: "start", anchor: "a28" },
+    });
+    expect(next.items).toEqual(long.slice(57, 80));
+    expect(next.nextId).toBeUndefined();
+    for (const anchor of ["hidden-u10", "u40", "a41", "gone"]) {
+      expect(() =>
+        pageItems(long, { ...options, window: { anchor, align: "around" } }),
+      ).toThrow(RangeError);
+    }
+  });
+
   it("pages backwards from an entry already on screen", () => {
     const page = pageItems(items, { before: "u2" });
     expect(page.items.map((item) => item.entryId)).toEqual(["u1", "a1"]);

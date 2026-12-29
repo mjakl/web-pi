@@ -75,6 +75,15 @@ function disclosure(
   return element;
 }
 
+function disclosureLabel(b: Awaited<ReturnType<typeof browse>>, id: string) {
+  return disclosure(b, id)
+    .querySelector("summary")
+    ?.getAttribute("aria-labelledby")
+    ?.split(" ")
+    .map((ref) => b.document.getElementById(ref)?.textContent)
+    .join(" ");
+}
+
 function toggle(
   b: Awaited<ReturnType<typeof browse>>,
   id: string,
@@ -174,12 +183,15 @@ describe("sidebar tree with native HTMX", () => {
       .poll(() => b.document.querySelector("#row-child"))
       .not.toBeNull();
     expect(b.document.querySelector("#row-grandchild")).toBeNull();
+    expect(disclosureLabel(b, "parent")).toBe("2 sub-sessions under parent");
+    expect(disclosureLabel(b, "child")).toBe("1 sub-session under child");
     const savedChild = b.document.querySelector("#node-child");
     const savedDisclosure = disclosure(b, "parent");
     click(b, '#row-parent [hx-get="/sessions/parent/rename"]');
     await expect
       .poll(() => b.document.querySelector("#row-parent input"))
       .not.toBeNull();
+    expect(disclosureLabel(b, "parent")).toBe("2 sub-sessions under parent");
     await b.window.eval(
       `htmx.ajax('POST', '/sessions/parent/rename', {source:'#row-parent', target:'#row-parent', swap:'outerHTML', values:{name:'Renamed parent'}})`,
     );
@@ -188,6 +200,9 @@ describe("sidebar tree with native HTMX", () => {
     );
     expect(b.document.querySelector("#node-child")).toBe(savedChild);
     expect(disclosure(b, "parent")).toBe(savedDisclosure);
+    expect(disclosureLabel(b, "parent")).toBe(
+      "2 sub-sessions under Renamed parent",
+    );
     expect(disclosure(b, "parent").open).toBe(true);
     b.world.store.set("new-child", session("new-child", "parent"));
     await b.workspace.activate("parent");

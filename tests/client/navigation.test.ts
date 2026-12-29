@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { htmxEvent, mount } from "./helpers.ts";
 
 // What every htmx request tells the server about the page it came from.
@@ -33,4 +33,34 @@ describe("request context", () => {
     expect(headers["X-Web-Pi-Cwd"]).toMatch(/^[\x20-\x7e]*$/);
     expect(decodeURIComponent(headers["X-Web-Pi-Cwd"] ?? "")).toBe(cwd);
   });
+});
+
+it("does not lock or enqueue a restore for a fragment-only Navigation API traversal", async () => {
+  const navigation = new EventTarget();
+  vi.stubGlobal("navigation", navigation);
+  mount(
+    '<div id="session-region"><main data-session-id="s1"><div class="chat-window"></div></main></div>',
+  );
+  const { setUpNavigation } = await import("@web/client/navigation");
+  setUpNavigation();
+  for (const hashChange of [true, false]) {
+    navigation.dispatchEvent(
+      Object.assign(new Event("navigate"), {
+        navigationType: "traverse",
+        hashChange,
+        canIntercept: true,
+      }),
+    );
+    window.dispatchEvent(
+      new PopStateEvent("popstate", { state: { htmx: true } }),
+    );
+    expect(document.querySelector(".chat-window")?.hasAttribute("inert")).toBe(
+      !hashChange,
+    );
+  }
+  const restore = new Event("htmx:before:history:restore", {
+    cancelable: true,
+  });
+  document.dispatchEvent(restore);
+  expect(restore.defaultPrevented).toBe(false);
 });

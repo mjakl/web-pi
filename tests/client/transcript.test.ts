@@ -11,6 +11,7 @@ import {
   query,
   render,
   setGeometry,
+  setRect,
 } from "./helpers.ts";
 
 // The transcript's scroll position: following the tail while a turn streams,
@@ -28,6 +29,44 @@ async function load(content = ""): Promise<HTMLElement> {
   setUpTranscript();
   return view;
 }
+
+it("restores a visible entry even when Back regroups a mid-turn page and splits its assistant card", async () => {
+  const view = await load(
+    '<section id="turn-a20" class="turn"><details open class="process-details" id="process-a20"><div id="entry-a20"><details open id="tool-a"></details></div></details></section>',
+  );
+  view.scrollTop = 500;
+  view.dispatchEvent(new Event("scroll"));
+  setRect(byId("entry-a20"), { top: -30, bottom: 400, height: 430 });
+  const fragment = document.createDocumentFragment();
+  const next = view.cloneNode(true) as HTMLElement;
+  fragment.append(next);
+  for (const item of next.querySelectorAll("details")) item.open = false;
+  setGeometry(next, { scrollHeight: 2400, clientHeight: 500 });
+  setRect(query("#log"), { top: 0 });
+  const section = next.querySelector("section");
+  const process = next.querySelector(".process-details");
+  const card = next.querySelector("#entry-a20");
+  if (!section || !process || !card) throw new Error("Missing turn");
+  section.id = "turn-a4";
+  process.id = "process-a4";
+  card.id = "entry-a20-process";
+  section.insertAdjacentHTML("beforeend", '<div id="entry-a20">Answer</div>');
+  setRect(card, { top: -630, height: 430, bottom: -200 });
+  htmxEvent(document, "htmx:before:swap", {
+    ctx: {
+      target: { id: "session-region" },
+      request: { headers: { "HX-History-Restore-Request": "true" } },
+    },
+    tasks: [{ target: "main", fragment }],
+  });
+  view.replaceWith(fragment);
+  htmxEvent(next, "htmx:after:process");
+  expect(next.scrollTop).toBe(1800);
+  expect(next.querySelectorAll("details[open]")).toHaveLength(2);
+  setGeometry(next, { scrollHeight: 3000 });
+  htmxEvent(byId("turn"), "htmx:after:settle");
+  expect(next.scrollTop).toBe(1800);
+});
 
 describe("following the tail", () => {
   it("starts at the end with the jump button hidden", async () => {

@@ -14,6 +14,9 @@
 .file-tree-message.is-error {
   color: var(--danger);
 }
+#file-tree[inert] {
+  opacity: 0.55;
+}
 .file-tree-search {
   padding-top: 3px;
 }
@@ -162,16 +165,13 @@
   background: var(--bg-hover);
 }
 
-.file-tab {
+.file-tab-item {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
   height: 36px;
-  padding-left: var(--space-6);
   padding-right: var(--space-3);
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
-  cursor: pointer;
   font-size: var(--text-sm);
   color: var(--text-muted);
   white-space: nowrap;
@@ -183,7 +183,22 @@
     background 0.1s,
     color 0.1s;
 }
-.file-tab[aria-selected="true"] {
+.file-tab {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-3) 0 var(--space-6);
+  gap: var(--space-3);
+  align-items: center;
+  text-align: left;
+  cursor: pointer;
+}
+.file-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.file-tab-item:has(.file-tab[aria-selected="true"]) {
   background: var(--bg);
   color: var(--text);
 }

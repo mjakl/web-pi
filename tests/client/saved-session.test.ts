@@ -1,5 +1,16 @@
+import { Composer } from "@web/views/Composer";
 import { describe, expect, it, vi } from "vitest";
-import { byId, flush, htmx, htmxEvent, mount } from "./helpers.ts";
+import {
+  area,
+  byId,
+  flush,
+  htmx,
+  htmxEvent,
+  mount,
+  query,
+  render,
+  type,
+} from "./helpers.ts";
 
 function response(
   kind = "unchanged",
@@ -503,7 +514,7 @@ describe("saved session polling", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["messages settle", "ownership lost"])(
+  it.each(["messages settle", "ownership lost", "rail seek"])(
     "replays deferred pagination once after %s using the current sentinel",
     async (release) => {
       const { fetch, owner } = await page();
@@ -533,10 +544,20 @@ describe("saved session polling", () => {
       earlier.outerHTML =
         '<button id="current-earlier" class="load-earlier">Earlier</button>';
       const sentinel = byId("current-earlier");
-      if (release === "messages settle")
+      sentinel.setAttribute(
+        "hx-get",
+        release === "rail seek"
+          ? "/sessions/s1/messages?before=earlier"
+          : action,
+      );
+      if (release !== "ownership lost")
         htmxEvent(byId("messages"), "htmx:after:settle");
       else saved(stream);
       await flush();
+      if (release === "rail seek") {
+        expect(htmx().ajax).not.toHaveBeenCalled();
+        return;
+      }
       expect(htmx().ajax).toHaveBeenCalledExactlyOnceWith("GET", action, {
         source: sentinel,
         target: sentinel,
@@ -559,5 +580,116 @@ describe("saved session polling", () => {
     expect(swap).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10000);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+async function composer() {
+  const saved = await page();
+  saved.owner.insertAdjacentHTML(
+    "beforeend",
+    render(Composer({ sessionId: "s1", cwd: "/repo" })),
+  );
+  const { setUpComposer } = await import("@web/client/composer");
+  setUpComposer();
+  const send = async (value: string, receipt: unknown = { accepted: true }) => {
+    saved.fetch.mockResolvedValueOnce(
+      new Response(`${JSON.stringify(receipt)}\n`, {
+        headers: { "Content-Type": "application/x-ndjson" },
+      }),
+    );
+    type(area(), value);
+    query(".composer-action-primary").click();
+    await flush();
+  };
+  return { ...saved, send, status: byId("composer-sending") };
+}
+
+describe("saved composer receipts", () => {
+  it("coalesces overlapping receipts behind one check and ignores its stale content", async () => {
+    const { fetch, send, swap, status, owner } = await composer();
+    const old = deferred();
+    fetch.mockReturnValueOnce(old.promise);
+    await vi.advanceTimersByTimeAsync(2000);
+    await send("first");
+    await send("second");
+    type(area(), "keep editing");
+    expect(status.textContent).toBe("Updating conversation…");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    fetch.mockResolvedValueOnce(response("owned"));
+    old.resolve(changed());
+    await flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(swap).not.toHaveBeenCalled();
+    expect(htmx().process).toHaveBeenCalledExactlyOnceWith(transport(owner));
+    expect(status.textContent).toBe("Updating conversation…");
+    htmxEvent(byId("messages"), "htmx:after:settle");
+    expect(status.textContent).toBe("");
+    expect(area().value).toBe("keep editing");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not clear feedback on an unchanged check or before a content swap completes", async () => {
+    const { fetch, send, swap, status } = await composer();
+    await send("follow up");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(status.textContent).toBe("Updating conversation…");
+    fetch.mockResolvedValueOnce(
+      response("changed", { "X-Web-Pi-Content-Leaf": "content-1" }, "Renamed"),
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(status.textContent).toBe("Updating conversation…");
+    const swapping = Promise.withResolvers<undefined>();
+    swap.mockReturnValueOnce(swapping.promise);
+    fetch.mockResolvedValueOnce(changed());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(status.textContent).toBe("Updating conversation…");
+    swapping.resolve(undefined);
+    await flush();
+    expect(status.textContent).toBe("");
+  });
+
+  it("wakes only the matching saved observer and defers until its window is available", async () => {
+    const { fetch } = await page();
+    const { observeAcceptedSubmission } =
+      await import("@web/client/saved-session");
+    observeAcceptedSubmission({ id: "s2", prompt: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch).not.toHaveBeenCalled();
+    const finish = request(byId("earlier"));
+    observeAcceptedSubmission({ id: "s1", prompt: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch).not.toHaveBeenCalled();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each(["/name title", "/compact"])(
+    "checks after %s without waiting for a turn",
+    async (command) => {
+      const { fetch, send, status } = await composer();
+      await send(command);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(status.textContent).toBe("");
+    },
+  );
+
+  it.each([
+    [{ error: "No model" }, "Failed"],
+    [{ accepted: false }, "Unconfirmed"],
+  ])("keeps recovery and does not wake on %j", async (receipt, label) => {
+    const { fetch, send, status } = await composer();
+    await send("restore me", receipt);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(status.textContent).toBe("");
+    expect(byId("composer-recovery").textContent).toContain(label);
+    query("#composer-recovery button").click();
+    expect(area().value).toBe("restore me");
   });
 });

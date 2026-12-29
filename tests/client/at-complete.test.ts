@@ -77,6 +77,8 @@ describe("the local index", () => {
     typed("@ut");
     at.refresh();
     await flush();
+    expect(at.handleKey(keydown(area(), "Enter"), true)).toBe(true);
+    expect(area().value).toBe("@ut");
     expect(fetch).toHaveBeenCalledOnce();
     answer(json(INDEX));
     await flush();
@@ -138,6 +140,7 @@ describe("the local index", () => {
     await flush();
     expect(byId("at-menu").textContent).toContain("No matching files");
     expect(byId("at-menu").textContent).toContain("searching all files…");
+    expect(at.handleKey(keydown(area(), "Enter"), true)).toBe(true);
     vi.advanceTimersByTime(150);
     await flush();
     expect(fetch).toHaveBeenLastCalledWith("/sessions/s1/file-index?q=zz", {
@@ -276,6 +279,20 @@ describe("completing", () => {
     await flush();
     expect(byId("at-menu").hidden).toBe(false);
     expect(rows()).toContain("src/lib");
+  });
+
+  it("rejects a pick after the caret moved to a different token without input", async () => {
+    mockFetch(() => json(INDEX));
+    const at = await load();
+    typed("@ut and @ut", 3);
+    at.refresh();
+    await flush();
+    area().setSelectionRange(11, 11);
+    query("[data-path]").dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true }),
+    );
+    expect(area().value).toBe("@ut and @ut");
+    expect(byId("at-menu").hidden).toBe(true);
   });
 
   it("swallows the closing quote of a quoted token", async () => {

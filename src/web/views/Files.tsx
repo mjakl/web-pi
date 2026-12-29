@@ -368,7 +368,8 @@ export function ExplorerSection({
           aria-label="Refresh explorer"
           hx-get={explorerUrl}
           hx-target="#file-explorer"
-          hx-swap="innerHTML"
+          hx-sync="#file-explorer:replace"
+          hx-swap="innerHTML settle:0ms"
         >
           <RefreshIcon size={13} width={2} />
         </button>
@@ -390,9 +391,11 @@ export function ExplorerSection({
               autocomplete="off"
               class="sidebar-file-search-input"
               hx-get={`/files/search?${scope}`}
-              hx-trigger="input changed delay:150ms, search"
-              hx-target="#file-tree"
-              hx-swap="outerHTML"
+              aria-controls="file-tree"
+              hx-trigger="input delay:150ms, search"
+              hx-sync="#file-explorer:replace"
+              hx-target="#file-explorer"
+              hx-swap="innerHTML settle:0ms"
             />
           </div>
         </div>
@@ -402,7 +405,8 @@ export function ExplorerSection({
           data-cwd={cwd}
           hx-get={explorerUrl}
           hx-trigger="revealed, settled from:body"
-          hx-swap="innerHTML"
+          hx-sync="this:replace"
+          hx-swap="innerHTML settle:0ms"
         />
       </div>
     </div>

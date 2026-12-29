@@ -474,8 +474,12 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       // oxlint-disable-next-line typescript/no-deprecated -- IMEs can report 229 without isComposing.
       if (composing || event.isComposing || event.keyCode === 229) return;
       const sendNow = isSendShortcut(event);
-      // An IME confirmation must not complete a menu or run an exact command.
-      if (sendNow && Date.now() - compositionEndedAt < COMPOSITION_GRACE_MS) {
+      // A held Enter can cross from the opening draft into the real form.
+      // Neither repeats nor an IME confirmation should complete or submit.
+      if (
+        sendNow &&
+        (event.repeat || Date.now() - compositionEndedAt < COMPOSITION_GRACE_MS)
+      ) {
         event.preventDefault();
         return;
       }

@@ -17,6 +17,7 @@ export function openDestinationDraft(link: HTMLAnchorElement): void {
     return;
   const draft = openDraft(id);
   const field = document.createElement("textarea");
+  field.id = "opening-draft";
   field.className = "opening-draft";
   field.rows = 2;
   field.value = draft.text;

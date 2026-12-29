@@ -54,6 +54,15 @@ async function setup(menu: MenuKind, width: number) {
   return { submits, initial, menuElement };
 }
 
+it("does not run a command when Enter repeats into a newly mounted composer", async () => {
+  const { submits, initial } = await setup("builtin", 1024);
+  expect(keydown(area(), "Enter", { repeat: true }).defaultPrevented).toBe(
+    true,
+  );
+  expect(area().value).toBe(initial);
+  expect(submits).not.toHaveBeenCalled();
+});
+
 type DispatchCase = {
   name: string;
   width: number;

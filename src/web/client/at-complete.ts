@@ -103,12 +103,23 @@ export function setUpAtCompletion(
       const area = textarea();
       const path = item.dataset["path"];
       if (!area || !token || path === undefined) return;
+      // Moving the caret does not fire input. Never replace a different
+      // token, even if it happens to have the same query.
+      const caret = area.selectionStart;
+      const current = extractAtQuery(area.value.slice(0, caret));
+      if (
+        current?.start !== token.start ||
+        current.quoted !== token.quoted ||
+        current.query !== token.query
+      ) {
+        close();
+        return;
+      }
       const insert = buildAtInsertText(
         { path, isDir: item.dataset["dir"] === "1" },
         token.quoted,
       );
       // Completing inside a quoted token swallows the closing quote.
-      const caret = area.selectionStart;
       const end = token.quoted && area.value[caret] === '"' ? caret + 1 : caret;
       replaceRange(area, token.start, end, insert.text, insert.caret);
       if (item.dataset["dir"] === "1") refresh();
@@ -118,16 +129,21 @@ export function setUpAtCompletion(
     signal,
   );
 
-  function showLocal(query: string): void {
-    if (!index) return;
+  function showLocal(query: string, searching = false): void {
+    if (!index) {
+      menu.close();
+      return;
+    }
     // A truncated index answers from what it has while the server searches
     // the rest, and pi-web says so in the header.
-    const hint = !index.truncated
-      ? ""
-      : query === ""
+    const hint = searching
+      ? " · searching all files…"
+      : index.truncated
         ? " · index truncated"
-        : " · searching all files…";
-    menu.render(renderEntries(index.search(query), hint));
+        : "";
+    const html = renderEntries(index.search(query), hint);
+    if (searching) menu.loading(html);
+    else menu.render(html);
   }
 
   /**
@@ -135,9 +151,6 @@ export function setUpAtCompletion(
    * the list arrives however fast the reader types.
    */
   function loadIndex(): Promise<void> {
-    if (index && Date.now() - index.loadedAt < INDEX_TTL_MS) {
-      return Promise.resolve();
-    }
     if (!indexLoad) {
       const load = fetchIndex();
       indexLoad = load;
@@ -187,8 +200,9 @@ export function setUpAtCompletion(
       }
       menu.render(renderEntries(body.matches ?? []));
     } catch {
-      if (!signal?.aborted && !controller.signal.aborted && !path)
-        showLocal(query);
+      if (signal?.aborted || controller.signal.aborted) return;
+      if (path) menu.render(panel("Files", note("Cannot list this directory")));
+      else showLocal(query);
     }
   }
 
@@ -203,26 +217,32 @@ export function setUpAtCompletion(
       menu.close();
       return;
     }
-    const { query } = token;
-    if (timer) clearTimeout(timer);
+    const request = token;
+    const { query } = request;
     if (isFilePathQuery(query)) {
-      if (!menu.isOpen()) menu.render(panel("Loading files...", ""));
+      menu.loading(panel("Loading files...", ""));
       timer = setTimeout(
         () => void serverSearch(query, true),
         SEARCH_DEBOUNCE_MS,
       );
       return;
     }
-    void loadIndex().then(() => {
-      if (signal?.aborted || token?.query !== query) return;
-      showLocal(query);
-      if (index?.truncated && query !== "") {
+    const filter = () => {
+      if (signal?.aborted || token !== request) return;
+      const searching = index?.truncated && query !== "";
+      showLocal(query, searching);
+      if (searching) {
         timer = setTimeout(
           () => void serverSearch(query, false),
           SEARCH_DEBOUNCE_MS,
         );
       }
-    });
+    };
+    if (index && Date.now() - index.loadedAt < INDEX_TTL_MS) filter();
+    else {
+      menu.loading(panel("Loading files...", ""));
+      void loadIndex().then(filter);
+    }
   }
 
   function close(): void {

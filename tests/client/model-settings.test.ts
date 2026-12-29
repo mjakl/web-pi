@@ -1,6 +1,6 @@
 import { ModelSettings } from "@web/views/ModelSettings";
 import { expect, it } from "vitest";
-import { mount, byId } from "./helpers.ts";
+import { mount, byId, keydown, query } from "./helpers.ts";
 
 it("filters rendered model rows by name, provider and ID without changing selections", async () => {
   const available = [
@@ -47,6 +47,7 @@ it("filters rendered model rows by name, provider and ID without changing select
   ] as const) {
     filter.value = query;
     filter.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(keydown(filter, "Enter").defaultPrevented).toBe(true);
     expect(rows.map((row) => !row.hidden)).toEqual(visible);
     expect(
       [...document.querySelectorAll<HTMLElement>("[data-model-provider]")]
@@ -71,6 +72,12 @@ it("filters rendered model rows by name, provider and ID without changing select
       ].map((input) => input.checked),
     ).toEqual([true, false]);
   }
+  expect(keydown(filter, "Enter", { isComposing: true }).defaultPrevented).toBe(
+    false,
+  );
+  expect(keydown(query("[data-model-save]"), "Enter").defaultPrevented).toBe(
+    false,
+  );
   const first = document.querySelector<HTMLInputElement>('input[name="model"]');
   if (!first) throw new Error("Missing checkbox");
   first.checked = false;

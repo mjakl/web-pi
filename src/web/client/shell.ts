@@ -404,6 +404,15 @@ function mountModelSettings(form: HTMLElement, signal: AbortSignal): void {
     },
     { signal },
   );
+  // Filtering is local. Enter in a search field would otherwise activate
+  // the form's first submit button and write global model preferences.
+  filter?.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+    },
+    { signal },
+  );
   filter?.addEventListener("input", updateVisibility, { signal });
 }
 

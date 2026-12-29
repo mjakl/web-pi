@@ -449,7 +449,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
     "keydown",
     (event) => {
       const area = textarea();
-      if (!area || event.target !== area) return;
+      if (event.defaultPrevented || !area || event.target !== area) return;
       // oxlint-disable-next-line typescript/no-deprecated -- IMEs can report 229 without isComposing.
       if (composing || event.isComposing || event.keyCode === 229) return;
       const sendNow = isSendShortcut(event);
@@ -501,7 +501,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
         submit(event.altKey ? "followUp" : "steer");
         return;
       }
-      if (event.key === "Escape" && !somethingOpen()) {
+      if (event.key === "Escape" && !event.repeat && !somethingOpen()) {
         event.preventDefault();
         abortTurn();
       }

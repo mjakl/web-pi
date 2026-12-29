@@ -37,6 +37,34 @@ describe("the title", () => {
     expect(document.title).toBe("proj - web-pi");
   });
 
+  it("keeps extension titles through status and header swaps, scoped to one session", async () => {
+    const region = (title: string, status = "") =>
+      `<div id="top-bar"><span class="shell-session-title">${title}</span></div>` +
+      `<main data-session-id="${title}" data-cwd="/repo"><div id="status">${status}</div></main>`;
+    await load(region("First"));
+    expect(document.title).toBe("First - repo - web-pi");
+    document.body.innerHTML = region(
+      "Second",
+      '<span id="extension-title" data-title="Deploying"></span>',
+    );
+    htmxEvent(document.body, "htmx:after:process");
+    expect(document.title).toBe("Deploying");
+    byId("status").innerHTML =
+      '<span id="extension-title" data-title="Done"></span>';
+    htmxEvent(byId("status"), "htmx:after:settle");
+    expect(document.title).toBe("Done");
+    byId("status").innerHTML = "";
+    htmxEvent(byId("status"), "htmx:after:settle");
+    const header = query(".shell-session-title");
+    header.textContent = "Renamed";
+    htmxEvent(header, "htmx:after:settle");
+    expect(header.title).toBe("Renamed");
+    expect(document.title).toBe("Done");
+    document.body.innerHTML = region("Third");
+    htmxEvent(document.body, "htmx:after:process");
+    expect(document.title).toBe("Third - repo - web-pi");
+  });
+
   it("stays plain on the index, unless the URL names a folder", async () => {
     await load('<main data-cwd="/home/me/proj" data-session-id=""></main>');
     expect(document.title).toBe("web-pi");

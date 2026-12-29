@@ -61,14 +61,17 @@ describe("HTMX request field selection", () => {
 
 it("applies each partial's editor effect at settle, never at the source batch event", async () => {
   mount(
-    '<main data-session-id="s1"><div id="stream"></div><textarea id="composer-text"></textarea><div id="editor-insert"><span data-insert="hello"></span></div><div id="status"><span id="extension-title" data-title="New title"></span></div></main>',
+    '<main data-session-id="s1"><div id="stream"></div><textarea id="composer-text"></textarea><div id="editor-insert"><span data-insert="hello"></span></div><div id="status"></div></main>',
   );
-  const { setUpExtensions } = await import("@web/client/extensions");
-  setUpExtensions();
+  const { setUpShell } = await import("@web/client/shell");
+  setUpShell();
   const area = byId("composer-text") as HTMLTextAreaElement;
   const ctx = { sourceElement: byId("stream"), target: byId("stream") };
   htmxEvent(byId("stream"), "htmx:after:swap", { ctx });
   expect(area.value).toBe("");
+  byId("status").innerHTML =
+    '<span id="extension-title" data-title="New title"></span>';
+  expect(document.title).not.toBe("New title");
   for (const id of ["editor-insert", "status"]) {
     const target = byId(id);
     htmxEvent(target, "htmx:after:settle", {

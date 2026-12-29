@@ -303,6 +303,7 @@ it("renames the open session in the header without replacing the conversation", 
   expect(
     b.document.querySelector("#row-s1 .session-title-text")?.textContent,
   ).toBe("Fresh title");
+  expect(b.document.title).toBe("Fresh title - fixture - web-pi");
   expect(b.document.querySelector("main")).toBe(main);
 });
 
@@ -455,15 +456,18 @@ it.each(["back", "forward", "new-chat back", "ordinary"] as const)(
 
 it("uses native history restoration without replacing the shell", async () => {
   const b = await fixture();
+  expect(b.document.title).toBe("s1 - fixture - web-pi");
   const shell = b.document.querySelector("#session-sidebar");
   click(b, "s2");
   await displayed(b, "s2");
+  expect(b.document.title).toBe("s2 - fixture - web-pi");
   click(b, "s3");
   await displayed(b, "s3");
   b.window.history.back();
   await displayed(b, "s2");
   b.window.history.back();
   await displayed(b, "s1");
+  expect(b.document.title).toBe("s1 - fixture - web-pi");
   b.window.history.forward();
   await displayed(b, "s2");
   expect(b.document.querySelector("#session-sidebar")).toBe(shell);

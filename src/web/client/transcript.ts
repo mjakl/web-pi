@@ -3,6 +3,7 @@ import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpImagePreview } from "./images.ts";
 import { setUpMarkdownLinks } from "./markdown-links.ts";
 import { setUpRegion } from "./lifecycle.ts";
+import { rememberReadingPosition } from "./reading-position.ts";
 import { setUpRail } from "./rail.ts";
 import { setUpSavedSession } from "./saved-session.ts";
 import { setUpCite } from "./cite.ts";
@@ -396,4 +397,5 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     );
   }
   sync();
+  rememberReadingPosition(view, signal, () => follow, sync);
 }

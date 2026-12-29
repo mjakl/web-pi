@@ -20,6 +20,7 @@ import {
   readStars,
   rowMetadata,
   sessionStats,
+  sessionUsage,
   type SessionStats,
 } from "@core/session-entries";
 import {
@@ -143,7 +144,7 @@ export function sessionUseCases({
       settledCursor: settledBranch.at(-1)?.id ?? "",
       resetTranscript: page.reset,
       status,
-      tokens: sessionStats(snapshot.entries).tokens,
+      tokens: sessionUsage(snapshot.entries).tokens,
       usage: contextUsage({
         tokens: reported ?? fallback,
         contextWindow: status.model?.contextWindow,
@@ -226,7 +227,7 @@ export function sessionUseCases({
       settledCursor: stored.branch.at(-1)?.id ?? "",
       resetTranscript: page.reset,
       status: null,
-      tokens: sessionStats(stored.entries).tokens,
+      tokens: sessionUsage(stored.entries).tokens,
       // pi-web reads context usage off the running agent, so a session
       // nothing is attached to shows no gauge, no warning tint on the
       // compact button, and no context rows in the stats popover. Without a

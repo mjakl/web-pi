@@ -7,6 +7,7 @@ import {
   rewindSelection,
   rowMetadata,
   sessionStats,
+  sessionUsage,
   STAR_TYPE,
   starTarget,
 } from "@core/session-entries";
@@ -344,6 +345,10 @@ describe("session statistics", () => {
       },
     });
     const stats = sessionStats(manager.getEntries());
+    expect(sessionUsage(manager.getEntries())).toEqual({
+      tokens: stats.tokens,
+      cost: stats.cost,
+    });
     expect(stats).toMatchObject({
       userMessages: 1,
       assistantMessages: 1,

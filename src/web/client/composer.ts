@@ -80,8 +80,9 @@ export function somethingOpen(): boolean {
 export function abortTurn(): void {
   // Only a page with a composer can run a turn: an inspection-only or other
   // read-only page names its session too, and would only be refused.
-  const id =
-    document.querySelector<HTMLElement>("#composer")?.dataset["sessionId"];
+  const form = document.getElementById("composer");
+  if (!form || form.closest("[inert]")) return;
+  const id = form.dataset["sessionId"];
   if (id) void fetch(`/sessions/${id}/abort`, { method: "POST" });
 }
 
@@ -282,6 +283,8 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
         );
         return;
       }
+      // Synthetic submits (including requestSubmit) bypass native inert.
+      if (!form.isConnected || form.closest("[inert]")) return;
       if (action.error !== undefined) {
         showToast(action.error, "warning");
         return;

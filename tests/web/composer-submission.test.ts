@@ -248,6 +248,41 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
     expect(area(browser).value).toBe("third, not submitted");
   });
 
+  it("keeps the first-send lane editable while its new session page loads", async () => {
+    const { app, prompt } = fixture();
+    const loading = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const browser = await openComposer(app, true, async (request) => {
+      if (new URL(request.url).pathname === "/sessions/new-1") {
+        loading.resolve(undefined);
+        await release.promise;
+      }
+      return app.request(request);
+    });
+    const input = area(browser);
+    try {
+      typeAndSend(browser, "first");
+      await loading.promise;
+      expect(input.closest("[inert]")).toBeNull();
+      typeAndSend(browser, "second");
+      typeDraft(browser, "third");
+      await expect
+        .poll(() => prompt.mock.calls.map(([text]) => text))
+        .toEqual(["first", "second"]);
+    } finally {
+      release.resolve(undefined);
+    }
+    await expect
+      .poll(() =>
+        browser.document
+          .querySelector("#composer")
+          ?.getAttribute("data-session-id"),
+      )
+      .toBe("new-1");
+    expect(area(browser)).toBe(input);
+    expect(input.value).toBe("third");
+  });
+
   it("can send into the same first session before its first prompt completes", async () => {
     const { app, prompt } = fixture();
     const create = Promise.withResolvers<undefined>();

@@ -6,6 +6,7 @@ import type { HTMLElement, HTMLFormElement } from "happy-dom";
 import { expect, it, vi } from "vitest";
 import { requestFinished } from "#/web/helpers";
 import {
+  type Browser,
   click,
   displayed,
   draft,
@@ -13,6 +14,125 @@ import {
   selected,
   text,
 } from "#/web/fixtures/session-navigation";
+
+// Programmatic submissions bypass browser inertness. Exercise both real
+// controls and the form boundary, not just the pending presentation.
+function trySending(b: Browser) {
+  const area = b.document.querySelector("#composer-text");
+  for (const key of ["Enter", "Escape"])
+    area?.dispatchEvent(
+      new b.window.KeyboardEvent("keydown", {
+        key,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  b.document.querySelector<HTMLElement>(".composer-action-primary")?.click();
+  b.document.querySelector<HTMLFormElement>("#composer")?.requestSubmit();
+}
+
+function expectBlocked(b: Browser, message: string) {
+  expect(
+    b.document.querySelector('.chat-window[inert][aria-busy="true"]'),
+  ).not.toBeNull();
+  trySending(b);
+  expect(text(b)).toBe(message);
+  expect(
+    b.requests.filter((r) => /\/(prompt|abort)$/.test(new URL(r.url).pathname)),
+  ).toHaveLength(0);
+}
+
+it("keeps the original draft locked until the last pick wins, even when the previous request finishes", async () => {
+  const stale = Promise.withResolvers<undefined>();
+  const winner = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path === "/sessions/s2") await stale.promise;
+    if (path === "/sessions/s3") await winner.promise;
+    return transport(request);
+  });
+  draft(b, "unsent in one");
+  const finished = requestFinished(b.document, "/sessions/s2");
+  try {
+    click(b, "s2");
+    expectBlocked(b, "unsent in one");
+    click(b, "s3");
+    stale.resolve(undefined);
+    await finished;
+    expectBlocked(b, "unsent in one");
+  } finally {
+    stale.resolve(undefined);
+    winner.resolve(undefined);
+  }
+  await displayed(b, "s3");
+  expect(text(b)).toBe("");
+  click(b, "s1");
+  await displayed(b, "s1");
+  expect(text(b)).toBe("unsent in one");
+});
+
+it("locks on popstate itself, and lets Forward overtake a slow Back", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const started = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    if (new URL(request.url).pathname === "/sessions/s1") {
+      started.resolve(undefined);
+      await release.promise;
+    }
+    return transport(request);
+  });
+  click(b, "s2");
+  await displayed(b, "s2");
+  draft(b, "still in two");
+  const back = requestFinished(b.document, "/sessions/s1");
+  const forward = requestFinished(b.document, "/sessions/s2");
+  b.window.addEventListener(
+    "popstate",
+    () => {
+      trySending(b);
+    },
+    { once: true },
+  );
+  try {
+    b.window.history.back();
+    await started.promise;
+    expectBlocked(b, "still in two");
+    b.window.history.forward();
+    await forward;
+    expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
+  } finally {
+    release.resolve(undefined);
+  }
+  await back;
+  await displayed(b, "s2");
+  expect(text(b)).toBe("still in two");
+});
+
+it("restores the draft and submit controls when a history request is vetoed", async () => {
+  const b = await fixture();
+  click(b, "s2");
+  await displayed(b, "s2");
+  draft(b, "still mine");
+  const restored = Promise.withResolvers<undefined>();
+  b.document.addEventListener(
+    "htmx:before:history:restore",
+    (event) => {
+      event.preventDefault();
+      restored.resolve(undefined);
+    },
+    { once: true },
+  );
+  b.window.history.back();
+  await restored.promise;
+  await displayed(b, "s2");
+  expect(text(b)).toBe("still mine");
+  expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
+  b.document.querySelector<HTMLElement>(".composer-action-primary")?.click();
+  await expect
+    .poll(() => b.requests.filter((r) => r.url.endsWith("/sessions/s2/prompt")))
+    .toHaveLength(1);
+});
 
 it("keeps same-session clicks local and preserves the shell across session switches", async () => {
   const b = await fixture();
@@ -186,11 +306,13 @@ it.each(["back", "forward", "new-chat back", "ordinary"] as const)(
       expect(pending?.headers.get("HX-History-Restore-Request")).toBe(
         direction === "ordinary" ? null : "true",
       );
+      expectBlocked(b, "keep this draft");
       requests = b.requests.length;
       const state = b.window.history.state as unknown;
       const replace = vi.spyOn(b.window.history, "replaceState");
       click(b, selectedId);
       expect(pending?.signal.aborted).toBe(true);
+      expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
       expect(b.window.location.pathname).toBe(`/sessions/${selectedId}`);
       expect(b.window.location.search).toBe("");
       expect(push).not.toHaveBeenCalled();
@@ -300,6 +422,7 @@ it("suppresses obsolete HX-Trigger headers when cancellation interrupts response
 
 it("keeps the displayed URL and owner when a navigation or Back target is missing", async () => {
   const b = await fixture();
+  draft(b, "keep after failure");
   b.world.store.delete("s2");
   const main = b.document.querySelector("main");
   click(b, "s2");
@@ -308,6 +431,8 @@ it("keeps the displayed URL and owner when a navigation or Back target is missin
     .toContain("Could not open");
   expect(b.window.location.pathname).toBe("/sessions/s1");
   expect(b.document.querySelector("main")).toBe(main);
+  expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
+  expect(text(b)).toBe("keep after failure");
   click(b, "s3");
   await displayed(b, "s3");
   b.world.store.delete("s1");

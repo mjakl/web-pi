@@ -4,6 +4,7 @@ import {
   area,
   byId,
   click,
+  field,
   flush,
   htmx,
   htmxEvent,
@@ -11,6 +12,7 @@ import {
   mount,
   query,
   setRect,
+  type,
 } from "./helpers.ts";
 
 // The file panel's browser half: tabs and their per-tab state, what the
@@ -1106,6 +1108,66 @@ describe("the explorer tree", () => {
 });
 
 describe("changed files and search", () => {
+  const release = "/repo/one/src/release.ts";
+  async function search(files: string[]) {
+    page({
+      tree: treeItem("/repo/one/src", {
+        dir: true,
+        open: true,
+        children: files.map((path) => treeItem(path)).join(""),
+      }),
+    });
+    const { setUpFiles } = await load();
+    setUpFiles();
+    click(byId("explorer-search-toggle"));
+    const input = field("#file-search");
+    input.value = "release";
+    byId("file-tree").className = "file-tree-search";
+    htmxEvent(byId("file-explorer"), "htmx:after:settle");
+    return input;
+  }
+
+  it("opens a sole nested file with Enter, not its expanded directory", async () => {
+    const input = await search([release]);
+    expect(
+      keydown(input, "Enter", { isComposing: true }).defaultPrevented,
+    ).toBe(false);
+    expect(tabs()).toHaveLength(0);
+    expect(keydown(input, "Enter").defaultPrevented).toBe(true);
+    expect(tabs()[0]?.dataset["path"]).toBe(release);
+    connect();
+    expect(ajaxUrls()[0]).toContain("path=%2Frepo%2Fone%2Fsrc%2Frelease.ts");
+  });
+
+  it("enters matching files, keeps tree keys and clears back to search from a hit", async () => {
+    const input = await search([release, "/repo/one/src/release.test.ts"]);
+    keydown(input, "Enter");
+    expect(tabs()).toHaveLength(0);
+    const first = query('[data-name="release.ts"]');
+    expect(first.tabIndex).toBe(0);
+    keydown(input, "ArrowDown");
+    expect(document.activeElement).toBe(first);
+    keydown(first, "ArrowDown");
+    const next = query('[data-name="release.test.ts"]');
+    expect(document.activeElement).toBe(next);
+    expect(keydown(next, "Escape").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("");
+    expect(byId("file-tree").hasAttribute("inert")).toBe(true);
+  });
+
+  it("cannot activate stale hits while typing, even when the previous query is reissued", async () => {
+    const input = await search([release]);
+    type(input, "other");
+    type(input, "release");
+    keydown(input, "Enter");
+    keydown(input, "ArrowDown");
+    expect(document.activeElement).toBe(input);
+    expect(tabs()).toHaveLength(0);
+    expect(keydown(input, "Escape").defaultPrevented).toBe(true);
+    expect(input.value).toBe("");
+  });
+
   it("toggles the changed-files view and keeps it through a refresh", async () => {
     page({ changes: 2 });
     const { setUpFiles } = await load();
@@ -1117,8 +1179,9 @@ describe("changed files and search", () => {
       "GET",
       "/files/explorer?session=s1&changes=1",
       {
-        target: "#file-tree",
-        swap: "outerHTML",
+        source: "#file-explorer",
+        target: "#file-explorer",
+        swap: "innerHTML settle:0ms",
       },
     );
     const body = new FormData();

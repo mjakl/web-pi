@@ -408,7 +408,9 @@ describe("stored-session file requests", () => {
 describe("viewer", () => {
   it("numbers the lines of a source file without adding markup to the code", async () => {
     const url = `/files/view?session=s1&mode=source&path=${encodeURIComponent(join(repo, "src", "main.ts"))}`;
-    const html = await (await app.request(url)).text();
+    const response = await app.request(url);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const html = await response.text();
     expect(html).toContain('data-mode="source"');
     expect(html).toContain('class="file-source-line" data-line-number="1"');
     expect(html).toContain(

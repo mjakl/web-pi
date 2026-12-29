@@ -14,6 +14,7 @@ import { ExplorerSection } from "./Files.tsx";
 import {
   ActiveDotIcon,
   BranchBadgeIcon,
+  CloseIcon,
   MoreDotsIcon,
   PlusIcon,
   SettingsSectionIcon,
@@ -392,7 +393,8 @@ export function StarredFilter({ active = false }: { active?: boolean }) {
       id="starred-filter"
       type="button"
       class="sidebar-icon-button sidebar-starred-filter"
-      aria-label="Only sessions with starred answers"
+      aria-label="Starred only: sessions with starred answers"
+      aria-controls="session-nav"
       aria-pressed={active ? "true" : "false"}
       title={
         active ? "Show all sessions" : "Only sessions with starred answers"
@@ -402,11 +404,21 @@ export function StarredFilter({ active = false }: { active?: boolean }) {
       hx-swap="outerHTML"
       hx-sync="#sidebar:replace"
     >
-      <span class="sidebar-filter-idle">
-        <StarIcon size={16} filled={active} />
-      </span>
+      {active ? (
+        <>
+          <StarIcon size={12} filled />
+          Starred only
+          <span class="sidebar-filter-idle">
+            <CloseIcon size={12} />
+          </span>
+        </>
+      ) : (
+        <span class="sidebar-filter-idle">
+          <StarIcon size={16} />
+        </span>
+      )}
       <span class="sidebar-filter-pending" aria-hidden="true">
-        <SpinnerIcon size={16} />
+        <SpinnerIcon size={active ? 12 : 16} />
       </span>
     </button>
   );

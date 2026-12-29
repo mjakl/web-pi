@@ -7,6 +7,7 @@ import {
   type ProcessToolView,
   type ProcessUpdateView,
 } from "./processes.ts";
+import { pageItems } from "./turns.ts";
 import { isSafeHttpUrl } from "./linkify.ts";
 import type { SkillSelection } from "./ports.ts";
 import {
@@ -801,12 +802,66 @@ function entryMs(timestamp: string): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
+/** Cards have anchors; a tool result only updates an earlier anchor. */
+function hasCard(entry: SessionEntry): boolean {
+  switch (entry.type) {
+    case "message":
+      return (
+        entry.message.role === "user" ||
+        entry.message.role === "assistant" ||
+        entry.message.role === "bashExecution"
+      );
+    case "custom_message":
+      return entry.display;
+    case "compaction":
+      return true;
+    case "branch_summary":
+      return entry.summary.trim() !== "";
+    default:
+      return false;
+  }
+}
+
+/** Page cheap anchors before decoding card bodies. The fold still sees every
+ * entry for branch metadata, reasoning times and results outside the page. */
+export function projectPage(
+  branch: readonly SessionEntry[],
+  options: { before?: string; through?: string; after?: string },
+) {
+  // The common live frame has no new settled cards, not even hidden ones.
+  if (options.after === (branch.at(-1)?.id ?? "")) {
+    return {
+      ...projectTranscript(branch, new Set()),
+      hasMore: false,
+      oldestId: undefined,
+      reset: false,
+    };
+  }
+  const anchors = branch
+    .filter(hasCard)
+    .map((entry) => ({ entryId: entry.id }));
+  const page = pageItems(anchors, {
+    ...options,
+    entryIds: branch.map((entry) => entry.id),
+  });
+  return {
+    ...page,
+    ...projectTranscript(
+      branch,
+      new Set(page.items.map((item) => item.entryId)),
+    ),
+  };
+}
+
 /**
  * Project the entries of one branch (root first) into transcript items.
  * Entries with no visible representation (model changes, labels, hidden
  * custom messages) are skipped.
  */
-export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
+export function projectTranscript(
+  branch: readonly SessionEntry[],
+  selected?: ReadonlySet<string>,
+): Transcript {
   const items: TranscriptItem[] = [];
   const openCalls = new Map<string, ToolCallView>();
   const requestedAt = new Map<string, number>();
@@ -820,8 +875,11 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
     switch (entry.type) {
       case "message": {
         const { message } = entry;
+        const prior = previousMs;
+        previousMs = message.timestamp;
         if (message.role === "user") {
           contentLeaf = entry.id;
+          if (selected && !selected.has(entry.id)) break;
           const text = contentText(message.content);
           const decoded = displaySkillPrompt(text);
           items.push({
@@ -842,18 +900,27 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
           });
         } else if (message.role === "assistant") {
           contentLeaf = entry.id;
+          const tokens = contextTokensOf(message);
+          if (tokens !== undefined) lastContextTokens = tokens;
+          lastModel = { provider: message.provider, id: message.model };
+          if (selected && !selected.has(entry.id)) {
+            // A later call with a reused ID owns subsequent results, even
+            // when that call is beyond this page's `before` boundary.
+            if (openCalls.size && Array.isArray(message.content)) {
+              for (const part of message.content)
+                if (part.type === "toolCall") openCalls.delete(part.id);
+            }
+            break;
+          }
           const item = assistantItem(entry.id, message, {
             timestamp: entry.timestamp,
-            ...(previousMs === undefined ? {} : { previousMs }),
+            ...(prior === undefined ? {} : { previousMs: prior }),
           });
           for (const block of item.blocks) {
             if (block.kind !== "tool") continue;
             openCalls.set(block.call.id, block.call);
             requestedAt.set(block.call.id, message.timestamp);
           }
-          const tokens = contextTokensOf(message);
-          if (tokens !== undefined) lastContextTokens = tokens;
-          lastModel = { provider: message.provider, id: message.model };
           items.push(item);
         } else if (message.role === "toolResult") {
           contentLeaf = entry.id;
@@ -868,6 +935,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
           }
         } else if (message.role === "bashExecution") {
           contentLeaf = entry.id;
+          if (selected && !selected.has(entry.id)) break;
           items.push({
             kind: "bash",
             entryId: entry.id,
@@ -882,12 +950,12 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
             timestamp: entry.timestamp,
           });
         }
-        previousMs = message.timestamp;
         break;
       }
       case "compaction": {
         contentLeaf = entry.id;
         previousMs = entryMs(entry.timestamp);
+        if (selected && !selected.has(entry.id)) break;
         const parsed = parseCompactionSummary(entry.summary);
         items.push({
           kind: "compaction",
@@ -910,6 +978,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
         if (entry.summary.trim() !== "") {
           contentLeaf = entry.id;
           previousMs = entryMs(entry.timestamp);
+          if (selected && !selected.has(entry.id)) break;
           items.push({
             kind: "branch_summary",
             entryId: entry.id,
@@ -922,6 +991,7 @@ export function projectTranscript(branch: readonly SessionEntry[]): Transcript {
         previousMs = entryMs(entry.timestamp);
         if (entry.display) {
           contentLeaf = entry.id;
+          if (selected && !selected.has(entry.id)) break;
           const text = contentText(entry.content);
           items.push({
             kind: "note",

@@ -297,8 +297,8 @@ export function timestampedEntries(
  * to a turn boundary — a session whose last question is thousands of entries
  * back is one turn, and snapping put the whole of it on screen.
  */
-export function pageItems(
-  items: readonly TranscriptItem[],
+export function pageItems<T extends { entryId: string }>(
+  items: readonly T[],
   options: {
     /** Reconcile only entries after this settled cursor; empty means root. */
     after?: string;
@@ -308,7 +308,7 @@ export function pageItems(
     entryIds?: readonly string[];
   } = {},
 ): {
-  items: TranscriptItem[];
+  items: T[];
   hasMore: boolean;
   oldestId: string | undefined;
   reset: boolean;

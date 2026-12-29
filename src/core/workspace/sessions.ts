@@ -39,9 +39,9 @@ import {
   assistantItem,
   deferThinking,
   projectTranscript,
+  projectPage,
   type TranscriptItem,
 } from "@core/transcript";
-import { pageItems } from "@core/turns";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Shared } from "./deps.ts";
 import type {
@@ -88,11 +88,7 @@ export function sessionUseCases({
     // Settlement moves the boundary, so canonical history and the live tail
     // always come from the same snapshot and never overlap.
     const settledBranch = snapshot.branch.slice(0, snapshot.turnStart);
-    const settled = projectTranscript(settledBranch);
-    const page = pageItems(settled.items, {
-      ...options,
-      entryIds: settledBranch.map((entry) => entry.id),
-    });
+    const page = projectPage(settledBranch, options);
     deferThinking(page.items);
     const turn = projectTranscript(snapshot.branch.slice(snapshot.turnStart));
     // A long run is mostly reasoning too. The partial message has no entry
@@ -125,7 +121,7 @@ export function sessionUseCases({
     const starred = readStars(snapshot.entries);
     const leafId = snapshot.branch.at(-1)?.id ?? null;
     const reported = status.contextTokens;
-    const fallback = turn.lastContextTokens ?? settled.lastContextTokens;
+    const fallback = turn.lastContextTokens ?? page.lastContextTokens;
     fillCompactions(summary.id, snapshot.entries, [
       ...page.items,
       ...turn.items,
@@ -135,7 +131,7 @@ export function sessionUseCases({
       title: sessionTitle(summary, rowMetadata(snapshot.entries, summary)),
       liveRecovery: {
         leaf: leafId,
-        contentLeaf: turn.contentLeaf ?? settled.contentLeaf,
+        contentLeaf: turn.contentLeaf ?? page.contentLeaf,
       },
       items: page.items,
       hasMore: page.hasMore,
@@ -182,13 +178,9 @@ export function sessionUseCases({
     options: ViewOptions,
     enrichModels = true,
   ): Promise<SessionView> {
-    const transcript = projectTranscript(stored.branch);
+    const page = projectPage(stored.branch, options);
     const starred = readStars(stored.entries);
     const leafId = stored.branch.at(-1)?.id ?? null;
-    const page = pageItems(transcript.items, {
-      ...options,
-      entryIds: stored.branch.map((entry) => entry.id),
-    });
     deferThinking(page.items);
     fillCompactions(stored.summary.id, stored.entries, page.items);
     const readOnly =
@@ -198,7 +190,7 @@ export function sessionUseCases({
     const listing = readOnly
       ? { models: [], warnings: [] }
       : await modelsFor(stored.summary.cwd, stored.summary.id);
-    const { lastModel } = transcript;
+    const { lastModel } = page;
     const model =
       !readOnly && lastModel
         ? (
@@ -212,7 +204,7 @@ export function sessionUseCases({
       title: sessionTitle(summary, rowMetadata(stored.entries, summary)),
       ...(summary.live
         ? {
-            liveRecovery: { leaf: leafId, contentLeaf: transcript.contentLeaf },
+            liveRecovery: { leaf: leafId, contentLeaf: page.contentLeaf },
           }
         : {}),
       ...(stored.revision === undefined || summary.live
@@ -221,7 +213,7 @@ export function sessionUseCases({
             savedObservation: {
               revision: stored.revision,
               leaf: leafId,
-              contentLeaf: transcript.contentLeaf,
+              contentLeaf: page.contentLeaf,
             },
           }),
       items: page.items,
@@ -245,9 +237,8 @@ export function sessionUseCases({
             thinking: await deps.models.resolveThinking(
               stored.summary.cwd,
               model,
-              transcript.lastThinking !== null &&
-                isThinkingLevel(transcript.lastThinking)
-                ? transcript.lastThinking
+              page.lastThinking !== null && isThinkingLevel(page.lastThinking)
+                ? page.lastThinking
                 : undefined,
               true,
               stored.summary.id,

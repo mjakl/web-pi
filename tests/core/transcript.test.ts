@@ -1,3 +1,4 @@
+import { pageItems } from "@core/turns";
 import { assistantEntry, bashEntry, userEntry } from "@adapters/fake/index";
 import { conversationRail } from "@core/conversation-rail";
 import {
@@ -6,6 +7,7 @@ import {
   pairSubagentLive,
   preview,
   projectTranscript,
+  projectPage,
   toolPreview,
   toolProgress,
   toolSubagentLive,
@@ -79,6 +81,58 @@ const readCall = {
   name: "read",
   arguments: { path: "/repo/x.ts", extra: 1 },
 };
+
+describe("projectPage", () => {
+  const branch: SessionEntry[] = [
+    ...Array.from({ length: 60 }, (_, i) =>
+      userEntry(`u${String(i)}`, i ? `u${String(i - 1)}` : null, "prompt"),
+    ),
+    {
+      type: "custom_message",
+      id: "hidden",
+      parentId: "u59",
+      timestamp: new Date(1000).toISOString(),
+      customType: "note",
+      display: false,
+      content: "context",
+    },
+    assistantWith(
+      "call",
+      "hidden",
+      [{ type: "thinking", thinking: "reason" }, readCall],
+      4000,
+    ),
+    userEntry("boundary", "call", "next"),
+    toolResult("late", "boundary"),
+    assistantWith("reused", "late", [readCall]),
+    toolResult("new-result", "reused", { text: "new" }),
+    {
+      type: "thinking_level_change",
+      id: "level",
+      parentId: "new-result",
+      timestamp: "",
+      thinkingLevel: "high",
+    },
+  ];
+  it.each([
+    {},
+    { before: "boundary" },
+    { through: "u0" },
+    { after: "hidden" },
+    { after: "level" },
+    { after: "gone" },
+  ])(
+    "matches the full fold including off-page results and metadata: %j",
+    (options) => {
+      const full = projectTranscript(branch);
+      const page = pageItems(full.items, {
+        ...options,
+        entryIds: branch.map((entry) => entry.id),
+      });
+      expect(projectPage(branch, options)).toEqual({ ...full, ...page });
+    },
+  );
+});
 
 describe("projectTranscript", () => {
   it("folds a tool result into the call that asked for it", () => {

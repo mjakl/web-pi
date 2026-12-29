@@ -282,7 +282,10 @@ export function createShared(deps: WorkspaceDeps) {
       saved = await kept.read;
     } finally {
       if (savedReads.get(id) === kept) {
-        if (saved) fit(kept, saved.read.summary.fileSize);
+        // An oversized read can serve queued consumers but can never fit.
+        // Do not empty the cache trying to make room for it.
+        if (saved && saved.read.summary.fileSize <= SAVED_READ_BYTES)
+          fit(kept, saved.read.summary.fileSize);
         else savedReads.delete(id);
       }
     }

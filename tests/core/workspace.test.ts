@@ -351,7 +351,11 @@ describe("workspace over the fake runtime", () => {
         assistantEntry(`${id}-a`, `${id}-u`, "answer", 100),
       ],
     });
-    const world = createFakeWorld({ sessions: [large("a"), large("b")] });
+    const oversized = large("oversized");
+    oversized.summary.fileSize = 33 * 1024 * 1024;
+    const world = createFakeWorld({
+      sessions: [large("a"), large("b"), oversized],
+    });
     const workspace = createWorkspace(world);
     const readSaved = vi.spyOn(world.sessions, "readSaved");
     // A kept read is checked against its revision; a new one has none.
@@ -361,6 +365,9 @@ describe("workspace over the fake runtime", () => {
       return readSaved.mock.calls[0]?.[1] !== undefined;
     };
     expect(await kept("a")).toBe(false);
+    expect(await kept("a")).toBe(true);
+    expect((await workspace.viewSession("oversized"))?.items).toHaveLength(2);
+    expect(await kept("oversized")).toBe(false);
     expect(await kept("a")).toBe(true);
     // Two 20 MiB files do not fit the 32 MiB bound: the older read goes.
     expect(await kept("b")).toBe(false);

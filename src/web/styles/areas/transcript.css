@@ -792,6 +792,24 @@ summary.compaction-header:focus-visible {
   min-width: 0;
 }
 
+.history-gap {
+  display: block;
+  width: 100%;
+  padding: 0.875rem;
+  color: var(--text-muted);
+  border-block: 1px solid var(--user-band-border);
+  background: var(--user-band-bg);
+  cursor: pointer;
+}
+
+.history-gap:hover {
+  text-decoration: underline;
+}
+
+.chat-minimap[aria-busy] {
+  cursor: progress;
+}
+
 .chat-load-earlier {
   padding: 0.75rem 0;
   font-size: 0.75rem;

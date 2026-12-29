@@ -111,8 +111,9 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     if (anchor === undefined) return c.html(<SavedMessages view={view} />);
     const next = new URLSearchParams({ before });
     if (leaf !== undefined) next.set("leaf", leaf);
+    const boundary = `/sessions/${id}/earlier?${next.toString()}`;
     if (view.nextId !== undefined) next.set("from", view.nextId);
-    return c.html(
+    const content = (
       <>
         {from === undefined ? (
           <SavedMessages view={view} />
@@ -131,7 +132,14 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
             Load newer messages
           </button>
         )}
-      </>,
+      </>
+    );
+    return c.html(
+      from === undefined ? (
+        <div data-history-window={boundary}>{content}</div>
+      ) : (
+        content
+      ),
     );
   });
 

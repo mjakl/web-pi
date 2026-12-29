@@ -37,7 +37,7 @@ export function setUpSavedSession(): void {
       !suspended;
     const oldest = () =>
       owner
-        .querySelector<HTMLElement>("#messages .turn")
+        .querySelector<HTMLElement>("#messages > .turn")
         ?.id.slice("turn-".length);
     const cancel = () => {
       clearTimeout(timer);

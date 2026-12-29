@@ -73,9 +73,19 @@ function setSidebarOpen(open: boolean): void {
  * The drawer starts closed on a phone. `.sidebar-mobile-pending` holds it off
  * screen until this runs, so the first paint never slides it away.
  */
-function mountSidebar(element: HTMLElement): void {
-  const mobile = matchMedia("(max-width: 640px)").matches;
-  setSidebarOpen(!mobile);
+function mountSidebar(element: HTMLElement, signal: AbortSignal): void {
+  const mobile = matchMedia("(max-width: 640px)");
+  setSidebarOpen(!mobile.matches);
+  // When rotating back to portrait, the adjacent column becomes an overlay.
+  // Don't let it cover a draft that still has the keyboard.
+  mobile.addEventListener(
+    "change",
+    () => {
+      if (mobile.matches && document.activeElement?.id === "composer-text")
+        setSidebarOpen(false);
+    },
+    { signal },
+  );
   element.classList.remove("sidebar-mobile-pending");
 }
 

@@ -45,6 +45,16 @@ describe("the title", () => {
 });
 
 describe("the sidebar drawer", () => {
+  it("keeps the active draft exposed when a wide session rotates to phone width", async () => {
+    await load(`${SIDEBAR}<textarea id="composer-text"></textarea>`);
+    const area = byId("composer-text");
+    area.focus();
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event("resize"));
+    expect(byId("sidebar-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(area);
+  });
+
   it("opens on a desktop and toggles from the button and the backdrop", async () => {
     await load(SIDEBAR);
     const sidebar = byId("session-sidebar");

@@ -176,6 +176,7 @@ export function LoadEarlier({
   if (leaf !== undefined) query.set("leaf", leaf);
   return (
     <div
+      id={`history-before-${before}`}
       class="chat-load-earlier load-earlier"
       hx-get={`/sessions/${sessionId}/earlier?${query.toString()}`}
       hx-trigger="intersect once"

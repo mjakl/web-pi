@@ -136,7 +136,16 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     );
     return c.html(
       from === undefined ? (
-        <div data-history-window={boundary}>{content}</div>
+        // A saved refresh or live handoff reconciles the contiguous tail.
+        // Its sentinel names the same immutable prefix: keep the seek and
+        // open cards in place only while that boundary still matches.
+        <div
+          id={`history-before-${before}`}
+          hx-morph-skip
+          data-history-window={boundary}
+        >
+          {content}
+        </div>
       ) : (
         content
       ),

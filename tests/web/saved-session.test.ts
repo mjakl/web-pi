@@ -88,6 +88,43 @@ function fixture(child: boolean, entries: SessionEntry[]) {
   };
 }
 
+it("keeps a distant rail window while reconciling just the contiguous saved tail", async () => {
+  const entries = Array.from({ length: 160 }, (_, i) =>
+    userEntry(
+      `u${String(i)}`,
+      i === 0 ? null : `u${String(i - 1)}`,
+      `question ${String(i)}`,
+    ),
+  );
+  const f = fixture(false, entries);
+  const browser = await htmxBrowser(
+    await (await f.app.request(`/sessions/${f.id}`)).text(),
+    (request) => f.app.request(request),
+    { clock: true },
+  );
+  const { document, window } = browser;
+  const sentinel = required(document.querySelector(".load-earlier"));
+  const url = `${required(sentinel.getAttribute("hx-get"))}&around=u20`;
+  await window.eval(
+    `htmx.ajax('GET', ${JSON.stringify(url)}, {target:'.load-earlier', swap:'outerHTML'})`,
+  );
+  const mark = required(document.querySelector("#entry-u20"));
+  f.stored.entries.push(assistantEntry("answer", "u159", "New answer", 100));
+  const refreshed = nextEvent(
+    required(document.querySelector("#log")),
+    "web-pi:saved-after",
+  );
+  await browser.advanceTime(2000);
+  await refreshed;
+  expect(document.querySelector("#entry-answer")).not.toBeNull();
+  expect(document.querySelector("#entry-u20")).toBe(mark);
+  expect(document.querySelector("#entry-u80")).toBeNull();
+  expect(document.querySelectorAll(".history-gap")).toHaveLength(1);
+  expect(
+    browser.requests.some((request) => request.url.includes("through=u110")),
+  ).toBe(true);
+});
+
 it("resolves deferred results by entry even when a provider reuses a call ID", async () => {
   const f = fixture(false, [
     userEntry("u", null, "Read twice"),

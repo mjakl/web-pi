@@ -52,7 +52,9 @@ describe("dialogs", () => {
   });
 
   it("runs one clock only while a timed dialog is present", async () => {
-    await load('<div id="extension-dialog"></div>');
+    await load(
+      '<aside data-expires-in="1000"></aside><div id="extension-dialog"></div>',
+    );
     const host = byId("extension-dialog");
     expect(vi.getTimerCount()).toBe(0);
     htmxEvent(document.body, "htmx:after:settle");

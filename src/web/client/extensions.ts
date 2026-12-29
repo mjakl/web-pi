@@ -80,7 +80,12 @@ function setUpDialogCountdown(): void {
   const deadlines = new WeakMap<HTMLElement, number>();
   let timer: ReturnType<typeof setInterval> | undefined;
   const sync = (tick: boolean): void => {
-    const shown = document.querySelectorAll<HTMLElement>("[data-expires-in]");
+    // Every settled fragment runs this check, including each streamed delta.
+    // Only the extension dialog owner can contain a countdown.
+    const shown =
+      document
+        .getElementById("extension-dialog")
+        ?.querySelectorAll<HTMLElement>("[data-expires-in]") ?? [];
     for (const line of shown) {
       const deadline = deadlines.get(line);
       if (deadline === undefined)

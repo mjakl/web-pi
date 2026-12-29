@@ -88,6 +88,23 @@ function fixture(child: boolean, entries: SessionEntry[]) {
   };
 }
 
+it("resolves deferred results by entry even when a provider reuses a call ID", async () => {
+  const f = fixture(false, [
+    userEntry("u", null, "Read twice"),
+    tool("first", "u", "same"),
+    result("one", "first", "same", "First output"),
+    tool("other", "one", "different"),
+    result("two", "other", "different", "Unrelated"),
+    tool("last", "two", "same"),
+    result("three", "last", "same", "Last output"),
+  ]);
+  const get = (entry: string) =>
+    f.app.request(`/sessions/${f.id}/entries/${entry}/tool-result/same`);
+  expect(await (await get("one")).text()).toContain("First output");
+  expect(await (await get("last")).text()).toContain("Last output");
+  expect((await get("two")).status).toBe(404);
+});
+
 it("propagates the saved content cursor through page metadata and HTTP observation", async () => {
   const f = fixture(false, [
     userEntry("u1", null, "Saved question"),

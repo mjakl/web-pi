@@ -227,6 +227,8 @@
   border-bottom: 0;
 }
 .session-children-toggle {
+  /* Keep the spoken label inside the scrolling tree. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);

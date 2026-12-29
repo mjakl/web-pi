@@ -108,6 +108,9 @@ export function RenameRow({ summary, metadata }: Row) {
       hx-target="this"
       hx-swap="outerHTML"
     >
+      <span id={`session-name-${id}`} hidden>
+        {title}
+      </span>
       <input
         name="name"
         value={metadata.name ?? summary.name ?? ""}
@@ -156,7 +159,7 @@ export function SessionRow({
     >
       <a href={`/sessions/${id}`} class="session-row-link">
         {inspectionOnly ? null : <SessionIndicator summary={summary} />}
-        <div title={title} class="session-row-title">
+        <div id={`session-name-${id}`} title={title} class="session-row-title">
           <span class="session-title-text">{title}</span>
         </div>
         <div
@@ -259,14 +262,21 @@ function SessionNode({
           data-parent-session-id={summary.id}
           open={children !== undefined}
         >
-          <summary class="session-children-toggle">
+          {/* Reference the row's current name, even after a row-only rename. */}
+          <summary
+            class="session-children-toggle"
+            aria-labelledby={`child-count-${summary.id} session-name-${summary.id}`}
+          >
             <span class="session-children-closed" aria-hidden="true">
               ▸
             </span>
             <span class="session-children-open" aria-hidden="true">
               ▾
             </span>
-            {`${String(childCount)} ${childCount === 1 ? "sub-session" : "sub-sessions"}`}
+            <span id={`child-count-${summary.id}`} aria-hidden="true">
+              {plural(childCount, "sub-session")}
+              <span class="sr-only"> under</span>
+            </span>
           </summary>
           <div class="session-subtree">
             {children === undefined ? (

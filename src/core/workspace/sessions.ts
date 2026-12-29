@@ -139,6 +139,7 @@ export function sessionUseCases({
       },
       items: page.items,
       hasMore: page.hasMore,
+      ...(page.nextId === undefined ? {} : { nextId: page.nextId }),
       ...(page.oldestId === undefined ? {} : { oldestId: page.oldestId }),
       ...(options.leaf === undefined ? {} : { leaf: options.leaf }),
       turn: turn.items,
@@ -226,6 +227,7 @@ export function sessionUseCases({
           }),
       items: page.items,
       hasMore: page.hasMore,
+      ...(page.nextId === undefined ? {} : { nextId: page.nextId }),
       ...(page.oldestId === undefined ? {} : { oldestId: page.oldestId }),
       ...(options.leaf === undefined ? {} : { leaf: options.leaf }),
       turn: [],
@@ -266,6 +268,11 @@ export function sessionUseCases({
     options: ViewOptions,
   ): ViewOptions {
     const resolved = { ...options };
+    if (options.window)
+      resolved.window = {
+        ...options.window,
+        anchor: deps.sessions.resolveEntryId(entries, options.window.anchor),
+      };
     for (const key of ["leaf", "before", "through"] as const) {
       const entryId = options[key];
       if (entryId !== undefined)

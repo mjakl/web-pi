@@ -5,6 +5,7 @@ import type { GitFileStatus } from "@core/git-status";
 import type { LiveStatus, ModelOption, ThinkingLevel } from "@core/ports";
 import type { SessionStats } from "@core/session-entries";
 import type { SessionSummary, SessionRowMetadata } from "@core/sessions";
+import type { HistoryWindow } from "@core/turns";
 import type { TranscriptItem } from "@core/transcript";
 
 // What the workspace hands a page to render, and the refusal of work on an
@@ -30,6 +31,8 @@ export type ViewOptions = {
   after?: string;
   /** Page backwards from an entry already on screen. */
   before?: string;
+  /** Bounded history preceding `before`, independently of the live tail. */
+  window?: HistoryWindow;
   /** Widen the page until this entry is part of it. */
   through?: string;
 };
@@ -66,6 +69,8 @@ export type SessionView = {
   hasMore: boolean;
   /** The oldest item on the page: the cursor for the previous page. */
   oldestId?: string;
+  /** First missing card between a history window and the loaded tail. */
+  nextId?: string;
   /** The branch being viewed, so paging requests stay on it. */
   leaf?: string;
   /** The current turn, re-rendered while streaming. */

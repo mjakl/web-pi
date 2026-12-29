@@ -753,6 +753,29 @@ describe("transcript rendering", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("serves a bounded window around a distant mark, with disjoint links in both directions", async () => {
+    const { app } = longApp(300);
+    const url = "/sessions/s1/earlier?before=u275&leaf=a299&around=u20";
+    const page = parseHtml(await (await app.request(url)).text());
+    expect(page.querySelector("#entry-u20")).not.toBeNull();
+    expect(page.querySelector("#entry-u274")).toBeNull();
+    expect(
+      page.querySelectorAll('[id^="entry-"]:not([id$="-process"])'),
+    ).toHaveLength(50);
+    const older = required(
+      page.querySelector(".load-earlier")?.getAttribute("hx-get"),
+    );
+    expect(older).toContain("before=u12&leaf=a299");
+    const newer = required(
+      page.querySelector(".history-gap")?.getAttribute("hx-get"),
+    );
+    expect(newer).toContain("before=u275&leaf=a299&from=u37");
+    const next = parseHtml(await (await app.request(newer)).text());
+    expect(next.querySelector("#entry-u37")).not.toBeNull();
+    expect(next.querySelector(".load-earlier")).toBeNull();
+    expect((await app.request(`${url}&through=u0`)).status).toBe(400);
+  });
+
   it("fetches a thinking block the page was too long to carry", async () => {
     const { app } = longApp();
     const page = await (await app.request("/sessions/s1")).text();

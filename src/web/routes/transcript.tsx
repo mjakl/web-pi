@@ -2,13 +2,13 @@
 // and branching. The transcript area owns this module.
 
 import { recoverSkillPrompt } from "@core/skill-prompt";
-import { Markdown, StarButton, ToolBody } from "@web/views/Items";
+import { Items, Markdown, StarButton, ToolBody } from "@web/views/Items";
 import { SessionList, SessionRow } from "@web/views/Sidebar";
 import { Partial } from "@web/views/Partial";
 import { BranchList } from "@web/views/Branches";
 import { Rail } from "@web/views/Rail";
 import { SessionHeaderTitle } from "@web/views/Status";
-import { SavedMessages } from "@web/views/Transcript";
+import { SavedMessages, itemActions } from "@web/views/Transcript";
 import {
   type RouteContext,
   type WebApp,
@@ -81,11 +81,26 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
     const before = c.req.query("before");
     const through = c.req.query("through");
     if (before === undefined) return c.text("before is required", 400);
+    const around = c.req.query("around");
+    const from = c.req.query("from");
+    if (
+      [around, from, through].filter((value) => value !== undefined).length > 1
+    )
+      return c.text("Conflicting history cursors", 400);
+    const anchor = around ?? from;
     let view;
     try {
       view = await deps.workspace.viewSession(id, {
         deferToolOutput: true,
         before,
+        ...(anchor === undefined
+          ? {}
+          : {
+              window: {
+                anchor,
+                align: from === undefined ? "around" : "start",
+              },
+            }),
         ...(leaf === undefined ? {} : { leaf }),
         ...(through === undefined ? {} : { through }),
       });
@@ -93,7 +108,31 @@ export function transcriptRoutes(app: WebApp, ctx: RouteContext): void {
       return c.text("Unknown entry for this branch", 400);
     }
     if (!view) return c.notFound();
-    return c.html(<SavedMessages view={view} />);
+    if (anchor === undefined) return c.html(<SavedMessages view={view} />);
+    const next = new URLSearchParams({ before });
+    if (leaf !== undefined) next.set("leaf", leaf);
+    if (view.nextId !== undefined) next.set("from", view.nextId);
+    return c.html(
+      <>
+        {from === undefined ? (
+          <SavedMessages view={view} />
+        ) : (
+          <Items items={view.items} actions={itemActions(view)} />
+        )}
+        {view.nextId !== undefined && (
+          <button
+            class="history-gap"
+            type="button"
+            hx-get={`/sessions/${id}/earlier?${next.toString()}`}
+            hx-target="this"
+            hx-swap="outerHTML"
+            hx-sync="this:drop"
+          >
+            Load newer messages
+          </button>
+        )}
+      </>,
+    );
   });
 
   /** One thinking block, for the ones a long page left out. */

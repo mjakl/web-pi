@@ -61,6 +61,7 @@ export function sessionUseCases({
   withRuntime,
   projectDecorator,
   entriesOf,
+  savedRead,
   heldRuntime,
   modelsFor,
   openRuntime,
@@ -337,15 +338,18 @@ export function sessionUseCases({
         view.status = { ...snapshot.status, processBadge: badge };
       return view;
     }
-    const stored = await deps.sessions.read(id, options.leaf);
+    const stored = (await savedRead(id))?.read;
     if (!stored) return undefined;
     const [summary] = await decorate([stored.summary]);
     if (!summary) return undefined;
-    return storedView(
-      stored,
-      summary,
-      resolveViewOptions(stored.entries, options),
-    );
+    const resolved = resolveViewOptions(stored.entries, options);
+    // Paging pins the rendered tip, even on the default branch. Never change
+    // the cached branch when another tab is reading a different leaf.
+    const selected =
+      resolved.leaf === undefined || resolved.leaf === stored.leafId
+        ? stored
+        : { ...stored, branch: branchTo(stored.entries, resolved.leaf) };
+    return storedView(selected, summary, resolved);
   }
 
   async function savedOwned(id: string): Promise<boolean> {

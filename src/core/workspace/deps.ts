@@ -246,7 +246,7 @@ export function createShared(deps: WorkspaceDeps) {
     return (await savedRead(id))?.read;
   }
 
-  // A page's images, thinking blocks, tool bodies and shell captures each
+  // Pages, images, thinking blocks, tool bodies and shell captures all
   // need a stopped session's entries. The last read of each session is kept,
   // and every use first asks the catalog's stat-based readSaved whether the
   // file still matches it; uses of one session queue behind each other, so
@@ -466,6 +466,7 @@ export function createShared(deps: WorkspaceDeps) {
     folderAvailable,
     slashMenu,
     entriesOf,
+    savedRead,
     cwdOf,
     projectRootOf,
     refreshRoots,

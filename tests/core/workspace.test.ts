@@ -249,6 +249,29 @@ describe("workspace over the fake runtime", () => {
       return { world, workspace: createWorkspace(world) };
     }
 
+    it("revalidates one saved read across pages without changing its active leaf", async () => {
+      const { world, workspace } = stopped();
+      const check = vi.spyOn(world.sessions, "readSaved");
+      const first = await workspace.viewSession("s1");
+      const revision = first?.savedObservation?.revision;
+      expect(revision).toBeTruthy();
+      const page = await workspace.viewSession("s1", {
+        before: "a1",
+        leaf: "a1",
+      });
+      expect(page?.items.map((item) => item.entryId)).toEqual(["u1"]);
+      expect(check).toHaveBeenLastCalledWith("s1", revision);
+      expect(
+        (await workspace.viewSession("s1", { leaf: "u1" }))?.items,
+      ).toHaveLength(1);
+      expect(await workspace.lastAssistantText("s1")).toBe("answer");
+      world.store.get("s1")?.entries.push(userEntry("u2", "a1", "more"));
+      expect((await workspace.viewSession("s1"))?.settledCursor).toBe("u2");
+      expect(
+        (await workspace.viewSession("s1", { leaf: "a1" }))?.items,
+      ).toHaveLength(2);
+    });
+
     it("checks its folder and lists its commands without reading the transcript", async () => {
       const { world, workspace } = stopped();
       const read = vi.spyOn(world.sessions, "read");

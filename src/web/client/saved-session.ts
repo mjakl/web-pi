@@ -3,6 +3,14 @@ import { requestContext } from "./htmx.ts";
 import { setUpRegion } from "./lifecycle.ts";
 
 const INTERVAL_MS = 2000;
+const ACCEPTED = "web-pi:submission-accepted";
+
+type Accepted = { id: string; prompt: boolean };
+
+/** A fetch receipt can arrive after leaving (or returning to) its session. */
+export function observeAcceptedSubmission(detail: Accepted): void {
+  document.dispatchEvent(new CustomEvent(ACCEPTED, { detail }));
+}
 
 function htmx(): Htmx {
   return (globalThis as unknown as { htmx: Htmx }).htmx;
@@ -36,13 +44,40 @@ export function setUpSavedSession(): void {
       timer = undefined;
       pending?.abort();
     };
-    const schedule = (delay = INTERVAL_MS) => {
+    const schedule = () => {
       clearTimeout(timer);
       if (available() && !pending && history.size === 0)
-        timer = setTimeout(() => {
-          void poll();
-        }, delay);
+        timer = setTimeout(() => void poll(), resume ? 0 : INTERVAL_MS);
     };
+    // Coalesce wakes behind an in-flight check or suspended window. Only
+    // starting the next poll consumes the wake, not scheduling its timer.
+    const wake = () => {
+      if (owned) return;
+      resume = true;
+      schedule();
+    };
+    // Ownership alone doesn't put anything on screen. Keep the composer
+    // status until the first live window settles or saved content advances.
+    const updated = () => {
+      if (!owner.hasAttribute("data-awaiting-prompt")) return;
+      owner.removeAttribute("data-awaiting-prompt");
+      owner.dispatchEvent(new Event("web-pi:saved-updated"));
+    };
+    document.addEventListener(
+      ACCEPTED,
+      (event) => {
+        const { id, prompt } = (event as CustomEvent<Accepted>).detail;
+        if (
+          id !== owner.dataset["sessionId"] ||
+          !owner.dataset["liveEvents"] ||
+          (owned && !handoff)
+        )
+          return;
+        if (prompt) owner.setAttribute("data-awaiting-prompt", "");
+        wake();
+      },
+      { signal },
+    );
     const loadDeferredHistory = () => {
       const request = deferredHistory;
       deferredHistory = undefined;
@@ -59,6 +94,7 @@ export function setUpSavedSession(): void {
     };
     const takeOwnership = () => {
       owned = true;
+      resume = false;
       cancel();
       const events = owner.dataset["liveEvents"];
       if (!events) return;
@@ -108,10 +144,12 @@ export function setUpSavedSession(): void {
         }
         if (kind === "changed") {
           const text = await response.text();
-          if (!current()) return;
+          // A wake during the read means this snapshot can predate the send.
+          if (!current() || resume) return;
           const contentLeaf = decodeURIComponent(
             response.headers.get("X-Web-Pi-Content-Leaf") ?? "",
           );
+          const content = contentLeaf !== owner.dataset["savedContentLeaf"];
           const log = owner.querySelector("#log");
           log?.dispatchEvent(new Event("web-pi:saved-before"));
           await htmx().swap({
@@ -124,9 +162,7 @@ export function setUpSavedSession(): void {
           // only a moved content leaf is something new to read.
           log?.dispatchEvent(
             new CustomEvent("web-pi:saved-after", {
-              detail: {
-                content: contentLeaf !== owner.dataset["savedContentLeaf"],
-              },
+              detail: { content },
             }),
           );
           if (!available() || controller.signal.aborted) return;
@@ -134,6 +170,7 @@ export function setUpSavedSession(): void {
             response.headers.get("X-Web-Pi-Leaf") ?? "",
           );
           owner.dataset["savedContentLeaf"] = contentLeaf;
+          if (content && !resume) updated();
         }
         // An unavailable stamp acknowledges the check, not a new branch/history.
         if (kind === "changed" || kind === "unavailable") {
@@ -146,7 +183,7 @@ export function setUpSavedSession(): void {
         // transcript and try the next visible tick, without an error-toast loop.
       } finally {
         pending = undefined;
-        schedule(resume ? 0 : INTERVAL_MS);
+        schedule();
       }
     };
     const returnToSaved = async (event: Event) => {
@@ -205,10 +242,7 @@ export function setUpSavedSession(): void {
     );
     const returning = () => {
       if (document.hidden) cancel();
-      else {
-        resume = true;
-        schedule(0);
-      }
+      else wake();
     };
     document.addEventListener("visibilitychange", returning, { signal });
     window.addEventListener(
@@ -279,8 +313,7 @@ export function setUpSavedSession(): void {
         ) {
           // A local action may have just acquired the runtime. Do not wait for
           // the next saved tick to expose the running turn and its Stop control.
-          resume = true;
-          schedule(0);
+          wake();
         }
         if (
           ctx.target?.id === "session-region" ||
@@ -297,6 +330,7 @@ export function setUpSavedSession(): void {
       (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
+        if (handoff && target.matches(".chat-body, #messages")) updated();
         if (target.matches(".chat-body")) {
           handoff = false;
           deferredHistory = undefined;

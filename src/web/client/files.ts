@@ -394,7 +394,7 @@ function selectedRange(): { start: number; end: number } | null {
 function mentionActiveFile(): void {
   const element = viewer();
   const area = textarea();
-  if (!element || !area) return;
+  if (!element || !area || area.closest("[inert]")) return;
   const relative = element.dataset["relative"] ?? element.dataset["path"] ?? "";
   if (relative === "") return;
   const range = selectedRange();

@@ -409,3 +409,60 @@ it.each([false, true])(
     expect(b.document.activeElement?.id === "composer-text").toBe(!interact);
   },
 );
+it("stores type-ahead only on the chosen destination, even across a superseding pick", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    if (
+      ["/sessions/s2", "/sessions/s3"].includes(new URL(request.url).pathname)
+    )
+      await release.promise;
+    return transport(request);
+  });
+  await b.initialSidebarRefresh;
+  draft(b, "outgoing");
+  try {
+    for (const id of ["s2", "s3"]) {
+      click(b, id);
+      const area =
+        b.document.querySelector<HTMLTextAreaElement>(".opening-draft");
+      if (!area) throw new Error("Missing destination draft");
+      expect(area.form).toBeNull();
+      b.window.eval(`{
+        const paste = new Event('paste',{bubbles:true,cancelable:true});
+        Object.assign(paste,{clipboardData:{items:[{getAsFile:()=>new File(['private'],'secret.txt')}]}});
+        document.querySelector('.opening-draft').dispatchEvent(paste);
+        const chip = document.createElement('button');
+        chip.dataset.mention='secret.txt';document.body.append(chip);chip.click();chip.remove();
+      }`);
+      expect(area.value).toBe("");
+      area.value = `draft for ${id}`;
+      area.dispatchEvent(new b.window.Event("input", { bubbles: true }));
+      expect(
+        area.dispatchEvent(
+          new b.window.KeyboardEvent("keydown", {
+            key: "Enter",
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      ).toBe(false);
+      expect(text(b)).toBe("outgoing");
+    }
+  } finally {
+    release.resolve(undefined);
+  }
+  await displayed(b, "s3");
+  expect(text(b)).toBe("draft for s3");
+  expect(b.requests.some((request) => request.url.endsWith("/prompt"))).toBe(
+    false,
+  );
+  click(b, "s2");
+  await displayed(b, "s2");
+  expect(text(b)).toBe("draft for s2");
+  click(b, "s1");
+  await displayed(b, "s1");
+  expect(
+    b.document.querySelector<HTMLInputElement>("#image-input")?.files?.length,
+  ).toBe(0);
+  expect(text(b)).toBe("outgoing");
+});

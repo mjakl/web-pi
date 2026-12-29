@@ -1164,3 +1164,27 @@ button.extension-widget-trigger:focus-visible {
 #composer:not([data-running]) .composer-stop {
   display: none;
 }
+
+/* The outgoing composer is inert. Only the named destination draft can
+   accept input until its real composer, attachments and actions arrive. */
+.chat-window:has(+ .opening-draft) .chat-composer {
+  visibility: hidden;
+}
+.opening-draft {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(
+    var(--space-4) + var(--app-safe-area-bottom, env(safe-area-inset-bottom))
+  );
+  width: min(var(--chat-column-width), 100% - 2 * var(--space-8));
+  max-height: 40%;
+  margin-inline: auto;
+  padding: var(--space-6);
+  background: var(--bg-panel);
+  border: 1px solid var(--text-dim);
+  border-radius: 24px;
+  color: var(--text);
+  font: inherit;
+  font-size: max(16px, 1em);
+  resize: none;
+}

@@ -111,7 +111,7 @@ export function setUpComposer(): void {
       "[data-mention]",
     );
     const area = textarea();
-    if (!chip || !area) return;
+    if (!chip || !area || area.closest("[inert]")) return;
     const path = chip.dataset["mention"] ?? "";
     if (path === "") return;
     const isDir = chip.dataset["mentionDir"] === "1";

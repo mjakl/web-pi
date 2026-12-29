@@ -27,7 +27,7 @@ export function setUpSessionInputFocus(): void {
       if (
         event.target instanceof Element &&
         event.target.closest(
-          "#session-region.htmx-swapping :is(.new-session-directory, #directory-picker)",
+          "#session-region.htmx-swapping :is(.new-session-directory, #directory-picker, .opening-draft)",
         )
       )
         return;

@@ -3,6 +3,7 @@ import { baseName } from "@core/file-types";
 import { settingsUrl } from "@web/settings-url";
 import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { requestContext, swapTasks } from "./htmx.ts";
+import { openDestinationDraft } from "./opening-draft.ts";
 import { setUpRegion } from "./lifecycle.ts";
 import { closeMobileSidebar } from "./shell.ts";
 import {
@@ -93,6 +94,7 @@ function setPending(url?: URL, source?: Element): void {
     label.textContent = url ? openingLabel(url, id, source) : "";
   }
   if (id !== chat.dataset["openingSession"]) {
+    document.querySelector(".opening-draft")?.remove();
     if (id) chat.dataset["openingSession"] = id;
     else delete chat.dataset["openingSession"];
     document.dispatchEvent(new Event(OPENING_SESSION_EVENT));
@@ -245,6 +247,7 @@ export function setUpNavigation(): void {
       swap: "outerHTML",
       push: url.pathname + url.search,
     });
+    openDestinationDraft(link);
   });
 
   document.addEventListener("htmx:config:request", (event) => {
@@ -361,6 +364,8 @@ export function setUpNavigation(): void {
     if (event.defaultPrevented) return;
     const ctx = requestContext(event);
     if (!ctx || ctx !== latest) return;
+    if (document.activeElement?.matches(".opening-draft"))
+      requestSessionInputFocus();
     const promote =
       ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent)?.promote;
     const path = new URL(ctx.request.action, location.href).pathname;

@@ -87,6 +87,9 @@ it("reads the session out in the top bar, as pi-web does", async () => {
   const warned = await (await app.request("/sessions/s1")).text();
   expect(warned).toContain("data-warning");
   expect(warned).toContain('class="mobile-session-context is-warn"');
+  expect(
+    parseHtml(warned).querySelector("#stats-trigger .shell-stats-icon.is-warn"),
+  ).not.toBeNull();
 });
 
 it("renders a pending extension request in its dialog panel", async () => {

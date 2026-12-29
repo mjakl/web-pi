@@ -15,6 +15,7 @@ import {
   ActiveDotIcon,
   BranchBadgeIcon,
   CloseIcon,
+  ExpandViewIcon,
   MoreDotsIcon,
   PlusIcon,
   SettingsSectionIcon,
@@ -92,6 +93,59 @@ function RowMenu({ summary, metadata }: Row) {
       {metadata.starCount > 0 ? item("Clear all stars", "stars/clear") : null}
       {item("Delete", "delete", true)}
     </div>
+  );
+}
+
+/** Inspection rows have no actions. Reveal their full identity without navigating. */
+function SessionDetails({
+  summary,
+  title,
+}: {
+  summary: SessionSummary;
+  title: string;
+}) {
+  const id = `row-details-${summary.id}`;
+  return (
+    <>
+      <button
+        type="button"
+        class="session-details-trigger"
+        popovertarget={id}
+        aria-label={`Session details for ${title}`}
+        title="Session details"
+      >
+        <ExpandViewIcon />
+      </button>
+      <div
+        id={id}
+        class="session-row-details menu-surface"
+        popover="auto"
+        role="group"
+        aria-label="Session details"
+        tabindex={-1}
+        autofocus
+      >
+        <strong>{title}</strong>
+        <dl>
+          <dt>
+            {summary.cwdAvailable === false
+              ? "Working directory unavailable"
+              : "Working directory"}
+          </dt>
+          <dd>{summary.cwd}</dd>
+          {summary.branch !== undefined && (
+            <>
+              <dt>
+                {summary.isWorktree === true ? "Worktree branch" : "Branch"}
+              </dt>
+              <dd>{summary.branch}</dd>
+            </>
+          )}
+          <dt>Last modified</dt>
+          <dd>{summary.modifiedAt}</dd>
+        </dl>
+      </div>
+    </>
   );
 }
 
@@ -223,7 +277,9 @@ export function SessionRow({
             row re-rendered on its own does not know its position — so
             client/sidebar.ts fills this in and decides what shows. */}
         <kbd class="session-shortcut" aria-hidden="true" hidden />
-        {inspectionOnly ? null : (
+        {inspectionOnly ? (
+          <SessionDetails summary={summary} title={title} />
+        ) : (
           <button
             type="button"
             class="session-menu-trigger"

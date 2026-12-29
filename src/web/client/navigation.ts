@@ -146,7 +146,7 @@ export function setUpNavigation(): void {
   )
     history.replaceState(history.state, "", displayedUrl());
 
-  let restoring = false;
+  const restores: number[] = [];
   function supersede(): void {
     closeMobileSidebar();
     intent += 1;
@@ -164,20 +164,22 @@ export function setUpNavigation(): void {
     const state = event.state as { htmx?: boolean } | null;
     if (!state?.htmx || !document.getElementById("session-region")) return;
     supersede();
-    restoring = true;
+    restores.push(intent);
     setPending(new URL(location.href));
   });
   document.addEventListener("htmx:before:history:restore", (event) => {
     if (!document.getElementById("session-region")) return;
-    if (!restoring) {
+    // Several popstates can precede their timers. Only admit the last: HTMX
+    // aborts the previous restore before each of these events, even on veto.
+    const restore = restores.shift();
+    if (restore !== intent) {
       event.preventDefault();
       return;
     }
     // Admission runs synchronously. A veto at restore, config or request
     // leaves no admitted owner to release the lock in finally:request.
     queueMicrotask(() => {
-      if (!restoring) return;
-      restoring = false;
+      if (restore !== intent) return;
       setPending();
       history.replaceState(history.state, "", displayedUrl());
     });
@@ -213,15 +215,13 @@ export function setUpNavigation(): void {
     )
       return;
     event.preventDefault();
-    const canceledHistory =
-      restoring ||
-      latest?.request.headers["HX-History-Restore-Request"] === "true";
+    const canceled = latest !== undefined || restores.at(-1) === intent;
     supersede();
-    restoring = false;
     setPending();
     if (url.pathname === `/sessions/${displayedSessionId()}` && !url.search) {
-      // Back/Forward changes the address before its replacement view arrives.
-      if (canceledHistory && location.pathname !== url.pathname)
+      // Back/Forward may already have changed the address, even when the
+      // request we're canceling was a subsequent sidebar pick.
+      if (canceled && location.pathname !== url.pathname)
         history.replaceState(history.state, "", displayedUrl());
       return;
     }
@@ -276,7 +276,6 @@ export function setUpNavigation(): void {
       url.pathname === `/sessions/${displayedSessionId()}/delete` ||
       /^\/sessions\/[^/]+\/(rewind|navigate)$/.test(url.pathname)
     ) {
-      restoring = false;
       const submission =
         ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent);
       // A first send promotes the same editor and submission lane. It must

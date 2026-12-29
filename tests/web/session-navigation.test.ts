@@ -158,6 +158,61 @@ it("locks on popstate itself, and lets Forward overtake a slow Back", async () =
   expect(text(b)).toBe("still in two");
 });
 
+it("keeps the last destination when two history steps precede HTMX's deferred restore", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    if (new URL(request.url).pathname === "/sessions/s3") await release.promise;
+    return transport(request);
+  });
+  draft(b, "kept");
+  let restores = 0;
+  b.document.addEventListener("htmx:before:history:restore", () => {
+    restores++;
+  });
+  b.window.eval(`for (const id of ['s2', 's3']) {
+    history.replaceState({htmx:true},'', '/sessions/' + id);
+    dispatchEvent(new PopStateEvent('popstate', {state:history.state}));
+  }`);
+  try {
+    expectBlocked(b, "kept");
+    await expect.poll(() => restores).toBe(2);
+    expect(
+      b.requests.find((r) => r.url.endsWith("/sessions/s3"))?.signal.aborted,
+    ).toBe(false);
+  } finally {
+    release.resolve(undefined);
+  }
+  await displayed(b, "s3");
+  expect(b.requests.filter((r) => r.url.endsWith("/sessions/s3"))).toHaveLength(
+    1,
+  );
+});
+
+it("repairs the address when a second pick supersedes Back and is itself canceled", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    if (
+      ["/sessions/s1", "/sessions/s3"].includes(new URL(request.url).pathname)
+    )
+      await release.promise;
+    return transport(request);
+  });
+  click(b, "s2");
+  await displayed(b, "s2");
+  draft(b, "still two");
+  try {
+    b.window.history.back();
+    await expect.poll(() => b.window.location.pathname).toBe("/sessions/s1");
+    click(b, "s3");
+    expectBlocked(b, "still two");
+    click(b, "s2");
+    expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
+    expect(b.window.location.pathname).toBe("/sessions/s2");
+  } finally {
+    release.resolve(undefined);
+  }
+});
+
 it("restores the draft and submit controls when a history request is vetoed", async () => {
   const b = await fixture();
   click(b, "s2");

@@ -410,6 +410,58 @@ it.each([
   },
 );
 
+it("checks ownership on a fetch receipt and keeps feedback through the first live frame", async () => {
+  const f = fixture(false, [userEntry("u1", null, "Saved question")]);
+  const live = Promise.withResolvers<undefined>();
+  const browser = await htmxBrowser(
+    await (await f.app.request(`/sessions/${f.id}`)).text(),
+    async (request) => {
+      if (new URL(request.url).pathname === `/sessions/${f.id}/events`)
+        await live.promise;
+      return f.app.request(request);
+    },
+    { clock: true },
+  );
+  const { document, window, requests } = browser;
+  const status = () => document.querySelector("#composer-sending")?.textContent;
+  const prompts = () =>
+    [...document.querySelectorAll("#log [data-user-text]")].map(
+      (row) => row.textContent,
+    );
+  const input = required(document.querySelector("textarea"));
+  input.value = "Follow up";
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  required(
+    document.querySelector<HTMLElement>(".composer-action-primary"),
+  ).click();
+  try {
+    await expect.poll(status).toBe("Updating conversation…");
+    await browser.advanceTime(0);
+    await expect
+      .poll(() =>
+        requests.some((request) =>
+          request.url.includes("/events?saved=1&through=u1"),
+        ),
+      )
+      .toBe(true);
+    expect(status()).toBe("Updating conversation…");
+    expect(prompts()).toEqual(["Saved question"]);
+  } finally {
+    live.resolve(undefined);
+  }
+  await expect.poll(status).toBe("");
+  expect(prompts()).toEqual(["Saved question", "Follow up"]);
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(
+    1,
+  );
+  expect(
+    requests.filter((request) => request.url.includes("/saved?")),
+  ).toHaveLength(1);
+  expect(
+    requests.filter((request) => request.url.includes("/events?saved=1")),
+  ).toHaveLength(1);
+});
+
 it("uses fresh streams for repeated ownership and resumes saved observation after each stop", async () => {
   const f = fixture(false, [userEntry("u1", null, "Saved question")]);
   const browser = await htmxBrowser(

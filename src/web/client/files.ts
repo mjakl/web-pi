@@ -859,6 +859,19 @@ export function setUpFiles(): void {
     emptyViewer();
     setOpen(false);
     signal.addEventListener("abort", clearTabs, { once: true });
+    const narrow = matchMedia("(max-width: 959px)");
+    narrow.addEventListener(
+      "change",
+      () => {
+        if (
+          narrow.matches &&
+          isOpen() &&
+          document.activeElement?.matches("#composer-text, .opening-draft")
+        )
+          setOpen(false);
+      },
+      { signal },
+    );
   });
   setUpRegion("main[data-cwd]", syncScope);
   setUpRegion(".right-panel-resize-handle", mountPanelResize);

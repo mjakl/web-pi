@@ -246,6 +246,28 @@ describe("file panel focus", () => {
     expect(document.activeElement).toBe(toggle);
   });
 
+  it.each([false, true])(
+    "does not rotate an open file column over the focused draft (switching: %s)",
+    async (switching) => {
+      window.innerWidth = 1200;
+      page();
+      const { setUpFiles, openFile } = await load();
+      setUpFiles();
+      openFile("/repo/one/a.ts");
+      expect(byId("file-panel").inert).toBe(false);
+      const field = byId("composer-text");
+      if (switching) {
+        field.id = "";
+        field.className = "opening-draft";
+      }
+      field.focus();
+      window.innerWidth = 720;
+      window.dispatchEvent(new Event("resize"));
+      expect(byId("file-panel").inert).toBe(true);
+      expect(document.activeElement).toBe(field);
+    },
+  );
+
   it.each([390, 800, 959])(
     "dismisses the overlay at %i before shell abort, after dialogs and popovers",
     async (width) => {

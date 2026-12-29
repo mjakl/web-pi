@@ -20,13 +20,14 @@ export function setUpSlashMenu(
 ): SlashMenu {
   const textarea = () =>
     owner.querySelector<HTMLTextAreaElement>("#composer-text");
+  let renderedQuery: string | undefined;
   const menu: Menu = createMenu(
     "slash-menu",
     (item) => {
       const area = textarea();
       const name = item.dataset["command"];
       if (!area || name === undefined) return;
-      if (slashQuery(area.value) === null) {
+      if (slashQuery(area.value) !== renderedQuery) {
         menu.close();
         return;
       }
@@ -58,16 +59,13 @@ export function setUpSlashMenu(
     })
       .then((response) => (response.ok ? response.text() : ""))
       .then((html) => {
-        if (
-          signal?.aborted ||
-          controller.signal.aborted ||
-          slashQuery(textarea()?.value ?? "") !== query
-        )
-          return;
-        // An error page or an empty answer is not a menu, and the one still
-        // open answered an earlier query.
-        if (html.trim() === "") menu.close();
-        else menu.render(html);
+        if (signal?.aborted || controller.signal.aborted) return;
+        if (html.trim() === "" || slashQuery(textarea()?.value ?? "") !== query)
+          menu.close();
+        else {
+          renderedQuery = query;
+          menu.render(html);
+        }
       })
       .catch(() => {
         // A lookup a newer one replaced leaves the menu to that one.
@@ -82,11 +80,11 @@ export function setUpSlashMenu(
       inFlight?.abort();
       const area = textarea();
       const query = slashQuery(area?.value ?? "");
-      if (query === null) {
+      if (query === null || endpoints === null) {
         menu.close();
         return;
       }
-      if (timer) clearTimeout(timer);
+      menu.loading('<div class="composer-menu-header">Loading commands…</div>');
       timer = setTimeout(() => {
         load(query);
       }, DEBOUNCE_MS);

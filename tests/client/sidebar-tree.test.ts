@@ -141,6 +141,53 @@ describe("sidebar tree cards", () => {
     },
   );
 
+  it("reveals full metadata for a repeated delegated row without opening its session", async () => {
+    const child = row("deep", true);
+    const title = "Inspect the temporary <checkout> & its release changes";
+    const cwd =
+      "/repo/working directories/日本/release-review-worktree-with-a-long-name";
+    const branch = "review/compatibility-long-branch";
+    Object.assign(child.summary, {
+      name: title,
+      cwd,
+      branch,
+      isWorktree: true,
+    });
+    const sibling = row("previous", true);
+    Object.assign(sibling.summary, { cwd, branch, isWorktree: true });
+    await setup("deep", { rows: [sibling, child] });
+    const card = byId("row-deep");
+    expect(card.classList.contains("is-repeated")).toBe(true);
+    const open = vi.spyOn(query("#row-deep a"), "click");
+    const trigger = query("#row-deep button");
+    expect(trigger.closest("a")).toBeNull();
+    expect(trigger.getAttribute("aria-label")).toBe(
+      `Session details for ${title}`,
+    );
+    const panel = byId(trigger.getAttribute("popovertarget") ?? "");
+    expect(panel.getAttribute("popover")).toBe("auto");
+    expect(panel.querySelector("strong")?.textContent).toBe(title);
+    expect(panel.textContent).toContain("Worktree branch");
+    expect(
+      [...panel.querySelectorAll("dd")].map((field) => field.textContent),
+    ).toEqual([cwd, branch, child.summary.modifiedAt]);
+    click(trigger);
+    click(query("#row-deep dd"));
+    expect(open).not.toHaveBeenCalled();
+    expect(panel.querySelector("a, button, [hx-post]")).toBeNull();
+  });
+
+  it("does not invent a branch for an unavailable delegated folder", async () => {
+    const child = row("missing", true);
+    delete child.summary.branch;
+    child.summary.cwdAvailable = false;
+    await setup("missing", { rows: [child] });
+    const panel = query("#row-missing [popover]");
+    expect(panel.textContent).toContain("Working directory unavailable");
+    expect(panel.textContent).toContain(child.summary.cwd);
+    expect(panel.textContent).not.toContain("Branch");
+  });
+
   it("retains the same disclosure and children through rename, star and stop row replacements", async () => {
     await setup("grandchild");
     const disclosure = details("parent");

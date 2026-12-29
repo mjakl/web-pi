@@ -9,9 +9,11 @@ import {
   htmx,
   htmxEvent,
   keydown,
+  mockFetch,
   mount,
   query,
   setRect,
+  text,
   type,
 } from "./helpers.ts";
 
@@ -218,6 +220,86 @@ describe("file panel width", () => {
     expect(
       document.documentElement.style.getPropertyValue("--right-panel-width"),
     ).toBe(expected);
+  });
+});
+
+describe("file panel focus", () => {
+  it("keeps controls and resize handle inert only while closed and returns to the toggle", async () => {
+    page();
+    const { setUpFiles } = await load();
+    setUpFiles();
+    const toggle = byId("file-panel-toggle");
+    const handle = query(".right-panel-resize-handle");
+    expect(handle.inert).toBe(true);
+    expect(byId("file-panel").inert).toBe(true);
+    toggle.focus();
+    click(toggle);
+    expect(handle.inert).toBe(false);
+    expect(byId("file-panel").inert).toBe(false);
+    expect(document.activeElement).toBe(byId("file-panel-close"));
+    expect(keydown(byId("file-panel-close"), "Escape").defaultPrevented).toBe(
+      false,
+    );
+    click(byId("file-panel-close"));
+    expect(handle.inert).toBe(true);
+    expect(byId("file-panel").inert).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it.each([390, 800, 959])(
+    "dismisses the overlay at %i before shell abort, after dialogs and popovers",
+    async (width) => {
+      window.innerWidth = width;
+      page();
+      byId("composer").dataset["sessionId"] = "s1";
+      const fetch = mockFetch(() => text(""));
+      const { setUpShell } = await import("@web/client/shell");
+      const { setUpFiles, openFile } = await load();
+      setUpShell();
+      setUpFiles();
+      const opener = byId("explorer-search-toggle");
+      opener.focus();
+      openFile("/repo/one/a.ts");
+      const panel = byId("file-panel");
+      expect(panel.contains(document.activeElement)).toBe(true);
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        "<dialog open></dialog><div popover></div>",
+      );
+      expect(keydown(query("dialog"), "Escape").defaultPrevented).toBe(false);
+      query("dialog").remove();
+      query("[popover]").showPopover();
+      expect(keydown(document.body, "Escape").defaultPrevented).toBe(false);
+      query("[popover]").hidePopover();
+      expect(panel.inert).toBe(false);
+      expect(keydown(byId("file-panel-close"), "Escape").defaultPrevented).toBe(
+        true,
+      );
+      expect(panel.inert).toBe(true);
+      expect(document.activeElement).toBe(opener);
+      expect(fetch).not.toHaveBeenCalled();
+      keydown(document.body, "Escape");
+      expect(fetch).toHaveBeenCalledExactlyOnceWith("/sessions/s1/abort", {
+        method: "POST",
+      });
+    },
+  );
+
+  it("falls back to the toggle if the opener was swapped away and protects a composer behind the overlay", async () => {
+    window.innerWidth = 640;
+    page();
+    const { setUpFiles, openFile } = await load();
+    setUpFiles();
+    const opener = byId("explorer-search-toggle");
+    opener.focus();
+    openFile("/repo/one/a.ts");
+    opener.remove();
+    const onFormKey = vi.fn();
+    byId("composer").addEventListener("keydown", onFormKey);
+    area().focus();
+    expect(keydown(area(), "Escape").defaultPrevented).toBe(true);
+    expect(onFormKey).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(byId("file-panel-toggle"));
   });
 });
 

@@ -6,6 +6,7 @@ import {
 import { createFileTree } from "@adapters/fs/file-tree";
 import { createPiSessionCatalog } from "@adapters/pi/session-catalog";
 import { createWorkspace } from "@core/workspace";
+import { parseHtml } from "#/web/helpers";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createWebApp } from "@web/app";
 import { execFileSync } from "node:child_process";
@@ -406,6 +407,19 @@ describe("stored-session file requests", () => {
 });
 
 describe("viewer", () => {
+  it("keeps collapsed panel controls and its separator inert even before client setup", async () => {
+    const document = parseHtml(
+      await (await app.request("/sessions/s1")).text(),
+    );
+    expect(
+      document.querySelector("#file-panel[inert] #file-panel-close"),
+    ).not.toBeNull();
+    expect(
+      document.querySelector(
+        '.right-panel-resize-handle[inert][aria-controls="file-panel"]',
+      ),
+    ).not.toBeNull();
+  });
   it("numbers the lines of a source file without adding markup to the code", async () => {
     const url = `/files/view?session=s1&mode=source&path=${encodeURIComponent(join(repo, "src", "main.ts"))}`;
     const response = await app.request(url);

@@ -359,6 +359,7 @@ export function Shell({
       <div class="right-panel-overlay-backdrop" aria-hidden="true" />
       <div
         class="panel-resize-handle right-panel-resize-handle"
+        inert
         role="separator"
         tabindex={0}
         aria-orientation="vertical"
@@ -381,7 +382,7 @@ export function Shell({
  */
 function FilePanel() {
   return (
-    <div id="file-panel" class="right-panel-container right-panel-closed">
+    <div id="file-panel" class="right-panel-container right-panel-closed" inert>
       <div class="shell-file-panel-header">
         <div class="shell-file-tabs-host">
           <div id="file-tabs" class="file-tabs" role="tablist" hidden />

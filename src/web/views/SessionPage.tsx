@@ -385,7 +385,13 @@ function FilePanel() {
     <div id="file-panel" class="right-panel-container right-panel-closed" inert>
       <div class="shell-file-panel-header">
         <div class="shell-file-tabs-host">
-          <div id="file-tabs" class="file-tabs" role="tablist" hidden />
+          <div
+            id="file-tabs"
+            class="file-tabs"
+            role="tablist"
+            aria-label="Open files"
+            hidden
+          />
         </div>
         <button
           type="button"

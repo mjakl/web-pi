@@ -209,7 +209,10 @@ function setOpen(open: boolean): void {
     toggle.setAttribute("aria-label", label);
   }
   if (opening && (overlay() || focused === toggle)) {
-    document.getElementById("file-panel-close")?.focus({ preventScroll: true });
+    (
+      document.getElementById("active-file-tab") ??
+      document.getElementById("file-panel-close")
+    )?.focus({ preventScroll: true });
   }
   if (open) connectWatch();
   else disconnectWatch();
@@ -237,13 +240,30 @@ function fileIcon(name: string): HTMLSpanElement {
 function renderTabs(): void {
   const bar = tabBar();
   if (!bar) return;
+  const hadFocus = bar.contains(document.activeElement);
   bar.replaceChildren();
   bar.hidden = tabs.size === 0;
+  const host = document.getElementById("file-view");
+  if (active === null) {
+    host?.removeAttribute("role");
+    host?.removeAttribute("aria-labelledby");
+    return;
+  }
+  host?.setAttribute("role", "tabpanel");
+  host?.setAttribute("aria-labelledby", "active-file-tab");
   for (const path of tabs.keys()) {
     const selected = path === active;
     const label = baseName(path);
-    const tab = document.createElement("div");
+    const item = document.createElement("div");
+    item.className = "file-tab-item";
+    item.role = "presentation";
+    const tab = document.createElement("button");
+    tab.type = "button";
     tab.className = "file-tab";
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected) tab.id = "active-file-tab";
+    tab.setAttribute("aria-controls", "file-view");
+    tab.setAttribute("aria-keyshortcuts", "Delete");
     tab.role = "tab";
     tab.dataset["path"] = path;
     tab.setAttribute("aria-selected", selected ? "true" : "false");
@@ -260,14 +280,57 @@ function renderTabs(): void {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "tab-close";
+    close.tabIndex = -1;
+    close.dataset["path"] = path;
     close.dataset["close"] = "1";
-    close.title = "Close";
+    close.title = "Close (Delete)";
     close.setAttribute("aria-label", `Close ${label}`);
     close.innerHTML = TAB_CLOSE_ICON;
 
-    tab.append(icon, name, close);
-    bar.append(tab);
+    tab.append(icon, name);
+    item.append(tab, close);
+    bar.append(item);
   }
+  const selected = document.getElementById("active-file-tab");
+  if (hadFocus) selected?.focus({ preventScroll: true });
+  selected?.parentElement?.scrollIntoView({
+    block: "nearest",
+    inline: "nearest",
+  });
+}
+
+function onTabKey(event: KeyboardEvent): void {
+  const tab = event.target;
+  if (!(tab instanceof HTMLElement) || !tab.matches("#file-tabs [role='tab']"))
+    return;
+  const path = tab.dataset["path"];
+  if (!path) return;
+  if (event.key === "Delete") {
+    event.preventDefault();
+    closeTab(path);
+    return;
+  }
+  const paths = [...tabs.keys()];
+  const index = paths.indexOf(path);
+  let next: string | undefined;
+  switch (event.key) {
+    case "ArrowLeft":
+      next = paths.at(index - 1);
+      break;
+    case "ArrowRight":
+      next = paths[(index + 1) % paths.length];
+      break;
+    case "Home":
+      next = paths[0];
+      break;
+    case "End":
+      next = paths.at(-1);
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  if (next && next !== active) openFile(next);
 }
 
 function viewer(): HTMLElement | null {
@@ -370,9 +433,9 @@ export function openFile(path: string, mode?: string): void {
   } else {
     viewerStatus(path);
   }
+  renderTabs();
   setOpen(true);
   restoreViewer();
-  renderTabs();
   // Reopening the same file (e.g. retry or an explicit diff hint) can
   // already have an established watch. Otherwise it owns the first read.
   if (watchReadStarted) loadViewer(path);
@@ -390,14 +453,16 @@ function emptyViewer(): void {
 
 function closeTab(path: string): void {
   const wasActive = active === path;
+  const paths = [...tabs.keys()];
+  const index = paths.indexOf(path);
   snapshots.delete(path);
   tabs.delete(path);
   if (!wasActive) {
     renderTabs();
     return;
   }
-  const last = [...tabs.keys()].at(-1);
-  if (last === undefined) {
+  const neighbor = paths[index + 1] ?? paths[index - 1];
+  if (neighbor === undefined) {
     active = null;
     renderTabs();
     cancelViewerRequest();
@@ -405,7 +470,7 @@ function closeTab(path: string): void {
     closePanel();
     return;
   }
-  openFile(last);
+  openFile(neighbor);
 }
 
 // --- Live watch ----------------------------------------------------------
@@ -909,7 +974,7 @@ export function setUpFiles(): void {
       closePanel();
       return;
     }
-    const tab = target.closest<HTMLElement>(".file-tab");
+    const tab = target.closest<HTMLElement>("#file-tabs [data-path]");
     if (tab) {
       const path = tab.dataset["path"] ?? "";
       if (target.closest("[data-close]")) closeTab(path);
@@ -978,7 +1043,7 @@ export function setUpFiles(): void {
   document.addEventListener("auxclick", (event) => {
     if (event.button !== 1) return;
     const tab = (event.target as Element | null)?.closest<HTMLElement>(
-      ".file-tab",
+      "#file-tabs [data-path]",
     );
     if (!tab) return;
     event.preventDefault();
@@ -1008,7 +1073,9 @@ export function setUpFiles(): void {
     true,
   );
   document.addEventListener("keydown", (event) => {
-    if (!event.defaultPrevented && !event.isComposing) onTreeKey(event);
+    if (event.defaultPrevented || event.isComposing) return;
+    onTabKey(event);
+    onTreeKey(event);
   });
 
   // Invalidate immediately, including the debounce interval. The whole

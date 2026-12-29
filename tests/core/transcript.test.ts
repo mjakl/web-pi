@@ -676,6 +676,7 @@ describe("tool text helpers", () => {
     ).toBe("two");
     expect(toolProgress({ content: [] })).toBeUndefined();
     expect(toolProgress("nope")).toBeUndefined();
+    expect(toolProgress({ content: [{ type: "text", text: 42 }] })).toBe("42");
   });
 
   it("skips trailing blank parts, images, and CRLFs without joining adjacent lines", () => {

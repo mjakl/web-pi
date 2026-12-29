@@ -367,7 +367,11 @@ export function toolProgress(partialResult: unknown): string | undefined {
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i];
     if (part?.type !== "text") continue;
-    const text = part.text?.trimEnd();
+    // Extensions can supply non-string values; preserve the old join coercion.
+    const text =
+      typeof part.text === "string"
+        ? part.text.trimEnd()
+        : [part.text].join("").trimEnd();
     if (text)
       return preview(
         text.slice(text.lastIndexOf("\n") + 1),

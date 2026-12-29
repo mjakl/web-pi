@@ -84,6 +84,19 @@ try {
         if (matchMedia("(max-width: 640px), (pointer: coarse) and (max-height: 500px)").matches && getComputedStyle(document.querySelector('#composer-text')).fontSize !== '16px') throw new Error('Mobile input must remain 16px');
         return true;
       })()`);
+      if (width === 390) {
+        evaluate(`(() => {
+          for (const selector of ['.user-message-copy button', '.message-rewind', '.history-actions .message-copy', '[data-history-action="branch"]', '.history-actions > .history-action']) {
+            const button = document.querySelector(selector);
+            const rect = button.getBoundingClientRect();
+            if (rect.height < 44 || rect.width < 44) throw new Error('Small history target: ' + selector);
+            for (const y of [rect.top + 2, rect.bottom - 2]) {
+              if (!button.contains(document.elementFromPoint(rect.left + rect.width / 2, y))) throw new Error('Covered history target: ' + selector);
+            }
+          }
+          return true;
+        })()`);
+      }
       capture(`${theme}-${String(width)}-conversation`);
       browser("click", "#model-trigger");
       browser("wait", "#model-menu:popover-open");

@@ -880,7 +880,7 @@ summary.compaction-header:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) {
   .message-actions,
   .history-actions {
     opacity: 1;
@@ -1322,6 +1322,19 @@ summary.compaction-header:focus-visible {
 }
 .message-copy [data-copy-done] {
   display: none;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .message-copy,
+  .message-rewind,
+  .history-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Use the gap beside each action row for the larger targets. */
+  .message-row.user-message,
+  .history-action-host > .message-row {
+    margin-bottom: var(--space-2);
+  }
 }
 .transcript-images {
   display: flex;

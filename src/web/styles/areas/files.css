@@ -14,6 +14,9 @@
 .file-tree-message.is-error {
   color: var(--danger);
 }
+#file-tree[inert] {
+  opacity: 0.55;
+}
 .file-tree-search {
   padding-top: 3px;
 }

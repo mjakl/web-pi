@@ -549,20 +549,22 @@ function expand(item: HTMLElement, open: boolean): void {
 }
 
 function activate(item: HTMLElement): void {
-  const path = item.dataset["path"];
+  const path = item.dataset["path"] ?? item.dataset["filePath"];
   if (path === undefined) return;
   if (item.dataset["dir"] === "1") {
     expand(item, item.getAttribute("aria-expanded") !== "true");
     return;
   }
-  openFile(path);
+  openFile(path, item.dataset["fileMode"]);
 }
 
 function onTreeKey(event: KeyboardEvent): void {
-  const item = (event.target as HTMLElement | null)?.closest<HTMLElement>(
-    "[role='treeitem']",
-  );
-  if (!item) return;
+  const item = event.target;
+  if (
+    !(item instanceof HTMLElement) ||
+    !item.matches("#file-tree:not([inert]) [role='treeitem']")
+  )
+    return;
   const items = treeItems();
   const index = items.indexOf(item);
   switch (event.key) {
@@ -633,10 +635,55 @@ function toggleFileSearch(button: Element): void {
     input.focus();
     return;
   }
-  if (input.value === "") return;
+  if (input.value !== "") clearSearch(input);
+}
+
+function clearSearch(input: HTMLInputElement): void {
   input.value = "";
   // htmx listens for `search`, which is what clearing the field fires.
   input.dispatchEvent(new Event("search", { bubbles: true }));
+}
+
+function fileSearch(): HTMLInputElement | null {
+  return document.querySelector<HTMLInputElement>("#file-search");
+}
+
+function searchMatches(): HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      "#file-tree.file-tree-search:not([inert]) [role='treeitem'][data-path]:not([data-dir])",
+    ),
+  ];
+}
+
+function onSearchKey(event: KeyboardEvent): void {
+  if (
+    event.key !== "Escape" &&
+    event.key !== "ArrowDown" &&
+    event.key !== "Enter"
+  )
+    return;
+  const input = fileSearch();
+  if (!input) return;
+  if (
+    event.key === "Escape" &&
+    (event.target === input ||
+      (event.target instanceof Element &&
+        event.target.closest("#file-tree.file-tree-search")))
+  ) {
+    event.preventDefault();
+    input.focus();
+    clearSearch(input);
+    return;
+  }
+  if (event.target !== input || !input.value.trim()) return;
+  event.preventDefault();
+  // The expanded directories provide context, not additional hits. Count
+  // even collapsed matches for Enter, but only move focus to a visible row.
+  const matches = searchMatches();
+  if (event.key === "ArrowDown")
+    focusItem(matches.find((item) => item.offsetParent !== null));
+  else if (matches.length === 1 && matches[0]) activate(matches[0]);
 }
 
 /** pi-web only offers the toggle while something is actually changed. */
@@ -853,9 +900,15 @@ export function setUpFiles(): void {
     if (toggle) {
       const showing = showingChanges();
       toggle.setAttribute("aria-pressed", showing ? "false" : "true");
+      const input = fileSearch();
+      if (input?.value) {
+        clearSearch(input);
+        return;
+      }
       void htmx()?.ajax("GET", explorerUrl(), {
-        target: "#file-tree",
-        swap: "outerHTML",
+        source: "#file-explorer",
+        target: "#file-explorer",
+        swap: "innerHTML settle:0ms",
       });
       return;
     }
@@ -896,30 +949,63 @@ export function setUpFiles(): void {
     closeTab(tab.dataset["path"] ?? "");
   });
 
+  // Capture Escape before the shell's turn shortcut, including when focus
+  // has moved from the input to a result.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!event.defaultPrevented && !event.isComposing) onSearchKey(event);
+    },
+    true,
+  );
   document.addEventListener("keydown", (event) => {
-    const search = document.getElementById("file-search");
-    if (event.key === "Escape" && event.target === search) {
-      if (search instanceof HTMLInputElement) {
-        search.value = "";
-        // htmx listens for `search`, which is what clearing the field fires.
-        search.dispatchEvent(new Event("search", { bubbles: true }));
-      }
+    if (!event.defaultPrevented && !event.isComposing) onTreeKey(event);
+  });
+
+  // Invalidate immediately, including the debounce interval. The whole
+  // tree is replaced by the winning response; Escape can always clear it.
+  for (const type of ["input", "search"]) {
+    document.addEventListener(
+      type,
+      (event) => {
+        if (
+          event.target instanceof HTMLInputElement &&
+          event.target.id === "file-search"
+        )
+          document.getElementById("file-tree")?.setAttribute("inert", "");
+      },
+      true,
+    );
+  }
+  document.addEventListener("htmx:before:swap", (event) => {
+    const { request, target } = requestContext(event);
+    if (target.id !== "file-explorer") return;
+    const url = new URL(request.action, document.baseURI);
+    const value = fileSearch()?.value ?? "";
+    if (request.signal.aborted || (url.searchParams.get("q") ?? "") !== value)
       event.preventDefault();
-      return;
-    }
-    onTreeKey(event);
   });
 
   // The explorer refreshes itself on every settled turn, and clearing the
   // search puts it back; keep the changed files showing when that is what
   // the reader asked for.
   document.addEventListener("htmx:config:request", (event) => {
-    const { request } = requestContext(event);
-    const path = new URL(request.action, document.baseURI).pathname;
-    if (path !== "/files/explorer" && path !== "/files/search") return;
-    if (showingChanges() && request.body instanceof FormData) {
-      request.body.set("changes", "1");
+    const { request, target } = requestContext(event);
+    const url = new URL(request.action, document.baseURI);
+    if (url.pathname !== "/files/explorer" && url.pathname !== "/files/search")
+      return;
+    if (!(request.body instanceof FormData)) return;
+    const value = fileSearch()?.value ?? "";
+    if (
+      target.id === "file-explorer" &&
+      url.pathname === "/files/explorer" &&
+      value !== ""
+    ) {
+      // A settled turn or manual refresh must not replace hits with a listing.
+      request.action = `/files/search${url.search}`;
+      request.body.set("q", value);
     }
+    if (showingChanges()) request.body.set("changes", "1");
   });
 
   // A refreshed tree loses focus positions; the first row becomes the entry.
@@ -927,7 +1013,7 @@ export function setUpFiles(): void {
     const target = event.target;
     if (!(target instanceof Element)) return;
     if (target.id === "file-explorer" || target.id === "file-tree") {
-      const first = treeItems()[0];
+      const first = searchMatches()[0] ?? treeItems()[0];
       if (first) first.tabIndex = 0;
       syncChangesToggle();
     }

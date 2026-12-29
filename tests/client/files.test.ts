@@ -590,12 +590,12 @@ describe("opening files", () => {
     connect();
     openFile("/repo/one/b.ts");
     connect();
-    click(query('.file-tab[data-path="/repo/one/b.ts"] [data-close]'));
+    click(query('.file-tab[data-path="/repo/one/b.ts"] + [data-close]'));
     connect();
     expect(query('[role="status"]').textContent).toBe("Loading a.ts…");
     await requests[1]?.respond(viewer("b.ts"));
     expect(query('[role="status"]').textContent).toBe("Loading a.ts…");
-    click(query(".file-tab [data-close]"));
+    click(query(".file-tab + [data-close]"));
     await requests[2]?.respond(viewer("a.ts"));
     expect(byId("file-view").textContent).toBe("No file open");
     expect(byId("file-panel").classList.contains("right-panel-closed")).toBe(
@@ -743,7 +743,7 @@ describe("opening files", () => {
     expect(ajaxUrls()[2]).toContain("path=%2Frepo%2Fone%2Fa.ts");
     await deliver(viewer("a.ts"));
     // Closing the inactive tab leaves the viewer alone.
-    click(query('.file-tab[data-path="/repo/one/b.ts"] [data-close]'));
+    click(query('.file-tab[data-path="/repo/one/b.ts"] + [data-close]'));
     expect(tabs()).toHaveLength(1);
     expect(ajaxUrls()).toHaveLength(3);
     openFile("/repo/one/c.ts");
@@ -772,6 +772,47 @@ describe("opening files", () => {
     expect(ajaxUrls().at(-1)).toContain("path=%2Frepo%2Fone%2Fa.ts");
   });
 
+  it("roves through open files, closes to a neighbor and returns focus on the last Delete", async () => {
+    page();
+    const { openFile, setUpFiles } = await load();
+    setUpFiles();
+    const opener = byId("file-panel-toggle");
+    opener.focus();
+    for (const name of ["a", "b", "c", "d"]) openFile(`/repo/one/${name}`);
+    const check = (name: string) => {
+      const tab = byId("active-file-tab");
+      expect(document.activeElement).toBe(tab);
+      expect(tab.dataset["path"]).toBe(`/repo/one/${name}`);
+      expect(tab.getAttribute("aria-controls")).toBe("file-view");
+      expect(byId("file-view").getAttribute("aria-labelledby")).toBe(tab.id);
+      expect(tabs().filter((item) => item.tabIndex === 0)).toEqual([tab]);
+    };
+    const press = (key: string) => {
+      expect(keydown(byId("active-file-tab"), key).defaultPrevented).toBe(true);
+    };
+    check("d");
+    press("ArrowRight");
+    check("a");
+    press("ArrowLeft");
+    check("d");
+    press("Home");
+    check("a");
+    press("ArrowRight");
+    check("b");
+    press("Delete");
+    check("c");
+    press("End");
+    check("d");
+    press("Delete");
+    check("c");
+    press("Delete");
+    check("a");
+    press("Delete");
+    expect(byId("file-panel").inert).toBe(true);
+    expect(document.activeElement).toBe(opener);
+    expect(byId("file-view").hasAttribute("aria-labelledby")).toBe(false);
+  });
+
   it("empties the viewer and closes the panel with the last tab", async () => {
     page();
     const { openFile, setUpFiles } = await load();
@@ -779,7 +820,7 @@ describe("opening files", () => {
     openFile("/repo/one/a.ts");
     connect();
     await deliver(viewer("a.ts"));
-    click(query(".file-tab [data-close]"));
+    click(query(".file-tab + [data-close]"));
     expect(tabs()).toHaveLength(0);
     expect(byId("file-tabs").hidden).toBe(true);
     expect(byId("file-view").textContent).toBe("No file open");
@@ -893,8 +934,10 @@ describe("recent viewer fragments", () => {
     expect(byId("file-view").textContent).toBe("Loading b…");
     openFile("/repo/one/a");
     expect(query(".file-viewer-shell").dataset["path"]).toBe("/repo/one/a");
-    click(query('.file-tab[aria-selected="true"] [data-close]'));
-    expect(query(".file-viewer-shell").dataset["path"]).toBe("/repo/one/f");
+    click(query('.file-tab[aria-selected="true"] + [data-close]'));
+    expect(byId("file-view").textContent).toBe("Loading b…");
+    click(query('.file-tab[aria-selected="true"] + [data-close]'));
+    expect(query(".file-viewer-shell").dataset["path"]).toBe("/repo/one/c");
     openFile("/repo/one/a");
     expect(byId("file-view").textContent).toBe("Loading a…");
   });

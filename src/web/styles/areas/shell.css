@@ -776,6 +776,45 @@
   position: relative;
 }
 
+.chat-window[aria-busy="true"] {
+  opacity: 0.32;
+}
+.shell-navigation-status {
+  position: absolute;
+  inset: 0;
+  z-index: var(--layer-raised);
+  display: grid;
+  place-items: center;
+  padding: var(--space-8);
+  pointer-events: none;
+}
+.shell-navigation-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  max-width: min(100%, 48ch);
+  min-width: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.shell-navigation-progress .pi-spinner {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.shell-navigation-progress span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .shell-top-bar {
   flex-shrink: 0;
   background: var(--bg-panel);

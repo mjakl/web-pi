@@ -1,4 +1,5 @@
 import { COOKIE_MAX_AGE, CWD_COOKIE, SESSION_COOKIE } from "@core/cookies";
+import { baseName } from "@core/file-types";
 import { settingsUrl } from "@web/settings-url";
 import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { requestContext, swapTasks } from "./htmx.ts";
@@ -37,21 +38,65 @@ function sessionTarget(ctx: HtmxRequestCtx): boolean {
   return ctx.target?.id === "session-region";
 }
 
+export const OPENING_SESSION_EVENT = "web-pi:opening-session";
+
+function openingLabel(
+  url: URL,
+  id: string | undefined,
+  source?: Element,
+): string {
+  if (id) {
+    const title = document
+      .getElementById(`row-${id}`)
+      ?.querySelector(".session-title-text")?.textContent;
+    return `Opening ${title ?? id}…`;
+  }
+  if (url.pathname === "/new") {
+    const cwd = url.searchParams.get("cwd");
+    return cwd
+      ? `Opening new conversation in ${baseName(cwd) || cwd}…`
+      : "Opening new conversation…";
+  }
+  if (url.pathname.endsWith("/navigate")) {
+    const title = source?.querySelector(".shell-branch-row > span")?.firstChild
+      ?.textContent;
+    return title ? `Switching branch: ${title}…` : "Switching branch…";
+  }
+  if (url.pathname.endsWith("/rewind")) return "Rewinding conversation…";
+  if (url.pathname.endsWith("/delete")) return "Deleting conversation…";
+  if (url.pathname === "/workspaces/validate") return "Checking folder…";
+  return "Creating conversation…";
+}
+
 // Leave the sidebar, notices and extension dialogs (which may be needed to
 // finish switching branches) available, not the outgoing conversation.
-function setPending(pending: boolean): void {
+function setPending(url?: URL, source?: Element): void {
   const chat = document.querySelector<HTMLElement>(
     "#session-region .chat-window",
   );
   if (!chat) return;
-  if (pending) {
+  if (url) {
     // Blur before requesting focus for the destination; a later focusout
     // from making the editor inert would cancel that request.
     const active = document.activeElement;
     if (active instanceof HTMLElement && chat.contains(active)) active.blur();
     chat.setAttribute("aria-busy", "true");
   } else chat.removeAttribute("aria-busy");
-  chat.inert = pending;
+  chat.inert = !!url;
+  const id = url && /^\/sessions\/([^/]+)$/.exec(url.pathname)?.[1];
+  const progress = document.querySelector<HTMLElement>(
+    ".shell-navigation-progress",
+  );
+  const label = progress?.querySelector("span");
+  if (progress && label) {
+    progress.hidden = !url;
+    label.textContent = url ? openingLabel(url, id, source) : "";
+  }
+  if (id !== chat.dataset["openingSession"]) {
+    if (id) chat.dataset["openingSession"] = id;
+    else delete chat.dataset["openingSession"];
+    document.dispatchEvent(new Event(OPENING_SESSION_EVENT));
+  }
 }
 
 let intent = 0;
@@ -120,7 +165,7 @@ export function setUpNavigation(): void {
     if (!state?.htmx || !document.getElementById("session-region")) return;
     supersede();
     restoring = true;
-    setPending(true);
+    setPending(new URL(location.href));
   });
   document.addEventListener("htmx:before:history:restore", (event) => {
     if (!document.getElementById("session-region")) return;
@@ -133,7 +178,7 @@ export function setUpNavigation(): void {
     queueMicrotask(() => {
       if (!restoring) return;
       restoring = false;
-      setPending(false);
+      setPending();
       history.replaceState(history.state, "", displayedUrl());
     });
   });
@@ -173,7 +218,7 @@ export function setUpNavigation(): void {
       latest?.request.headers["HX-History-Restore-Request"] === "true";
     supersede();
     restoring = false;
-    setPending(false);
+    setPending();
     if (url.pathname === `/sessions/${displayedSessionId()}` && !url.search) {
       // Back/Forward changes the address before its replacement view arrives.
       if (canceledHistory && location.pathname !== url.pathname)
@@ -236,7 +281,7 @@ export function setUpNavigation(): void {
         ctx.sourceEvent && submittedNavigations.get(ctx.sourceEvent);
       // A first send promotes the same editor and submission lane. It must
       // still accept edits and follow-ups while its session page loads.
-      setPending(!submission?.promote);
+      setPending(submission?.promote ? undefined : url, ctx.sourceElement);
       // HX-Location continues the same opening operation, including any
       // interaction that canceled focus while session creation was loading.
       if (url.href !== focusRedirect) {
@@ -376,7 +421,7 @@ export function setUpNavigation(): void {
     focusRedirect = undefined;
     // A successful swap removed the outgoing chat and owns its focus.
     if (!document.querySelector("#session-region .chat-window[inert]")) return;
-    setPending(false);
+    setPending();
     cancelSessionInputFocus();
     if (
       ctx.request.headers["HX-History-Restore-Request"] === "true" &&

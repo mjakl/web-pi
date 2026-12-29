@@ -376,6 +376,10 @@ it("drops repeated picks and rejects a late response after leaving the conversat
   second.click();
   try {
     await posted.promise;
+    expect(
+      document.querySelector(".shell-navigation-status")?.textContent,
+    ).toContain("Switching branch: Try <another>");
+    expect(document.querySelector(".chat-window[inert]")).not.toBeNull();
     expect(requests.filter((req) => req.url.endsWith(navigate))).toHaveLength(
       1,
     );
@@ -410,6 +414,10 @@ it("keeps the transcript and explains a tip that changed while the panel was ope
   await finished;
   expect(document.querySelector("#toasts")?.textContent).toContain(
     "Reopen Branches",
+  );
+  expect(document.querySelector(".chat-window[inert]")).toBeNull();
+  expect(document.querySelector(".shell-navigation-status")?.textContent).toBe(
+    "",
   );
   expect(document.querySelector("#entry-a1")).not.toBeNull();
   expect(

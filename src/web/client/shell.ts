@@ -45,9 +45,12 @@ export function closeMobileSidebar(): void {
   if (matchMedia("(max-width: 640px)").matches) setSidebarOpen(false);
 }
 
-function setSidebarOpen(open: boolean): void {
+function setSidebarOpen(open: boolean, moveFocus = false): void {
   const element = sidebar();
   if (!element) return;
+  const restore =
+    !open && (moveFocus || element.contains(document.activeElement));
+  element.inert = !open;
   element.classList.toggle("sidebar-open", open);
   element.classList.toggle("sidebar-closed", !open);
   const toggle = document.getElementById("sidebar-toggle");
@@ -67,6 +70,11 @@ function setSidebarOpen(open: boolean): void {
   backdrop?.classList.toggle("is-open", open);
   const handle = document.querySelector<HTMLElement>(".sidebar-resize-handle");
   if (handle) handle.hidden = !open;
+  if (restore) toggle?.focus({ preventScroll: true });
+  else if (open && moveFocus)
+    element
+      .querySelector<HTMLElement>("button:not(:disabled), a[href]")
+      ?.focus({ preventScroll: true });
 }
 
 /**
@@ -202,11 +210,33 @@ function setUpTopPanels(): void {
 }
 
 function setUpShortcuts(): void {
+  // The drawer covers the composer, which also handles Escape. Give native
+  // dialogs/popovers and the higher file overlay first refusal.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !sidebar()?.classList.contains("sidebar-open") ||
+        !matchMedia("(max-width: 640px)").matches ||
+        somethingOpen() ||
+        document.querySelector("#file-panel.right-panel-open")
+      )
+        return;
+      event.preventDefault();
+      setSidebarOpen(false, true);
+    },
+    true,
+  );
   document.addEventListener("keydown", (event) => {
     // Escape inside a field is the composer's: it closes a menu first.
     if (event.key === "Escape") {
       if (
         !event.defaultPrevented &&
+        !event.repeat &&
+        !event.isComposing &&
         !isTextEntry(event.target) &&
         !somethingOpen()
       )
@@ -433,8 +463,11 @@ export function setUpShell(): void {
     if (!(target instanceof Element)) return;
     if (target.closest("#page-refresh")) location.reload();
     else if (target.closest("#sidebar-toggle")) {
-      setSidebarOpen(!(sidebar()?.classList.contains("sidebar-open") ?? false));
+      setSidebarOpen(
+        !(sidebar()?.classList.contains("sidebar-open") ?? false),
+        event.detail === 0 || matchMedia("(max-width: 640px)").matches,
+      );
     } else if (target.closest(".sidebar-overlay-backdrop"))
-      setSidebarOpen(false);
+      setSidebarOpen(false, true);
   });
 }

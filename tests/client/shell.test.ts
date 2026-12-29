@@ -1,3 +1,4 @@
+import { Composer } from "@web/views/Composer";
 import { describe, expect, it, vi } from "vitest";
 import {
   byId,
@@ -9,6 +10,7 @@ import {
   mockFetch,
   mount,
   query,
+  render,
   text,
 } from "./helpers.ts";
 
@@ -58,6 +60,7 @@ describe("the sidebar drawer", () => {
     ).toBe(true);
     click(byId("sidebar-toggle"));
     expect(sidebar.classList.contains("sidebar-closed")).toBe(true);
+    expect(sidebar.inert).toBe(true);
     expect(byId("sidebar-toggle").title).toBe("Show sidebar");
     expect(byId("sidebar-toggle").getAttribute("aria-label")).toBe("Sidebar");
     expect(query("[data-sidebar-closed-icon]").hidden).toBe(false);
@@ -69,6 +72,53 @@ describe("the sidebar drawer", () => {
     expect(sidebar.classList.contains("sidebar-open")).toBe(true);
     click(query(".sidebar-overlay-backdrop"));
     expect(sidebar.classList.contains("sidebar-open")).toBe(false);
+  });
+
+  it("keeps the collapsed drawer out of Tab order and returns focus on dismissal", async () => {
+    window.innerWidth = 640;
+    await load(SIDEBAR);
+    const drawer = byId("session-sidebar");
+    const toggle = byId("sidebar-toggle");
+    drawer.insertAdjacentHTML("afterbegin", '<a href="/new">New</a>');
+    expect(drawer.inert).toBe(true);
+    toggle.focus();
+    click(toggle);
+    expect(drawer.inert).toBe(false);
+    expect(document.activeElement).toBe(query("aside a"));
+    click(query(".sidebar-overlay-backdrop"));
+    expect(drawer.inert).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("dismisses the mobile drawer before either Escape shortcut can stop a turn", async () => {
+    window.innerWidth = 500;
+    const fetch = mockFetch(() => text(""));
+    await load(SIDEBAR + render(Composer({ sessionId: "s1", cwd: "/repo" })));
+    const { setUpComposer } = await import("@web/client/composer");
+    setUpComposer();
+    const toggle = byId("sidebar-toggle");
+    const drawer = byId("session-sidebar");
+    for (const target of [drawer, byId("composer-text")]) {
+      click(toggle);
+      expect(keydown(target, "Escape").defaultPrevented).toBe(true);
+      expect(drawer.inert).toBe(true);
+      expect(document.activeElement).toBe(toggle);
+      keydown(toggle, "Escape", { repeat: true });
+    }
+    // Another overlay can also consume the key in capture.
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        event.preventDefault();
+      },
+      { capture: true, once: true },
+    );
+    keydown(byId("composer-text"), "Escape");
+    expect(fetch).not.toHaveBeenCalled();
+    keydown(toggle, "Escape");
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/sessions/s1/abort", {
+      method: "POST",
+    });
   });
 
   it("starts closed on a phone", async () => {

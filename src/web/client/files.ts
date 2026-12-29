@@ -16,6 +16,7 @@ import { TAB_CLOSE_ICON, catppuccinIconUrl } from "@web/views/icons";
 const WIDTH_KEY = "web-pi-right-panel-width";
 const MIN_WIDTH = 300;
 const MAX_WIDTH = 1200;
+const WATCH_GRACE_MS = 1000;
 
 function htmx(): Htmx | undefined {
   return (globalThis as { htmx?: Htmx }).htmx;
@@ -41,6 +42,32 @@ type TabState = { mode: string; wrap: boolean; scrollTop: number };
 
 const tabs = new Map<string, TabState>();
 let active: string | null = null;
+let tabScope = "";
+
+// The shell (including the panel) survives session-region swaps. Even two
+// sessions in the same folder can have different transcript grants.
+function currentScope(): string {
+  const main = document.querySelector<HTMLElement>("main");
+  return JSON.stringify([main?.dataset["sessionId"], main?.dataset["cwd"]]);
+}
+
+function clearTabs(): void {
+  cancelViewerRequest();
+  disconnectWatch();
+  tabs.clear();
+  active = null;
+}
+
+function syncScope(): void {
+  const scope = currentScope();
+  if (tabScope === scope) return;
+  tabScope = scope;
+  clearTabs();
+  renderTabs();
+  emptyViewer();
+  setOpen(false);
+}
+
 let viewerRequest: HtmxRequestCtx | null = null;
 
 function cancelViewerRequest(): void {
@@ -74,6 +101,7 @@ function isViewerRequest(ctx: HtmxRequestCtx): boolean {
 function currentViewerRequest(ctx: HtmxRequestCtx): boolean {
   return (
     ctx === viewerRequest &&
+    tabScope === currentScope() &&
     ctx.target.isConnected &&
     !ctx.request.signal.aborted
   );
@@ -193,19 +221,21 @@ function saveActiveState(): void {
   if (body) state.scrollTop = body.scrollTop;
 }
 
-function loadViewer(path: string, mode?: string): void {
+function loadViewer(path: string): void {
+  if (tabScope !== currentScope()) return;
   const state = tabs.get(path);
   // The same scope the tree is listed from: without a session the viewer
   // still needs the folder, for the relative path and the diff against HEAD.
   const query = new URLSearchParams(scopeQuery());
   query.set("path", path);
-  const wanted = mode ?? state?.mode;
+  const wanted = state?.mode;
   if (wanted !== undefined && wanted !== "") query.set("mode", wanted);
   const target = document.getElementById("file-view");
   if (!target) return;
-  cancelViewerRequest();
-  viewerStatus(path);
   void htmx()?.ajax("GET", `/files/view?${query.toString()}`, {
+    // HTMX queues by source, not target. Use #file-view:replace rather
+    // than body's default queue, which drops the last of three rapid opens.
+    source: target,
     target,
     swap: "innerHTML",
   });
@@ -239,6 +269,7 @@ function applyWrap(wrap: boolean): void {
 }
 
 export function openFile(path: string, mode?: string): void {
+  syncScope();
   saveActiveState();
   const existing = tabs.get(path);
   if (!existing) {
@@ -248,10 +279,14 @@ export function openFile(path: string, mode?: string): void {
     existing.mode = mode;
     existing.scrollTop = 0;
   }
+  cancelViewerRequest();
   active = path;
+  viewerStatus(path);
   setOpen(true);
   renderTabs();
-  loadViewer(path, mode);
+  // Reopening the same file (e.g. retry or an explicit diff hint) can
+  // already have an established watch. Otherwise it owns the first read.
+  if (watchReadStarted) loadViewer(path);
 }
 
 function emptyViewer(): void {
@@ -272,17 +307,15 @@ function closeTab(path: string): void {
     return;
   }
   const last = [...tabs.keys()].at(-1);
-  active = last ?? null;
-  renderTabs();
   if (last === undefined) {
+    active = null;
+    renderTabs();
     cancelViewerRequest();
     emptyViewer();
-    disconnectWatch();
     setOpen(false);
     return;
   }
-  connectWatch();
-  loadViewer(last);
+  openFile(last);
 }
 
 // --- Live watch ----------------------------------------------------------
@@ -291,6 +324,7 @@ let stream: EventSource | null = null;
 let watchController: AbortController | null = null;
 let watching: string | null = null;
 let watchConnected = false;
+let watchReadStarted = false;
 
 function disconnectWatch(): void {
   watchController?.abort();
@@ -299,6 +333,8 @@ function disconnectWatch(): void {
   stream = null;
   watching = null;
   watchConnected = false;
+  watchReadStarted = false;
+  showWatching(false);
 }
 
 /** The dot, and the "live"/"static" word the toolbars carry beside it. */
@@ -328,28 +364,49 @@ function connectWatch(): void {
   stream = source;
   watchController = new AbortController();
   const { signal } = watchController;
-  const refresh = () => {
+  // The server acknowledges only after registering the watcher. One read
+  // after that barrier covers both the initial snapshot and a reconnect gap.
+  // Don't strand static files if SSE is rejected, buffered or unavailable.
+  const fallback = () => {
+    if (!watchReadStarted) refresh();
+  };
+  const timeout = setTimeout(fallback, WATCH_GRACE_MS);
+  signal.addEventListener(
+    "abort",
+    () => {
+      clearTimeout(timeout);
+    },
+    { once: true },
+  );
+  function refresh() {
+    clearTimeout(timeout);
+    watchReadStarted = true;
     if (active !== null) {
       saveActiveState();
       loadViewer(active);
     }
-  };
+  }
   source.addEventListener(
     "connected",
     () => {
       watchConnected = true;
-      // A new watch starts at the current disk revision, not the one shown
-      // before a disconnect. Read after establishment to cover that gap.
       refresh();
     },
     { signal },
   );
-  source.addEventListener("change", refresh, { signal });
+  source.addEventListener(
+    "change",
+    () => {
+      if (watchReadStarted) refresh();
+    },
+    { signal },
+  );
   source.addEventListener(
     "error",
     () => {
       watchConnected = false;
       showWatching(false);
+      fallback();
     },
     { signal },
   );
@@ -357,8 +414,8 @@ function connectWatch(): void {
   source.addEventListener(
     "watch-error",
     () => {
+      fallback();
       disconnectWatch();
-      showWatching(false);
     },
     { signal },
   );
@@ -593,22 +650,14 @@ function describeMedia(root: ParentNode): void {
 
 export function setUpFiles(): void {
   setUpRegion("#file-panel", (_owner, signal) => {
-    tabs.clear();
-    active = null;
+    tabScope = currentScope();
+    clearTabs();
     renderTabs();
     emptyViewer();
     setOpen(false);
-    signal.addEventListener(
-      "abort",
-      () => {
-        cancelViewerRequest();
-        disconnectWatch();
-        tabs.clear();
-        active = null;
-      },
-      { once: true },
-    );
+    signal.addEventListener("abort", clearTabs, { once: true });
   });
+  setUpRegion("main[data-cwd]", syncScope);
   setUpRegion(".right-panel-resize-handle", mountPanelResize);
   setUpRegion("#file-panel-toggle", () => {
     setOpen(isOpen());
@@ -636,16 +685,23 @@ export function setUpFiles(): void {
   document.addEventListener("htmx:config:request", (event) => {
     const ctx = requestContext(event);
     if (!isViewerRequest(ctx)) return;
-    const path = new URL(ctx.request.action, document.baseURI).searchParams.get(
-      "path",
-    );
-    if (!ctx.target.isConnected || path === null || path !== active) {
+    const params = new URL(ctx.request.action, document.baseURI).searchParams;
+    const path = params.get("path");
+    if (
+      !ctx.target.isConnected ||
+      path === null ||
+      path !== active ||
+      tabScope !== currentScope()
+    ) {
       event.preventDefault();
       return;
     }
     saveActiveState();
     cancelViewerRequest();
     viewerRequest = ctx;
+    const state = tabs.get(path);
+    const mode = params.get("mode");
+    if (state && mode) state.mode = mode;
     viewerStatus(path);
   });
   for (const type of ["htmx:before:response", "htmx:before:swap"]) {
@@ -815,4 +871,5 @@ export function setUpFiles(): void {
   );
 
   addEventListener("pagehide", disconnectWatch);
+  addEventListener("pageshow", connectWatch);
 }

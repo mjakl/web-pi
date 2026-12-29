@@ -382,10 +382,26 @@ describe("projectTranscript", () => {
         { agent: "writer", exitCode: 2, messages: [], stderr: "boom" },
       ],
     };
-    const paired = projectTranscript([
+    const entries = [
       assistantWith("a1", null, [calls]),
       toolResult("t1", "a1", { toolCallId: "call-2", details }),
-    ]);
+    ];
+    const deferred = projectTranscript(entries, { deferToolOutput: true });
+    expect(deferred.items[0]).toMatchObject({
+      blocks: [
+        {
+          call: {
+            subagent: {
+              runs: [
+                { status: "completed", output: "", model: "fake-1" },
+                { status: "failed", output: "" },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    const paired = projectTranscript(entries);
     const item = paired.items[0];
     if (item?.kind !== "assistant") throw new Error("expected an assistant");
     const block = item.blocks[0];

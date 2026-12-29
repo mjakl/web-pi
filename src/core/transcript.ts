@@ -520,6 +520,7 @@ export function pairSubagentLive(
 export function subagentRuns(
   calls: readonly SubagentCall[],
   details: unknown,
+  deferOutput = false,
 ): SubagentRun[] | null {
   if (!isRecord(details) || details["kind"] !== "pi-subagent") return null;
   const results = details["results"];
@@ -548,8 +549,8 @@ export function subagentRuns(
       (stringOf(item["errorMessage"]) ?? "") || stringOf(item["stderr"]);
     runs[index] = {
       status,
-      output: finalAssistantText(item["messages"]),
-      ...(status === "failed" || status === "cancelled"
+      output: deferOutput ? "" : finalAssistantText(item["messages"]),
+      ...(!deferOutput && (status === "failed" || status === "cancelled")
         ? optional("error", failure)
         : {}),
       ...subagentMetadata(item),
@@ -588,6 +589,7 @@ function exaCall(name: string, args: unknown): ExaView | undefined {
 function attachExaDetails(
   base: ExaView,
   details: unknown,
+  deferOutput: boolean,
 ): ExaView | undefined {
   if (
     !isRecord(details) ||
@@ -616,7 +618,10 @@ function attachExaDetails(
       ...optional("title", stringOf(raw["title"])),
       ...optional("publishedDate", stringOf(raw["publishedDate"])),
       status,
-      ...optional("snippet", stringOf(raw["snippet"])),
+      ...optional(
+        "snippet",
+        deferOutput ? undefined : stringOf(raw["snippet"]),
+      ),
     });
   }
   const rawErrors = Array.isArray(details["errors"]) ? details["errors"] : [];
@@ -784,7 +789,7 @@ function attachResult(
   if (call.subagent) {
     call.subagent = {
       calls: call.subagent.calls,
-      runs: subagentRuns(call.subagent.calls, message.details),
+      runs: subagentRuns(call.subagent.calls, message.details, deferOutput),
       failed:
         message.isError ||
         (isRecord(message.details) &&
@@ -797,7 +802,8 @@ function attachResult(
     call.process = message.isError
       ? undefined
       : processResult(call.process, details);
-  if (call.exa) call.exa = attachExaDetails(call.exa, details);
+  if (deferOutput && call.process) delete call.process.output;
+  if (call.exa) call.exa = attachExaDetails(call.exa, details, deferOutput);
 }
 
 /**

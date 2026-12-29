@@ -16,8 +16,60 @@ function measure() {
   );
 }
 
+// Keep the same focused element through portrait → landscape. Chromium has
+// no software keyboard here, so vary the visual box, not just the window.
+function checkKeyboardRotation(path: string, theme: string) {
+  browser("close");
+  browser("open", "about:blank");
+  browser("set", "viewport", "390", "844");
+  browser("open", new URL(path, url).href);
+  browser("wait", "#composer-text");
+  evaluate(
+    `document.documentElement.classList.toggle('dark', ${String(theme === "dark")})`,
+  );
+  browser("fill", "#composer-text", "A long draft\n".repeat(32));
+  for (const height of [400, 180, 56]) {
+    if (height === 180) browser("set", "viewport", "874", "402");
+    evaluate(`(async () => {
+      const area = document.querySelector('#composer-text');
+      const send = document.querySelector('.composer-action-primary');
+      const top = 12;
+      const height = ${String(height)};
+      Object.defineProperties(visualViewport, {
+        height: {configurable: true, value: height},
+        offsetTop: {configurable: true, value: top},
+      });
+      visualViewport.dispatchEvent(new Event('resize'));
+      await new Promise(requestAnimationFrame);
+      if (document.activeElement !== area || send.disabled) throw new Error('Lost the active draft on rotation');
+      if (area.scrollHeight <= area.clientHeight) throw new Error('Long draft no longer scrolls');
+      for (const control of [area, send]) {
+        const box = control.getBoundingClientRect();
+        if (box.top < top || box.bottom > top + height || box.height < 36) throw new Error('Keyboard clips ' + control.className + ' at ' + height);
+      }
+      return true;
+    })()`);
+    reachable("#composer-text");
+    reachable(".composer-action-primary");
+  }
+  evaluate(`(async () => {
+    delete visualViewport.height;
+    delete visualViewport.offsetTop;
+    visualViewport.dispatchEvent(new Event('resize'));
+    await new Promise(requestAnimationFrame);
+    return true;
+  })()`);
+  reachable("#attach-image");
+  reachable(".composer-action-primary");
+  process.stdout.write(
+    `PASS ${theme} ${path}: keyboard rotation and recovery\n`,
+  );
+}
+
 try {
   for (const theme of ["light", "dark"]) {
+    checkKeyboardRotation("/new", theme);
+    checkKeyboardRotation("/sessions/release", theme);
     for (const [width, height] of [
       [390, 844],
       [640, 844],

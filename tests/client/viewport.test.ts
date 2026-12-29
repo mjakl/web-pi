@@ -60,6 +60,9 @@ describe("the visual viewport", () => {
     viewport.height = 56;
     viewport.offsetTop = 32;
     vi.advanceTimersByTime(600);
+    expect(
+      document.documentElement.classList.contains("is-keyboard-pinned"),
+    ).toBe(true);
     expect(root().getPropertyValue("--app-viewport-height")).toBe("56px");
     expect(root().getPropertyValue("--app-viewport-top")).toBe("32px");
     expect(scrollTo).toHaveBeenCalledTimes(1);
@@ -89,6 +92,9 @@ describe("the visual viewport", () => {
     viewport.dispatchEvent(new Event("resize"));
     vi.advanceTimersByTime(600);
     expect(root().getPropertyValue("--app-viewport-height")).toBe("");
+    expect(
+      document.documentElement.classList.contains("is-keyboard-pinned"),
+    ).toBe(false);
     expect(root().getPropertyValue("--app-viewport-top")).toBe("");
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });

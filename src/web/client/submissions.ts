@@ -272,7 +272,9 @@ function pump(lane: Lane, origin: string): void {
           if (receipt.dialog && job.current()) openDialog(receipt.dialog);
           if (receipt.location) {
             if (job.unchanged())
-              openSubmittedSession(receipt.location, { focus: job.focused() });
+              void openSubmittedSession(receipt.location, {
+                focus: job.focused(),
+              });
             else showToast("Session cloned. Open it from the sidebar.", "info");
             document.dispatchEvent(new Event("web-pi:sidebar-refresh"));
           }
@@ -367,7 +369,7 @@ export function submitCopy(
 
 export function watchSubmissions(
   form: HTMLElement,
-  lane: Lane,
+  activeLane: () => Lane,
   origin: string,
   empty: () => boolean,
   restore: (body: FormData) => void,
@@ -378,6 +380,7 @@ export function watchSubmissions(
   const list = form.querySelector<HTMLElement>("#composer-recovery");
   const rows = new Map<Recovery, HTMLElement>();
   function paint(): void {
+    const lane = activeLane();
     if (status) {
       const waiting = lane.waiting.length;
       const label = lane.posting

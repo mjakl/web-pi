@@ -134,7 +134,8 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
   const cwd = form.dataset["cwd"] ?? null;
   const key = draftKey(sessionId, cwd);
   const draft = openDraft(key);
-  const lane = submissionLane(sessionId ?? undefined);
+  let lane = submissionLane(sessionId ?? undefined);
+  let creatingAt: number | undefined;
   let paintSubmissions = () => {};
   const endpoints = menuEndpoints(form);
   const slash = setUpSlashMenu(endpoints, form, signal);
@@ -238,7 +239,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
 
   paintSubmissions = watchSubmissions(
     form,
-    lane,
+    () => lane,
     key,
     () =>
       (textarea()?.value ?? "") === "" &&
@@ -267,6 +268,19 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       event.preventDefault();
       const area = textarea();
       if (!area || composing) return;
+      // A receipt can bind the creation lane before its page arrives. If
+      // that handoff fails or is superseded, /new must create again. Leave
+      // already captured jobs on their original lane, never replay them.
+      if (
+        !sessionId &&
+        creatingAt !== undefined &&
+        ((handoff?.to ?? creatingAt) !== navigationIntent() ||
+          (lane.id && !handoff))
+      ) {
+        lane = submissionLane(undefined);
+        handoff = undefined;
+        creatingAt = undefined;
+      }
       const text = area.value.trim();
       const action = submissionCommand(
         text,
@@ -346,6 +360,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
       }
 
       const intent = navigationIntent();
+      if (!sessionId) creatingAt ??= intent;
       const current = () => {
         const now = navigationIntent();
         return (
@@ -368,7 +383,7 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
           focused: () => document.activeElement === area,
           created(id) {
             if (!current()) return;
-            openSubmittedSession(`/sessions/${id}`, {
+            const opening = openSubmittedSession(`/sessions/${id}`, {
               focus: false,
               promote() {
                 const input = textarea();
@@ -379,6 +394,9 @@ function mountComposer(owner: HTMLElement, signal: AbortSignal): void {
               },
             });
             handoff = { from: intent, to: navigationIntent(), id };
+            void opening.then(() => {
+              if (form.isConnected && handoff?.id === id) handoff = undefined;
+            });
           },
         });
     },

@@ -248,6 +248,41 @@ describe("composer acceptance through shipped HTMX and real routes", () => {
     expect(area(browser).value).toBe("third, not submitted");
   });
 
+  it.each([false, true])(
+    "never sends a retained new editor into a hidden session after failed promotion (superseded: %s)",
+    async (supersede) => {
+      const { app } = fixture();
+      const loading = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const browser = await openComposer(app, true, async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === "/sessions/new-1") {
+          loading.resolve(undefined);
+          await release.promise;
+          return new Response("failed", { status: 404 });
+        }
+        if (path === "/sessions/s1")
+          return new Response("failed", { status: 404 });
+        return app.request(request);
+      });
+      typeAndSend(browser, "first");
+      await loading.promise;
+      typeDraft(browser, "do not send to the first session");
+      try {
+        if (supersede)
+          browser.window.eval(`document.querySelector('#row-s1 a').click()`);
+      } finally {
+        release.resolve(undefined);
+      }
+      await expect.poll(() => notices(browser)).toContain("Could not open");
+      expect(area(browser).value).toBe("do not send to the first session");
+      sendButton(browser).click();
+      await expect
+        .poll(() => posts(browser).map((r) => new URL(r.url).pathname))
+        .toEqual(["/sessions", "/sessions"]);
+    },
+  );
+
   it("keeps the first-send lane editable while its new session page loads", async () => {
     const { app, prompt } = fixture();
     const loading = Promise.withResolvers<undefined>();

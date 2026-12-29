@@ -118,10 +118,10 @@ const submittedNavigations = new WeakMap<Event, SubmittedNavigation>();
 export function openSubmittedSession(
   path: string,
   options: SubmittedNavigation,
-): void {
+): Promise<void> {
   const event = new Event("web-pi:submission-navigation");
   submittedNavigations.set(event, options);
-  void htmx()
+  return htmx()
     .ajax("GET", path, {
       event,
       source: "#session-region",

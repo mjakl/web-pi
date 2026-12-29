@@ -122,6 +122,7 @@ export function sessionUseCases({
     }
     const { status } = snapshot;
     const starred = readStars(snapshot.entries);
+    const branched = hasBranches(snapshot.entries);
     const leafId = snapshot.branch.at(-1)?.id ?? null;
     const reported = status.contextTokens;
     const fallback = turn.lastContextTokens ?? page.lastContextTokens;
@@ -157,8 +158,8 @@ export function sessionUseCases({
       starred,
       otherBranch:
         options.leaf !== undefined && options.leaf !== (leafId ?? undefined),
-      rail: conversationRail(snapshot.entries, leafId, starred),
-      branched: hasBranches(snapshot.entries),
+      rail: conversationRail(snapshot.entries, leafId, starred, branched),
+      branched,
     };
   }
 
@@ -183,6 +184,7 @@ export function sessionUseCases({
   ): Promise<SessionView> {
     const page = projectPage(stored.branch, options);
     const starred = readStars(stored.entries);
+    const branched = hasBranches(stored.entries);
     const leafId = stored.branch.at(-1)?.id ?? null;
     deferThinking(page.items);
     fillCompactions(stored.summary.id, stored.entries, page.items);
@@ -251,8 +253,8 @@ export function sessionUseCases({
       modelWarnings: listing.warnings,
       starred,
       otherBranch: options.leaf !== undefined && options.leaf !== stored.leafId,
-      rail: conversationRail(stored.entries, leafId, starred),
-      branched: hasBranches(stored.entries),
+      rail: conversationRail(stored.entries, leafId, starred, branched),
+      branched,
     };
   }
 

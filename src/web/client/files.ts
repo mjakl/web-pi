@@ -3,6 +3,7 @@ import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { requestContext } from "./htmx.ts";
 import { buildAtInsertText } from "@core/composer";
 import { baseName, catppuccinIcon } from "@core/file-types";
+import { somethingOpen } from "./composer.ts";
 import { replaceRange, textarea } from "./editor.ts";
 import { setUpRegion } from "./lifecycle.ts";
 import { setUpResize } from "./resize.ts";
@@ -85,6 +86,7 @@ function currentScope(): string {
 function clearTabs(): void {
   cancelViewerRequest();
   disconnectWatch();
+  panelOpener = undefined;
   snapshots.clear();
   tabs.clear();
   active = null;
@@ -161,9 +163,39 @@ function isOpen(): boolean {
   return panel()?.classList.contains("right-panel-open") ?? false;
 }
 
+let panelOpener: WeakRef<HTMLElement> | undefined;
+
+function overlay(): boolean {
+  return innerWidth < 960;
+}
+
+function closePanel(): void {
+  setOpen(false);
+  const opener = panelOpener?.deref();
+  panelOpener = undefined;
+  if (opener?.isConnected && !opener.closest("[hidden], [inert]")) {
+    opener.focus({ preventScroll: true });
+    if (document.activeElement === opener) return;
+  }
+  document.getElementById("file-panel-toggle")?.focus({ preventScroll: true });
+}
+
 function setOpen(open: boolean): void {
   const element = panel();
   if (!element) return;
+  const opening = open && !isOpen();
+  const focused = document.activeElement;
+  if (opening) {
+    panelOpener =
+      focused instanceof HTMLElement && focused !== document.body
+        ? new WeakRef(focused)
+        : undefined;
+  }
+  element.inert = !open;
+  const handle = document.querySelector<HTMLElement>(
+    ".right-panel-resize-handle",
+  );
+  if (handle) handle.inert = !open;
   element.classList.toggle("right-panel-open", open);
   element.classList.toggle("right-panel-closed", !open);
   document.body.dataset["filePanel"] = open ? "open" : "closed";
@@ -175,6 +207,9 @@ function setOpen(open: boolean): void {
     const label = open ? "Hide file panel" : "Show file panel";
     toggle.title = label;
     toggle.setAttribute("aria-label", label);
+  }
+  if (opening && (overlay() || focused === toggle)) {
+    document.getElementById("file-panel-close")?.focus({ preventScroll: true });
   }
   if (open) connectWatch();
   else disconnectWatch();
@@ -367,7 +402,7 @@ function closeTab(path: string): void {
     renderTabs();
     cancelViewerRequest();
     emptyViewer();
-    setOpen(false);
+    closePanel();
     return;
   }
   openFile(last);
@@ -706,6 +741,7 @@ function syncChangesToggle(): void {
 // --- Resizing ------------------------------------------------------------
 
 function mountPanelResize(handle: HTMLElement, signal: AbortSignal): void {
+  handle.inert = !isOpen();
   setUpResize(
     {
       handle,
@@ -870,7 +906,7 @@ export function setUpFiles(): void {
     // Between 641 and 959px the panel overlays the conversation, and the
     // dimmed backdrop over it closes the panel, as pi-web's does.
     if (target.closest("#file-panel-close, .right-panel-overlay-backdrop")) {
-      setOpen(false);
+      closePanel();
       return;
     }
     const tab = target.closest<HTMLElement>(".file-tab");
@@ -954,7 +990,20 @@ export function setUpFiles(): void {
   document.addEventListener(
     "keydown",
     (event) => {
-      if (!event.defaultPrevented && !event.isComposing) onSearchKey(event);
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === "Escape" && overlay() && isOpen() && !somethingOpen()) {
+        event.preventDefault();
+        // A focused composer underneath the overlay also handles Escape at
+        // the form, before the document's defaultPrevented-aware shortcuts.
+        if (
+          event.target instanceof Element &&
+          event.target.closest("#composer")
+        )
+          event.stopPropagation();
+        closePanel();
+        return;
+      }
+      onSearchKey(event);
     },
     true,
   );

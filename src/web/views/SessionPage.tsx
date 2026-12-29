@@ -15,6 +15,7 @@ import {
   PanelLeftIcon,
   PanelRightIcon,
   RefreshIcon,
+  SpinnerIcon,
   StopCompactionIcon,
   SystemPromptIcon,
   WrenchIcon,
@@ -326,6 +327,12 @@ export function Shell({
         hx-swap="none"
       >
         {children}
+        <div class="shell-navigation-status" role="status" aria-atomic="true">
+          <div class="shell-navigation-progress" hidden>
+            <SpinnerIcon size={16} />
+            <span />
+          </div>
+        </div>
         <div class="chat-notices">
           <div id="toasts" hx-preserve />
         </div>

@@ -200,6 +200,12 @@
 .session-row.is-selected {
   background: var(--bg-selected);
 }
+.session-row.is-opening {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.session-row.is-opening .session-row-title {
+  color: var(--accent);
+}
 .session-row.is-renaming {
   cursor: default;
 }

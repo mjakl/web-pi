@@ -6,7 +6,7 @@ import type { Htmx, HtmxRequestCtx } from "htmx.org";
 import { dialogOpen } from "./dialogs.ts";
 import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpRegion } from "./lifecycle.ts";
-import { displayedSessionId } from "./navigation.ts";
+import { displayedSessionId, OPENING_SESSION_EVENT } from "./navigation.ts";
 import { setUpFolderMemory } from "./preferences.ts";
 import { isTextEntry } from "./viewport.ts";
 import { showToast } from "./toasts.ts";
@@ -29,11 +29,15 @@ export function finishedId(event: Event): string | undefined {
 
 function paintSelection(): void {
   const active = displayedSessionId();
+  const opening = document.querySelector<HTMLElement>(
+    ".chat-window[data-opening-session]",
+  )?.dataset["openingSession"];
   for (const row of document.querySelectorAll<HTMLElement>(
     ".session-row[data-session-id]",
   )) {
     const selected = row.dataset["sessionId"] === active;
     row.classList.toggle("is-selected", selected);
+    row.classList.toggle("is-opening", row.dataset["sessionId"] === opening);
   }
 }
 
@@ -708,6 +712,7 @@ function mountRelativeTimes(sidebar: HTMLElement, signal: AbortSignal): void {
 
 /** pi-web's whole row is the click target, not just its title. */
 function setUpRowSelection(): void {
+  document.addEventListener(OPENING_SESSION_EVENT, paintSelection);
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;

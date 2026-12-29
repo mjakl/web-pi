@@ -56,20 +56,69 @@ it("keeps the original draft locked until the last pick wins, even when the prev
   const finished = requestFinished(b.document, "/sessions/s2");
   try {
     click(b, "s2");
+    expect(b.document.querySelector("#row-s2.is-opening")).not.toBeNull();
+    expect(
+      b.document.querySelector(".shell-navigation-status")?.textContent,
+    ).toBe("Opening s2…");
     expectBlocked(b, "unsent in one");
     click(b, "s3");
     stale.resolve(undefined);
     await finished;
+    expect(
+      b.document.querySelector(".shell-navigation-status")?.textContent,
+    ).toBe("Opening s3…");
+    expect(b.document.querySelector("#row-s2.is-opening")).toBeNull();
+    expect(b.document.querySelector("#row-s3.is-opening")).not.toBeNull();
+    expect(selected(b, "s1")).toBe(true);
     expectBlocked(b, "unsent in one");
   } finally {
     stale.resolve(undefined);
     winner.resolve(undefined);
   }
   await displayed(b, "s3");
+  expect(b.document.querySelector(".session-row.is-opening")).toBeNull();
+  expect(
+    b.document.querySelector(".shell-navigation-progress:not([hidden])"),
+  ).toBeNull();
   expect(text(b)).toBe("");
   click(b, "s1");
   await displayed(b, "s1");
   expect(text(b)).toBe("unsent in one");
+});
+
+it("names the pending conversation outside the closed phone drawer through a sidebar refresh", async () => {
+  const release = Promise.withResolvers<undefined>();
+  const b = await fixture((transport) => async (request) => {
+    if (new URL(request.url).pathname === "/sessions/s2") await release.promise;
+    return transport(request);
+  });
+  await b.initialSidebarRefresh;
+  b.window.innerWidth = 390;
+  const toggle = b.document.querySelector<HTMLElement>("#sidebar-toggle");
+  const drawer = b.document.querySelector<HTMLElement>("#session-sidebar");
+  if (!drawer?.inert) toggle?.click();
+  toggle?.click();
+  expect(drawer?.inert).toBe(false);
+  const title = b.document.querySelector("#row-s2 .session-title-text");
+  if (title) title.textContent = "Investigate <exports>";
+  try {
+    click(b, "s2");
+    expect(drawer?.inert).toBe(true);
+    const status = b.document.querySelector(
+      "main .shell-navigation-status[role=status]",
+    );
+    expect(status?.textContent).toBe("Opening Investigate <exports>…");
+    expect(status?.closest("[inert]")).toBeNull();
+    expect(status?.querySelector("exports, [hidden]")).toBeNull();
+    await b.window.eval(
+      `htmx.ajax('GET','/sessions/s2/row',{target:'#row-s2',swap:'outerHTML'})`,
+    );
+    expect(b.document.querySelector("#row-s2.is-opening")).not.toBeNull();
+    expect(status?.textContent).toBe("Opening Investigate <exports>…");
+  } finally {
+    release.resolve(undefined);
+  }
+  await displayed(b, "s2");
 });
 
 it("locks on popstate itself, and lets Forward overtake a slow Back", async () => {
@@ -306,12 +355,23 @@ it.each(["back", "forward", "new-chat back", "ordinary"] as const)(
       expect(pending?.headers.get("HX-History-Restore-Request")).toBe(
         direction === "ordinary" ? null : "true",
       );
+      expect(
+        b.document.querySelector(".shell-navigation-status")?.textContent,
+      ).toBe(
+        direction === "new-chat back"
+          ? "Opening new conversation in fixture…"
+          : `Opening ${destination.slice("/sessions/".length)}…`,
+      );
       expectBlocked(b, "keep this draft");
       requests = b.requests.length;
       const state = b.window.history.state as unknown;
       const replace = vi.spyOn(b.window.history, "replaceState");
       click(b, selectedId);
       expect(pending?.signal.aborted).toBe(true);
+      expect(b.document.querySelector(".session-row.is-opening")).toBeNull();
+      expect(
+        b.document.querySelector(".shell-navigation-status")?.textContent,
+      ).toBe("");
       expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
       expect(b.window.location.pathname).toBe(`/sessions/${selectedId}`);
       expect(b.window.location.search).toBe("");
@@ -433,6 +493,10 @@ it("keeps the displayed URL and owner when a navigation or Back target is missin
   expect(b.document.querySelector("main")).toBe(main);
   expect(b.document.querySelector(".chat-window[inert]")).toBeNull();
   expect(text(b)).toBe("keep after failure");
+  expect(
+    b.document.querySelector(".shell-navigation-status")?.textContent,
+  ).toBe("");
+  expect(b.document.querySelector(".session-row.is-opening")).toBeNull();
   click(b, "s3");
   await displayed(b, "s3");
   b.world.store.delete("s1");

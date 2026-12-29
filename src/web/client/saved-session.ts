@@ -82,10 +82,16 @@ export function setUpSavedSession(): void {
       const request = deferredHistory;
       deferredHistory = undefined;
       const sentinel = owner.querySelector<HTMLElement>(".load-earlier");
-      if (request && sentinel && !signal.aborted) {
+      const action = sentinel?.getAttribute("hx-get");
+      if (request && sentinel && action && !signal.aborted) {
+        // A rail seek during handoff can replace this boundary entirely.
+        // Never prepend the old page to an unrelated history window.
+        const before = (path: string) =>
+          new URL(path, location.href).searchParams.get("before");
+        if (before(action) !== before(request.request.action)) return;
         // An intersect-once trigger has already fired. Replay it only after
         // the ownership frame, so it cannot widen a window being replaced.
-        void htmx().ajax("GET", request.request.action, {
+        void htmx().ajax("GET", action, {
           source: sentinel,
           target: sentinel,
           swap: "outerHTML",

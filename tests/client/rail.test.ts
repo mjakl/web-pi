@@ -176,6 +176,27 @@ describe("jumping", () => {
     expect(row("a").classList.contains("is-active")).toBe(true);
   });
 
+  it("retries against the new boundary if upward paging overtakes a seek", async () => {
+    const view = await load({ loaded: ["a"] });
+    const fetch = mockFetch(() => new Response("fresh"));
+    fetch.mockImplementationOnce(() => {
+      query(".chat-load-earlier").outerHTML =
+        '<div class="chat-load-earlier" hx-get="/earlier?before=next"></div>';
+      return Promise.resolve(new Response("stale"));
+    });
+    const swap = vi.fn(() => {
+      view.insertAdjacentHTML("afterbegin", '<div id="entry-c"></div>');
+      return Promise.resolve();
+    });
+    Object.assign(htmx(), { swap });
+    pointer("pointerdown", { clientY: 55 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fetch.mock.calls[1]?.[0]).toBe("/earlier?before=next&around=c");
+    expect(swap).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "fresh" }),
+    );
+  });
+
   it("lets manual scrolling take over immediately, even during a smooth jump", async () => {
     const view = await load();
     setRect(byId("entry-b"), { top: 900 });

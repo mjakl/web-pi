@@ -514,7 +514,7 @@ describe("saved session polling", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["messages settle", "ownership lost"])(
+  it.each(["messages settle", "ownership lost", "rail seek"])(
     "replays deferred pagination once after %s using the current sentinel",
     async (release) => {
       const { fetch, owner } = await page();
@@ -544,10 +544,20 @@ describe("saved session polling", () => {
       earlier.outerHTML =
         '<button id="current-earlier" class="load-earlier">Earlier</button>';
       const sentinel = byId("current-earlier");
-      if (release === "messages settle")
+      sentinel.setAttribute(
+        "hx-get",
+        release === "rail seek"
+          ? "/sessions/s1/messages?before=earlier"
+          : action,
+      );
+      if (release !== "ownership lost")
         htmxEvent(byId("messages"), "htmx:after:settle");
       else saved(stream);
       await flush();
+      if (release === "rail seek") {
+        expect(htmx().ajax).not.toHaveBeenCalled();
+        return;
+      }
       expect(htmx().ajax).toHaveBeenCalledExactlyOnceWith("GET", action, {
         source: sentinel,
         target: sentinel,

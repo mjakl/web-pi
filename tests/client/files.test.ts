@@ -728,6 +728,113 @@ describe("opening files", () => {
   });
 });
 
+describe("recent viewer fragments", () => {
+  it("restores immediately, keeps interactions on an exact match and applies new text at the latest position", async () => {
+    page();
+    const { openFile, setUpFiles } = await load();
+    setUpFiles();
+    const requests = delayedViewers();
+    openFile("/repo/one/a.ts");
+    connect();
+    await requests[0]?.respond(viewer("a.ts"));
+    const body = query(".file-viewer-content");
+    body.scrollTop = 137;
+    body.scrollLeft = 51;
+    openFile("/repo/one/b.ts");
+    connect();
+    await requests[1]?.respond(viewer("b.ts"));
+    click(query('.file-tab[data-path="/repo/one/a.ts"]'));
+    expect(query(".file-viewer-content")).toBe(body);
+    expect(body.scrollTop).toBe(137);
+    expect(body.scrollLeft).toBe(51);
+    expect(query(".file-viewer-live-label").textContent).toBe("static");
+    expect(byId("file-view").getAttribute("aria-busy")).toBe("true");
+    connect();
+    expect(requests).toHaveLength(3);
+    const wrap = query("[data-wrap-toggle]");
+    wrap.focus();
+    click(wrap);
+    await requests[2]?.respond(viewer("a.ts"));
+    expect(document.activeElement).toBe(wrap);
+    expect(body.isConnected).toBe(true);
+    expect(byId("file-view").hasAttribute("aria-busy")).toBe(false);
+    expect(query(".file-viewer-live-label").textContent).toBe("live");
+    streams().at(-1)?.dispatchEvent(new Event("change"));
+    expect(body.isConnected).toBe(true);
+    body.scrollTop = 420;
+    await requests[3]?.respond(viewer("a.ts").replace("line 1", "new text"));
+    expect(query(".file-viewer-content").textContent).toContain("new text");
+    expect(query(".file-viewer-content").scrollTop).toBe(420);
+    expect(query("[data-wrap-toggle]").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it.each([403, 404, "network"])(
+    "drops the displayed snapshot and cannot reuse it after %s",
+    async (failure) => {
+      page();
+      const { openFile, setUpFiles } = await load();
+      setUpFiles();
+      const requests = delayedViewers();
+      openFile("/repo/one/a.ts");
+      connect();
+      await requests[0]?.respond(viewer("a.ts"));
+      openFile("/repo/one/b.ts");
+      openFile("/repo/one/a.ts");
+      expect(query(".file-source-view").textContent).toContain("line 1");
+      connect();
+      if (failure === "network") await requests[1]?.fail();
+      else await requests[1]?.respond("not allowed", Number(failure));
+      expect(byId("file-view").textContent).toContain("Could not load a.ts");
+      openFile("/repo/one/b.ts");
+      openFile("/repo/one/a.ts");
+      expect(byId("file-view").textContent).toBe("Loading a.ts…");
+    },
+  );
+
+  it("evicts the least recently visited of six open files and forgets closed tabs", async () => {
+    page();
+    const { openFile, setUpFiles } = await load();
+    setUpFiles();
+    const requests = delayedViewers();
+    for (const name of ["a", "b", "c", "d", "e", "a", "f"]) {
+      openFile(`/repo/one/${name}`);
+      connect();
+      await requests.at(-1)?.respond(viewer(name));
+    }
+    openFile("/repo/one/b");
+    expect(byId("file-view").textContent).toBe("Loading b…");
+    openFile("/repo/one/a");
+    expect(query(".file-viewer-shell").dataset["path"]).toBe("/repo/one/a");
+    click(query('.file-tab[aria-selected="true"] [data-close]'));
+    expect(query(".file-viewer-shell").dataset["path"]).toBe("/repo/one/f");
+    openFile("/repo/one/a");
+    expect(byId("file-view").textContent).toBe("Loading a…");
+  });
+
+  it("does not reuse oversized fragments, media or another mode", async () => {
+    page();
+    const { openFile, setUpFiles } = await load();
+    setUpFiles();
+    const requests = delayedViewers();
+    for (const [file, fragment, mode] of [
+      ["large", viewer("large").replace("line 1", "x".repeat(530000))],
+      ["media", viewer("media").replace("line 1", "<audio></audio>")],
+      ["code", viewer("code"), "diff"],
+    ] as const) {
+      openFile(`/repo/one/${file}`);
+      connect();
+      await requests.at(-1)?.respond(fragment);
+      openFile("/repo/one/other");
+      openFile(`/repo/one/${file}`, mode);
+      expect(byId("file-view").textContent).toBe(`Loading ${file}…`);
+    }
+  });
+});
+
 describe("per-tab state", () => {
   it("keeps wrap and the scroll position of each tab", async () => {
     page();
@@ -805,7 +912,7 @@ describe("per-tab state", () => {
     source?.dispatchEvent(new Event("connected"));
     expect(requests).toHaveLength(2);
     expect(ajaxUrls().at(-1)).toContain("mode=preview");
-    expect(byId("file-view").textContent).not.toContain("revision B");
+    expect(byId("file-view").textContent).toContain("revision B");
     // A response settling after a transport error must not claim live sync.
     source?.dispatchEvent(new Event("error"));
     await requests[1]?.respond(viewer("a.md", "preview"));

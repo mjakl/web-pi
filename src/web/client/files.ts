@@ -38,7 +38,38 @@ function scopeQuery(): string {
 }
 
 /** Per-tab, in memory only: reopening web-pi starts with no tabs, as pi-web. */
-type TabState = { mode: string; wrap: boolean; scrollTop: number };
+type TabState = {
+  mode: string;
+  wrap: boolean;
+  scrollTop: number;
+  scrollLeft: number;
+};
+
+// Keep the actual server-rendered nodes (including processed mode buttons),
+// not serialized live DOM to be parsed again. Bound both the number of open
+// tabs retained and the size of each original fragment. Never park players,
+// frames or images with their own resource lifetimes.
+const MAX_SNAPSHOTS = 5;
+const MAX_FRAGMENT_CHARS = 512 * 1024;
+type Snapshot = { shell: HTMLElement; html: string };
+const snapshots = new Map<string, Snapshot>();
+
+function remember(path: string, snapshot: Snapshot): void {
+  snapshots.delete(path);
+  if (
+    snapshot.html.length > MAX_FRAGMENT_CHARS ||
+    snapshot.shell.dataset["path"] !== path ||
+    snapshot.shell.querySelector(
+      "iframe, img, audio, video, [data-remote-image]",
+    )
+  )
+    return;
+  snapshots.set(path, snapshot);
+  if (snapshots.size > MAX_SNAPSHOTS) {
+    const oldest = snapshots.keys().next().value;
+    if (oldest !== undefined) snapshots.delete(oldest);
+  }
+}
 
 const tabs = new Map<string, TabState>();
 let active: string | null = null;
@@ -54,6 +85,7 @@ function currentScope(): string {
 function clearTabs(): void {
   cancelViewerRequest();
   disconnectWatch();
+  snapshots.clear();
   tabs.clear();
   active = null;
 }
@@ -218,7 +250,10 @@ function saveActiveState(): void {
   if (!element || !state || element.dataset["path"] !== active) return;
   state.mode = element.dataset["mode"] ?? state.mode;
   const body = viewerBody();
-  if (body) state.scrollTop = body.scrollTop;
+  if (body) {
+    state.scrollTop = body.scrollTop;
+    state.scrollLeft = body.scrollLeft;
+  }
 }
 
 function loadViewer(path: string): void {
@@ -251,7 +286,10 @@ function restoreViewer(): void {
   state.mode = element.dataset["mode"] ?? state.mode;
   applyWrap(state.wrap);
   const body = viewerBody();
-  if (body && state.scrollTop > 0) body.scrollTop = state.scrollTop;
+  if (body) {
+    body.scrollTop = state.scrollTop;
+    body.scrollLeft = state.scrollLeft;
+  }
   // Every mode switch and every change replaces the toolbar, so the live
   // indicator has to be re-lit from the stream that is already open.
   showWatching(watchConnected && watching === active);
@@ -273,16 +311,32 @@ export function openFile(path: string, mode?: string): void {
   saveActiveState();
   const existing = tabs.get(path);
   if (!existing) {
-    tabs.set(path, { mode: mode ?? "", wrap: false, scrollTop: 0 });
+    tabs.set(path, {
+      mode: mode ?? "",
+      wrap: false,
+      scrollTop: 0,
+      scrollLeft: 0,
+    });
   } else if (mode !== undefined && mode !== existing.mode) {
     // A hint ("open this at its diff") resets the position but keeps wrap.
     existing.mode = mode;
     existing.scrollTop = 0;
+    existing.scrollLeft = 0;
   }
   cancelViewerRequest();
   active = path;
-  viewerStatus(path);
+  const host = document.getElementById("file-view");
+  const snapshot = snapshots.get(path);
+  if (host && snapshot && snapshot.shell.dataset["mode"] === existing?.mode) {
+    snapshots.delete(path);
+    snapshots.set(path, snapshot);
+    host.setAttribute("aria-busy", "true");
+    if (viewer() !== snapshot.shell) host.replaceChildren(snapshot.shell);
+  } else {
+    viewerStatus(path);
+  }
   setOpen(true);
+  restoreViewer();
   renderTabs();
   // Reopening the same file (e.g. retry or an explicit diff hint) can
   // already have an established watch. Otherwise it owns the first read.
@@ -301,6 +355,7 @@ function emptyViewer(): void {
 
 function closeTab(path: string): void {
   const wasActive = active === path;
+  snapshots.delete(path);
   tabs.delete(path);
   if (!wasActive) {
     renderTabs();
@@ -702,7 +757,16 @@ export function setUpFiles(): void {
     const state = tabs.get(path);
     const mode = params.get("mode");
     if (state && mode) state.mode = mode;
-    viewerStatus(path);
+    const shell = viewer();
+    if (
+      shell &&
+      shell.dataset["path"] === path &&
+      shell.dataset["mode"] === state?.mode
+    ) {
+      ctx.target.setAttribute("aria-busy", "true");
+    } else {
+      viewerStatus(path);
+    }
   });
   for (const type of ["htmx:before:response", "htmx:before:swap"]) {
     document.addEventListener(type, (event) => {
@@ -714,17 +778,35 @@ export function setUpFiles(): void {
   for (const type of ["htmx:after:request", "htmx:error"]) {
     document.addEventListener(type, (event) => {
       const ctx = requestContext(event) as HtmxRequestCtx | undefined;
-      if (
-        ctx &&
-        isViewerRequest(ctx) &&
-        (type === "htmx:error" || (ctx.response?.status ?? 0) >= 400)
-      ) {
-        // A mode request's source was removed by the pending state, so its
-        // inherited HTTP-error swap rule is no longer available to HTMX.
+      if (!ctx || !isViewerRequest(ctx)) return;
+      if (!currentViewerRequest(ctx) || active === null) {
         event.preventDefault();
-        if (currentViewerRequest(ctx) && active !== null) {
-          viewerStatus(active, true);
-        }
+        return;
+      }
+      if (type === "htmx:error" || ctx.response?.status !== 200 || !ctx.text) {
+        // Never leave stale text on screen or available to reopen on a
+        // refusal, deletion or failed validation.
+        event.preventDefault();
+        snapshots.delete(active);
+        viewerRequest = null;
+        viewerStatus(active, true);
+        return;
+      }
+      const snapshot = snapshots.get(active);
+      if (
+        snapshot &&
+        snapshot.shell === viewer() &&
+        snapshot.html === ctx.text
+      ) {
+        // Exact server response match: leave focus, selection and any
+        // interactions since activation untouched, without a second parse.
+        event.preventDefault();
+        viewerRequest = null;
+        ctx.target.removeAttribute("aria-busy");
+        showWatching(watchConnected && watching === active);
+      } else {
+        // The reader can keep scrolling while the read is in flight.
+        saveActiveState();
       }
     });
   }
@@ -849,10 +931,15 @@ export function setUpFiles(): void {
       if (first) first.tabIndex = 0;
       syncChangesToggle();
     }
-    if (target.id === "file-view" && viewer()) {
-      target.removeAttribute("aria-busy");
-      restoreViewer();
+    if (target.id !== "file-view") return;
+    const shell = viewer();
+    if (!shell || active === null) return;
+    if (viewerRequest?.text && currentViewerRequest(viewerRequest)) {
+      remember(active, { shell, html: viewerRequest.text });
+      viewerRequest = null;
     }
+    target.removeAttribute("aria-busy");
+    restoreViewer();
   });
 
   // A viewer that scrolls records where it is, so switching tabs comes back.

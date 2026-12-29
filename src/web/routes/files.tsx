@@ -145,6 +145,9 @@ export function filesRoutes(app: WebApp, ctx: RouteContext): void {
   });
 
   app.get("/files/view", async (c) => {
+    // The panel may retain a few open tabs in memory, never in HTTP caches.
+    // Every revalidation must reach fileView and its authorization check.
+    c.header("Cache-Control", "no-store");
     const scope = scopeParameter(c);
     const path = c.req.query("path") ?? "";
     try {

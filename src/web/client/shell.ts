@@ -13,7 +13,6 @@ import { setUpNotifications } from "./notify.ts";
 import { setUpPreferences } from "./preferences.ts";
 import { setUpPush } from "./push.ts";
 import { setUpResize } from "./resize.ts";
-import { displayedCwd, displayedSessionId } from "./navigation.ts";
 import { setUpTheme } from "./theme.ts";
 import { setUpToasts } from "./toasts.ts";
 import { isTextEntry, setUpViewport } from "./viewport.ts";
@@ -27,18 +26,33 @@ function sidebar(): HTMLElement | null {
   return document.getElementById("session-sidebar");
 }
 
-/**
- * pi-web's title: the folder on screen, then the product. Only a folder this
- * page load actually opened counts — a session, or a folder named in the URL
- * — because pi-web builds the title from `activeCwd`, which stays null on the
- * restored index and new-session views (AppShell.tsx L1096).
- */
-function setUpTitle(): void {
-  const opened =
-    displayedSessionId() !== "" ||
-    new URLSearchParams(location.search).has("cwd");
-  const name = baseName(displayedCwd());
-  document.title = name === "" || !opened ? "web-pi" : `${name} - web-pi`;
+/** The header survives renames, but a new main starts a fresh tab identity. */
+function setUpTitle(main: HTMLElement, signal: AbortSignal): void {
+  const session = main.dataset["sessionId"];
+  const header = session
+    ? document.querySelector<HTMLElement>("#top-bar .shell-session-title")
+    : null;
+  const folder =
+    session || new URLSearchParams(location.search).has("cwd")
+      ? baseName(main.dataset["cwd"] ?? "")
+      : "";
+  // setTitle lasts until the extension replaces it or we leave this session.
+  let override: string | undefined;
+  const update = () => {
+    const title = header?.textContent.trim();
+    if (header && title && header.title !== title) header.title = title;
+    override =
+      main.querySelector<HTMLElement>("#extension-title")?.dataset["title"] ??
+      override;
+    const next =
+      override ?? [title, folder, "web-pi"].filter(Boolean).join(" - ");
+    if (document.title !== next) document.title = next;
+  };
+  update();
+  header?.addEventListener("htmx:after:settle", update, { signal });
+  main
+    .querySelector("#status")
+    ?.addEventListener("htmx:after:settle", update, { signal });
 }
 
 export function closeMobileSidebar(): void {

@@ -174,6 +174,18 @@ describe("stars", () => {
     expect(readStars(entries)).toEqual(new Set(["a1"]));
   });
 
+  it("validates forward references in star order, including missing targets", () => {
+    expect([
+      ...readStars([
+        star("s1", "root", "b", true),
+        star("s2", "s1", "missing", true),
+        star("s3", "s2", "a", true),
+        assistantEntry("a", "s3", "one", 1),
+        assistantEntry("b", "a", "two", 2),
+      ]),
+    ]).toEqual(["b", "a"]);
+  });
+
   it("takes the last write per target and only counts answers", () => {
     const entries = [
       userEntry("u1", null, "hi"),

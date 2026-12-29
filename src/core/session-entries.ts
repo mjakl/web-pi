@@ -50,13 +50,19 @@ export function starTarget(entry: SessionEntry | undefined): SessionEntry {
  * across every branch, and only assistant messages of this file count.
  */
 export function readStars(entries: readonly SessionEntry[]): Set<string> {
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const state = new Map<string, boolean>();
   for (const entry of entries) {
     const star = starData(entry);
     if (star) state.set(star.targetId, star.starred);
   }
   const starred = new Set<string>();
+  if (!state.size) return starred;
+  // Keep only requested targets, still taking the last entry per ID and
+  // preserving first-star order even if the record predates its answer.
+  const byId = new Map<string, SessionEntry>();
+  for (const entry of entries) {
+    if (state.get(entry.id)) byId.set(entry.id, entry);
+  }
   for (const [targetId, on] of state) {
     if (on && isAssistantMessage(byId.get(targetId))) starred.add(targetId);
   }

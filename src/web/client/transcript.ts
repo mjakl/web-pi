@@ -129,38 +129,58 @@ export function setUpTranscript(): void {
 }
 
 /** Settled messages survive status swaps, including pages loaded while busy. */
-function syncHistoryActions(view: HTMLElement, statusUpdated = false): void {
+function syncHistoryActions(
+  view: HTMLElement,
+  target?: EventTarget | null,
+  previousBusy?: boolean,
+): boolean {
   const state = document.getElementById("session-state");
   const busy =
     state?.hasAttribute("data-running") === true ||
     state?.hasAttribute("data-bash-running") === true ||
     state?.hasAttribute("data-compacting") === true;
   // The list carries its own fresh busy state, possibly ahead of this tab.
-  const list = statusUpdated ? document.getElementById("branch-list") : null;
+  const list =
+    target instanceof Element && target.id === "status"
+      ? document.getElementById("branch-list")
+      : null;
   const notice = list?.querySelector<HTMLElement>("[role=status]");
   if (list && notice?.hidden === busy) {
     notice.hidden = !busy;
     for (const button of list.querySelectorAll("button"))
       button.disabled = busy;
   }
+  // A live delta never inserts settled history controls. Still reconcile on
+  // every busy transition, and on pagination or a whole-history replacement.
+  if (
+    busy === previousBusy &&
+    target instanceof Element &&
+    (target.id === "turn-live" ||
+      target.id === "status" ||
+      target.id === "live-recovery")
+  )
+    return busy;
   for (const button of view.querySelectorAll<HTMLButtonElement>(
     "[data-history-action]",
   )) {
-    button.disabled = busy;
+    if (button.disabled !== busy) button.disabled = busy;
     if (button.dataset["historyAction"] === "rewind") {
-      button.hidden = busy;
+      if (button.hidden !== busy) button.hidden = busy;
     } else {
       const title = button.dataset[busy ? "busyTitle" : "idleTitle"];
       if (title !== undefined) {
-        button.title = title;
-        button.parentElement?.setAttribute("title", title);
+        if (button.title !== title) button.title = title;
+        const parent = button.parentElement;
+        if (parent && parent.title !== title) parent.title = title;
       }
     }
   }
+  return busy;
 }
 
 function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   const jump = document.getElementById("jump-to-latest");
+  let historyBusy = syncHistoryActions(view);
   let follow = true;
   let previousTop = 0;
   let newMessages = false;
@@ -346,10 +366,7 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     (event) => {
       if (signal.aborted || !view.isConnected) return;
       const target = event.target;
-      syncHistoryActions(
-        view,
-        target instanceof Element && target.id === "status",
-      );
+      historyBusy = syncHistoryActions(view, target, historyBusy);
       // Only the log and the running turn move the reader to the tail. A tool
       // card fetching its own body must leave the scroll position alone.
       const appended =
@@ -385,6 +402,5 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
       { once: true },
     );
   }
-  syncHistoryActions(view);
   sync();
 }

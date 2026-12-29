@@ -69,6 +69,31 @@ describe("following the tail", () => {
     expect(view.scrollTop).toBe(2400);
   });
 
+  it("leaves history untouched on live deltas but applies transitions and paged controls", async () => {
+    await load('<button data-history-action="rewind" id="old"></button>');
+    byId("turn").innerHTML =
+      '<div id="turn-live"></div><span id="session-state" data-running></span>';
+    const delta = () => htmxEvent(byId("turn-live"), "htmx:after:settle");
+    delta();
+    const old = byId("old");
+    if (!(old instanceof HTMLButtonElement)) throw new Error("Missing rewind");
+    expect(old.disabled && old.hidden).toBe(true);
+    const changes = new MutationObserver(() => {});
+    changes.observe(old, { attributes: true });
+    delta();
+    expect(changes.takeRecords()).toHaveLength(0);
+    changes.disconnect();
+    byId("messages").insertAdjacentHTML(
+      "afterbegin",
+      '<button data-history-action="rewind" id="older"></button>',
+    );
+    htmxEvent(byId("messages"), "htmx:after:settle");
+    expect(byId("older").hidden).toBe(true);
+    byId("session-state").removeAttribute("data-running");
+    delta();
+    expect(old.disabled || old.hidden || byId("older").hidden).toBe(false);
+  });
+
   it("keeps the reader's place when an older page is prepended", async () => {
     const view = await load('<div class="load-earlier"></div>');
     view.scrollTop = 100;

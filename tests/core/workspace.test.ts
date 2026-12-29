@@ -272,6 +272,20 @@ describe("workspace over the fake runtime", () => {
       ).toHaveLength(2);
     });
 
+    it("only loads the full catalog for a saved model missing from scope", async () => {
+      const { world, workspace } = stopped();
+      const available = vi.spyOn(world.models, "listAvailable");
+      const model = (await workspace.viewSession("s1"))?.model;
+      expect(model).toBeDefined();
+      expect(available).not.toHaveBeenCalled();
+      vi.spyOn(world.models, "list").mockResolvedValue({
+        models: [],
+        warnings: [],
+      });
+      expect((await workspace.viewSession("s1"))?.model).toEqual(model);
+      expect(available).toHaveBeenCalledOnce();
+    });
+
     it("checks its folder and lists its commands without reading the transcript", async () => {
       const { world, workspace } = stopped();
       const read = vi.spyOn(world.sessions, "read");

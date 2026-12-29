@@ -196,13 +196,16 @@ export function sessionUseCases({
       ? { models: [], warnings: [] }
       : await modelsFor(stored.summary.cwd, stored.summary.id);
     const { lastModel } = page;
+    // The full catalog overlays these same scoped options. Ask for it only
+    // when the saved choice is outside the cycling scope (or listing failed).
     const model =
       !readOnly && lastModel
-        ? (
+        ? (listing.models.find((option) => sameModel(option, lastModel)) ??
+          (
             await deps.models
               .listAvailable(stored.summary.cwd, stored.summary.id)
-              .catch(() => listing.models)
-          ).find((option) => sameModel(option, lastModel))
+              .catch(() => [])
+          ).find((option) => sameModel(option, lastModel)))
         : undefined;
     return {
       summary,

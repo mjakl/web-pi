@@ -185,9 +185,7 @@ it.each(["send", "branch change"])(
         after = branch();
         expect(await arrived.promise).toBe("/sessions/s1/navigate");
         send();
-        expect(
-          b.document.querySelector("#composer-recovery")?.textContent,
-        ).toContain("for the current branch");
+        expect(text(b)).toBe("for the current branch");
         expect(
           b.requests.some((request) => request.url.endsWith("/prompt")),
         ).toBe(false);
@@ -196,10 +194,12 @@ it.each(["send", "branch change"])(
       release.resolve(undefined);
     }
     await after;
-    if (first === "branch change")
+    if (first === "branch change") {
+      expect(text(b)).toBe("for the current branch");
       expect(
         b.document.querySelector("#composer-recovery")?.textContent,
-      ).toContain("for the current branch");
+      ).toContain("Branch prompt: seed");
+    }
   },
 );
 

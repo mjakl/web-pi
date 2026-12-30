@@ -7,30 +7,64 @@ type Position = {
   anchor?: { id: string; top: number; entry: string };
   open: string[];
 };
-export const stableEntries =
+const stableEntries =
   '[id^="entry-"]:not([id^="entry-partial-"]), [data-fragment-of]:not([data-fragment-of^="entry-partial-"])';
 const positions = new Map<string, Position>();
 const restoring = new WeakSet<Element>();
+
+// A closed disclosure can still give its children nonzero layout boxes.
+// Joining activity across pages then hides the continuation entirely.
+function entryBox(entry: Element) {
+  if (entry.closest("details:not([open])")) return undefined;
+  const box = entry.getBoundingClientRect();
+  return box.height > 0 ? box : undefined;
+}
+
+export function readingAnchor(view: HTMLElement, fallback?: "previous") {
+  const top = view.getBoundingClientRect().top;
+  const bottom = top + view.clientHeight;
+  let previous: Element | undefined;
+  for (const entry of view.querySelectorAll(stableEntries)) {
+    const box = entryBox(entry);
+    if (!box) continue;
+    if (box.top >= bottom) break;
+    if (box.bottom > top) return { entry, top: box.top - top };
+    previous = entry;
+  }
+  // A streaming partial may fill the viewport without a stable ID yet.
+  if (fallback === "previous" && previous)
+    return { entry: previous, top: previous.getBoundingClientRect().top - top };
+  return undefined;
+}
+
+export function restoreReadingAnchor(
+  view: HTMLElement,
+  entry: Element | null,
+  top: number,
+): boolean {
+  if (!entry || !view.contains(entry)) return false;
+  const box = entryBox(entry);
+  if (!box) return false;
+  view.scrollTop += box.top - view.getBoundingClientRect().top - top;
+  return true;
+}
 
 function capture(view: HTMLElement, following: boolean): Position {
   const open = Array.from(
     view.querySelectorAll("details[open][id]"),
     (item) => item.id,
   ).slice(-100);
-  if (!following) {
-    const top = view.getBoundingClientRect().top;
-    for (const item of view.querySelectorAll(stableEntries)) {
-      const box = item.getBoundingClientRect();
-      if (box.height && box.bottom > top)
-        return {
-          anchor: {
-            id: item.id,
-            top: box.top - top,
-            entry: item.getAttribute("data-fragment-of") ?? item.id,
-          },
-          open,
-        };
-    }
+  const reading = following ? undefined : readingAnchor(view);
+  if (reading) {
+    const { entry, top } = reading;
+    return {
+      anchor: {
+        id: entry.id,
+        top,
+        entry: entry.getAttribute("data-fragment-of") ?? entry.id,
+      },
+      open,
+    };
   }
   return { open };
 }
@@ -66,10 +100,7 @@ async function restore(
   if (!item) return;
   // The new page may have a different process disclosure around this card.
   item.closest("details.process-details")?.setAttribute("open", "");
-  view.scrollTop +=
-    item.getBoundingClientRect().top -
-    view.getBoundingClientRect().top -
-    anchor.top;
+  restoreReadingAnchor(view, item, anchor.top);
   sync();
 }
 

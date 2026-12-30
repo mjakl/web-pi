@@ -148,7 +148,9 @@ it("leaves pending events for the live view after a deferred body request", asyn
 
   openDetails(
     required(
-      document.querySelector<HTMLDetailsElement>("#tool-call-rich-ordinary"),
+      document.querySelector<HTMLDetailsElement>(
+        "#tool-rich-tools--call-rich-ordinary",
+      ),
     ),
   );
   await expect

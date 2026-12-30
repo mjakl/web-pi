@@ -1,4 +1,8 @@
-import { answerItem } from "#/web/fixtures/transcript-items";
+import {
+  answerItem,
+  fixtureCalls,
+  settledItems,
+} from "#/web/fixtures/transcript-items";
 import { Item, Items } from "@web/views/Items";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -30,13 +34,13 @@ async function load(content = ""): Promise<HTMLElement> {
   return view;
 }
 
-it("restores a visible entry even when Back regroups a mid-turn page and splits its assistant card", async () => {
+it("restores a visible fragment even when Back regroups a mid-turn page", async () => {
   const view = await load(
-    '<section id="turn-a20" class="turn"><details open class="process-details" id="process-a20"><div id="entry-a20"><details open id="tool-a"></details></div></details></section>',
+    '<section id="turn-a20" class="turn"><details open class="process-details" id="process-a20"><div id="fragment-a20-part-0" data-fragment-of="entry-a20"><details open id="tool-a"></details></div></details></section>',
   );
   view.scrollTop = 500;
   view.dispatchEvent(new Event("scroll"));
-  setRect(byId("entry-a20"), { top: -30, bottom: 400, height: 430 });
+  setRect(byId("fragment-a20-part-0"), { top: -30, bottom: 400, height: 430 });
   const fragment = document.createDocumentFragment();
   const next = view.cloneNode(true) as HTMLElement;
   fragment.append(next);
@@ -45,11 +49,10 @@ it("restores a visible entry even when Back regroups a mid-turn page and splits 
   setRect(query("#log"), { top: 0 });
   const section = next.querySelector("section");
   const process = next.querySelector(".process-details");
-  const card = next.querySelector("#entry-a20");
+  const card = next.querySelector("#fragment-a20-part-0");
   if (!section || !process || !card) throw new Error("Missing turn");
   section.id = "turn-a4";
   process.id = "process-a4";
-  card.id = "entry-a20-process";
   section.insertAdjacentHTML("beforeend", '<div id="entry-a20">Answer</div>');
   setRect(card, { top: -630, height: 430, bottom: -200 });
   htmxEvent(document, "htmx:before:swap", {
@@ -227,7 +230,7 @@ describe("live-to-settled handoff", () => {
   );
 
   it.each([false, true])(
-    "uses stable process identities when the final message splits (partial: %s)",
+    "keeps prose anchored without opening adjacent activity (partial: %s)",
     async (partial) => {
       const view = await load();
       const before = {
@@ -307,12 +310,12 @@ describe("live-to-settled handoff", () => {
       });
       byId("messages").append(template.content);
       byId("turn").replaceChildren();
-      const anchor = partial ? "entry-before" : "entry-final-process";
+      const anchor = partial ? "entry-before" : "entry-final";
       vi.spyOn(byId(anchor), "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, partial ? -150 : 10, 600, 100),
       );
       htmxEvent(document.body, "htmx:after:swap", { ctx });
-      expect(query(".process-details").hasAttribute("open")).toBe(true);
+      expect(query(".process-details").hasAttribute("open")).toBe(partial);
       expect(view.scrollTop).toBe(1030);
     },
   );
@@ -587,3 +590,51 @@ describe("transcript owner replacement", () => {
     expect(view.scrollTop).toBe(1500);
   });
 });
+
+it.each([true, false])(
+  "joins activity across a history page, keeping changed files below the reply (rail: %s)",
+  async (rail) => {
+    const activity = (id: string) => ({
+      ...answerItem,
+      entryId: id,
+      blocks: [
+        {
+          kind: "tool" as const,
+          call: { ...fixtureCalls.editCall, id: "same-call" },
+        },
+      ],
+    });
+    await load(render(Items({ items: [activity("newer"), answerItem] })));
+    const newer = query(".process-details");
+    newer.setAttribute("open", "");
+    const page = document.createElement("template");
+    page.innerHTML = render(
+      Items({
+        items: [...settledItems.slice(0, 1), activity("older")],
+        actions: { cwd: "/repo", sessionId: "s1", starred: new Set() },
+      }),
+    );
+    if (rail) {
+      const wrapper = document.createElement("div");
+      wrapper.setAttribute("data-history-window", "");
+      wrapper.append(page.content);
+      byId("messages").prepend(wrapper);
+    } else byId("messages").prepend(page.content);
+    htmxEvent(query(".turn"), "htmx:after:settle");
+    const group = query(".process-details");
+    expect(group.querySelector("summary")?.textContent).toBe("2 edits · 2s");
+    expect(group.hasAttribute("open")).toBe(true);
+    expect(newer.classList.contains("is-continuation")).toBe(true);
+    expect(newer.id).not.toBe(group.id);
+    expect(newer.querySelector(".tool-card")?.id).not.toBe(
+      group.querySelector(".tool-card")?.id,
+    );
+    expect(byId("entry-a2").closest("details")).toBeNull();
+    expect(
+      byId("entry-a2").nextElementSibling?.classList.contains("written-files"),
+    ).toBe(true);
+    group.removeAttribute("open");
+    group.dispatchEvent(new Event("toggle"));
+    expect(newer.hasAttribute("open")).toBe(false);
+  },
+);

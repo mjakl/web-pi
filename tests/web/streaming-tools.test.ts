@@ -69,7 +69,9 @@ it("omits completed ordinary and subagent bodies until their collapsed cards ope
 
   openDetails(
     required(
-      document.querySelector<HTMLDetailsElement>("#tool-call-rich-ordinary"),
+      document.querySelector<HTMLDetailsElement>(
+        "#tool-rich-tools--call-rich-ordinary",
+      ),
     ),
   );
   await expect
@@ -80,7 +82,9 @@ it("omits completed ordinary and subagent bodies until their collapsed cards ope
 
   openDetails(
     required(
-      document.querySelector<HTMLDetailsElement>("#tool-call-rich-subagent"),
+      document.querySelector<HTMLDetailsElement>(
+        "#tool-rich-tools--call-rich-subagent",
+      ),
     ),
   );
   await expect
@@ -140,7 +144,9 @@ it("fetches a running tool automatically when it completes while open", async ()
   const { document, requests } = await open(f);
   await expect.poll(() => f.subscribers).toBe(1);
   const card = required(
-    document.querySelector<HTMLDetailsElement>("#tool-call-rich-unfinished"),
+    document.querySelector<HTMLDetailsElement>(
+      "#tool-rich-tools--call-rich-unfinished",
+    ),
   );
   openDetails(card);
   expect(card.textContent).not.toContain("unfinished tool completed");
@@ -152,7 +158,9 @@ it("fetches a running tool automatically when it completes while open", async ()
     .poll(() => card.textContent)
     .toContain("unfinished tool completed");
   expect(toolRequests(requests, "call-rich-unfinished")).toHaveLength(1);
-  expect(document.querySelector("#tool-call-rich-unfinished")).toBe(card);
+  expect(document.querySelector("#tool-rich-tools--call-rich-unfinished")).toBe(
+    card,
+  );
   expect(card.open).toBe(true);
 });
 
@@ -189,7 +197,9 @@ it("updates running subagent progress and fetches its result when it completes o
   });
   await expect.poll(() => f.subscribers).toBe(1);
   const card = required(
-    document.querySelector<HTMLDetailsElement>("#tool-call-rich-subagent"),
+    document.querySelector<HTMLDetailsElement>(
+      "#tool-rich-tools--call-rich-subagent",
+    ),
   );
   expect(card.open).toBe(false);
   expect(card.querySelector("summary")?.textContent).toContain("reading files");
@@ -261,6 +271,7 @@ it("updates running subagent progress and fetches its result when it completes o
   );
   await expect.poll(() => card.textContent).toContain("subagent-run-output:");
   expect(card.open).toBe(true);
+  expect(card.closest(".process-details")?.hasAttribute("open")).toBe(true);
   expect(card.querySelector(".subagent-progress")).toBeNull();
   expect(card.querySelector(".subagent-counts")?.textContent).toBe(
     "1 completed · 1 failed",
@@ -292,7 +303,9 @@ it("keeps an expanded nested subagent body, scroll and selection across live fra
   const { document, window } = await open(f);
   await expect.poll(() => f.subscribers).toBe(1);
   const card = required(
-    document.querySelector<HTMLDetailsElement>("#tool-call-rich-subagent"),
+    document.querySelector<HTMLDetailsElement>(
+      "#tool-rich-tools--call-rich-subagent",
+    ),
   );
   openDetails(card);
   await expect
@@ -333,7 +346,9 @@ it("keeps an expanded nested subagent body, scroll and selection across live fra
   await expect
     .poll(() => document.querySelector("#turn")?.textContent)
     .toContain("new partial answer");
-  expect(document.querySelector("#tool-call-rich-subagent")).toBe(card);
+  expect(document.querySelector("#tool-rich-tools--call-rich-subagent")).toBe(
+    card,
+  );
   expect(card.querySelector(".tool-result")).toBe(body);
   expect(nested.open).toBe(true);
   expect(body.scrollTop).toBe(137);
@@ -359,7 +374,9 @@ it("does not duplicate an in-flight deferred request during a live morph", async
     return f.app.request(request);
   });
   const card = required(
-    document.querySelector<HTMLDetailsElement>("#tool-call-rich-ordinary"),
+    document.querySelector<HTMLDetailsElement>(
+      "#tool-rich-tools--call-rich-ordinary",
+    ),
   );
   openDetails(card);
   await expect.poll(() => started).toBe(true);
@@ -397,7 +414,9 @@ it("retries a failed deferred request when the card is reopened", async () => {
     return f.app.request(request);
   });
   const card = required(
-    document.querySelector<HTMLDetailsElement>("#tool-call-rich-ordinary"),
+    document.querySelector<HTMLDetailsElement>(
+      "#tool-rich-tools--call-rich-ordinary",
+    ),
   );
   const failed = requestFinished(
     document,
@@ -428,7 +447,9 @@ it("keeps completed tools lazy through SSE reconnect and fetches on later open",
 
   openDetails(
     required(
-      document.querySelector<HTMLDetailsElement>("#tool-call-rich-ordinary"),
+      document.querySelector<HTMLDetailsElement>(
+        "#tool-rich-tools--call-rich-ordinary",
+      ),
     ),
   );
   await expect
@@ -461,6 +482,11 @@ it("keeps an opened completed tool and fetched full output while another message
   const card = required(
     document.querySelector<HTMLDetailsElement>('[data-tool="read"]'),
   );
+  openDetails(
+    required(
+      document.querySelector<HTMLDetailsElement>("#turn .process-details"),
+    ),
+  );
   openDetails(card);
   await expect
     .poll(() => card.querySelector('button[hx-get*="full=1"]'))
@@ -475,7 +501,7 @@ it("keeps an opened completed tool and fetched full output while another message
   const output = required(body.querySelector("div > pre"));
   output.scrollTop = 120;
   const changing = required(
-    document.querySelector<HTMLDetailsElement>("#tool-call-changing"),
+    document.querySelector<HTMLDetailsElement>("#tool-tools--call-changing"),
   );
   changing.open = true;
   expect(body.textContent?.length).toBeGreaterThan(30_000);
@@ -518,7 +544,7 @@ it("keeps an opened completed tool and fetched full output while another message
     .poll(() => changing.textContent)
     .toContain("truthful changed result");
   expect(changing.open).toBe(true);
-  expect(document.querySelector("#tool-call-changing")).toBe(changing);
+  expect(document.querySelector("#tool-tools--call-changing")).toBe(changing);
   expect(card.querySelector(".tool-result")).toBe(body);
   f.update(
     {
@@ -531,6 +557,25 @@ it("keeps an opened completed tool and fetched full output while another message
   await expect
     .poll(() => document.querySelector("#turn")?.textContent)
     .toBe("");
-  expect(document.querySelectorAll("#tool-call-complete")).toHaveLength(1);
-  expect(document.querySelectorAll("#tool-call-changing")).toHaveLength(1);
+  expect(document.querySelectorAll("#tool-tools--call-complete")).toHaveLength(
+    1,
+  );
+  expect(document.querySelectorAll("#tool-tools--call-changing")).toHaveLength(
+    1,
+  );
+  const group = required(
+    document.querySelector<HTMLDetailsElement>("#messages .process-details"),
+  );
+  expect(group.open).toBe(true);
+  expect(group.querySelector(".process-failures")?.textContent).toContain(
+    "1 failed",
+  );
+  expect(group.querySelectorAll(".tool-card[open]")).toHaveLength(2);
+  expect(group.querySelector("#tool-tools--call-complete .tool-result")).toBe(
+    body,
+  );
+  expect(output.scrollTop).toBe(120);
+  await expect
+    .poll(() => group.querySelector("#tool-tools--call-changing")?.textContent)
+    .toContain("truthful changed result");
 });

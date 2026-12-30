@@ -297,11 +297,11 @@ it.each([false, true])(
       document.querySelector("#thinking-body-a0-0")?.getAttribute("hx-get"),
     ).toContain("/thinking/0");
     const disclosures = [
-      "#process-u0",
+      "#process-thinking-a0-0",
       "#thinking-a0-0",
-      "#tool-old-call",
-      "#process-latest-user",
-      "#tool-pending-call",
+      "#tool-a0--old-call",
+      "#process-thinking-pending-0",
+      "#tool-pending--pending-call",
     ];
     for (const selector of disclosures) {
       const card = required(
@@ -311,7 +311,7 @@ it.each([false, true])(
       card.dispatchEvent(new window.Event("toggle"));
     }
     await expect
-      .poll(() => document.querySelector("#tool-old-call")?.textContent)
+      .poll(() => document.querySelector("#tool-a0--old-call")?.textContent)
       .toContain("Previously loaded output");
     await expect
       .poll(() => document.querySelector("#thinking-a0-0")?.textContent)
@@ -343,9 +343,9 @@ it.each([false, true])(
     let refreshed = nextEvent(log, "web-pi:saved-after");
     await browser.advanceTime(2000);
     await refreshed;
-    expect(document.querySelector("#tool-pending-call")?.textContent).toContain(
-      "Newly completed tool output",
-    );
+    expect(
+      document.querySelector("#tool-pending--pending-call")?.textContent,
+    ).toContain("Newly completed tool output");
     expect(document.querySelectorAll("#messages .message-row")).toHaveLength(
       itemCount,
     );
@@ -380,7 +380,7 @@ it.each([false, true])(
       expect(
         required(document.querySelector<HTMLDetailsElement>(selector)).open,
       ).toBe(true);
-    expect(document.querySelector("#tool-old-call")?.textContent).toContain(
+    expect(document.querySelector("#tool-a0--old-call")?.textContent).toContain(
       "Previously loaded output",
     );
     expect(document.querySelector("#thinking-a0-0")?.textContent).toContain(
@@ -963,7 +963,9 @@ it.each(["initial", "reconnect"])(
     expect(
       document.querySelector("#entry-new-settled-answer")?.textContent,
     ).toContain("New settled answer");
-    expect(document.querySelectorAll("#tool-live-call")).toHaveLength(1);
+    expect(
+      document.querySelectorAll("#tool-live-tool--live-call"),
+    ).toHaveLength(1);
     expect(document.querySelector("#turn")?.textContent).toBe("");
     expect(document.querySelector("#entry-u0")).toBe(oldest);
     expect(document.querySelector("#log")).toBe(log);

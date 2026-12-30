@@ -55,6 +55,14 @@ export function itemKey(item: { entryId: string; timestamp: string }): string {
     : item.entryId;
 }
 
+/** Call IDs are not necessarily unique across assistant entries. */
+export function toolKey(
+  item: { entryId: string; timestamp: string },
+  callId: string,
+) {
+  return `tool-${itemKey(item)}--${encodeURIComponent(callId)}`;
+}
+
 // A page can show dozens of timestamps. Construct ICU formatters once, not
 // once per message. The date choice still depends on the current local day.
 const clock = new Intl.DateTimeFormat("en", {

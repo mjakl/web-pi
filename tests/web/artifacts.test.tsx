@@ -223,7 +223,7 @@ describe("visualizations in the transcript", () => {
       "artifact-a1-0-1",
       "artifact-a1-2-0",
     ]);
-    expect(ids(page({ ...item, processHalf: true }))).toEqual([
+    expect(ids(page({ ...item, fragment: "process" }))).toEqual([
       "artifact-a1-process-0-0",
       "artifact-a1-process-0-1",
       "artifact-a1-process-2-0",

@@ -359,3 +359,37 @@ it("fetches deferred reasoning in the running turn on open and keeps it", async 
   expect(card.textContent).toContain("reasoning 0000 ");
   expect(thinkingRequests(requests)).toHaveLength(1);
 });
+
+it("carries an opened partial thinking row into completed work, not past the next prose", async () => {
+  const f = await streamingFixture();
+  f.agentRun([]);
+  const { document, firstFrame } = await open(f);
+  await firstFrame;
+  const initial = required(
+    document.querySelector<HTMLDetailsElement>("#turn .process-details"),
+  );
+  openDetails(initial);
+  openDetails(
+    required(initial.querySelector<HTMLDetailsElement>(".thinking-card")),
+  );
+  f.agentRun(rounds(1));
+  f.emit("activity");
+  await expect.poll(() => roundsInTurn(document)).toEqual(roundIds(1));
+  expect(
+    document
+      .querySelector("#thinking-round-0000-0[open]")
+      ?.closest(".process-details[open]"),
+  ).not.toBeNull();
+  expect(
+    document.querySelector("#entry-round-0000")?.closest("details"),
+  ).toBeNull();
+  expect(
+    document.querySelectorAll("#turn .process-details:not(.is-continuation)"),
+  ).toHaveLength(2);
+  expect(
+    document
+      .querySelector("#tool-round-0000--call-0000")
+      ?.closest(".process-details")
+      ?.hasAttribute("open"),
+  ).toBe(false);
+});

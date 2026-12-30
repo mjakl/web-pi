@@ -56,10 +56,11 @@ Answers starred in pi-web are not recognized and must be starred again; see
 
 ### Read the result, then inspect the process
 
-Keep process details collapsed while reading the answer. Expand reasoning, tool
-calls, command output, or a subagent result when you need the evidence. Subagent
-results include separate prompt, run-details, and raw-output disclosures.
-Subagent tools and orchestration come from your installed Pi extensions.
+Read the assistant’s updates and answer without scrolling past every tool call.
+Expand an activity row to inspect thinking, commands and results. Failed calls
+are counted on the row even if a later retry succeeds. Subagent results include
+separate prompt, run-details, and raw-output disclosures. Subagent tools and
+orchestration come from your installed Pi extensions.
 
 ![An expanded fictional subagent correctness review](docs/images/session-tools.png)
 

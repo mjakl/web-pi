@@ -111,23 +111,10 @@ export function writtenFiles(
 
 export type Turn = {
   boundary?: TranscriptItem;
-  /** Thinking, tool calls, and intermediate messages, behind a disclosure. */
-  process: TranscriptItem[];
-  /** The trailing text of the last assistant message: the answer itself. */
-  answer?: AssistantItem;
-  /** Anything after the answer, up to the next boundary. */
-  trailing: TranscriptItem[];
-  /**
-   * The ungrouped answer of a page that opens mid-turn: pi-web still offers
-   * the star on the last answer it can see (ChatWindow.tsx L1355-L1368).
-   */
-  loneAnswerId?: string;
-  processMessages: number;
-  processToolCalls: number;
-  /** Files this turn wrote or edited, shown as chips under the answer. */
+  items: TranscriptItem[];
+  /** Star and change list belong to the last visible reply, not the last tool. */
+  answerId?: string;
   written: string[];
-  /** Open the disclosure without being asked. */
-  expanded: boolean;
 };
 
 function isAnswerBlock(block: AssistantBlock): boolean {
@@ -141,110 +128,98 @@ function isEmptyBlock(block: AssistantBlock): boolean {
   return false;
 }
 
-function withBlocks(
-  item: AssistantItem,
-  blocks: AssistantBlock[],
-): AssistantItem {
-  return { ...item, blocks };
-}
-
-/** Drop blocks a settled message would render as blank. */
-function cleaned(item: TranscriptItem): TranscriptItem {
-  if (item.kind !== "assistant") return item;
-  return withBlocks(
-    item,
-    item.blocks.filter((block) => !isEmptyBlock(block)),
-  );
-}
-
-function hasAnswerContent(item: TranscriptItem): boolean {
-  return item.kind === "assistant" && item.blocks.some(isAnswerBlock);
-}
-
-function countToolCalls(items: readonly TranscriptItem[]): number {
-  let total = 0;
-  for (const item of items) {
-    if (item.kind !== "assistant") continue;
-    total += item.blocks.filter((block) => block.kind === "tool").length;
-  }
-  return total;
-}
-
 function buildTurn(
   boundary: TranscriptItem | undefined,
   rest: readonly TranscriptItem[],
   cwd: string,
 ): Turn {
-  const items = rest.map(cleaned);
-  // pi-web groups a turn under its own question and nothing else: messages a
-  // page starts in the middle of belong to no group and are drawn one by one
-  // (ChatWindow.tsx L810-L890 keys its groups on the boundary positions). So
-  // a window that opens mid-turn shows those messages, not a fold over them.
-  if (!boundary) {
-    const lone = items.findLast(hasAnswerContent)?.entryId;
-    return {
-      process: [],
-      trailing: items,
-      ...(lone === undefined ? {} : { loneAnswerId: lone }),
-      processMessages: 0,
-      processToolCalls: 0,
-      written: [],
-      expanded: true,
-    };
-  }
-  const assistants = items
-    .map((item, index) => ({ item, index }))
-    .filter((entry) => entry.item.kind === "assistant");
-  const finalIndex =
-    assistants.findLast((entry) => hasAnswerContent(entry.item))?.index ??
-    assistants.at(-1)?.index;
-
-  const written = writtenFiles(items, cwd);
-  if (finalIndex === undefined) {
-    return {
-      boundary,
-      process: items,
-      trailing: [],
-      processMessages: items.length,
-      processToolCalls: countToolCalls(items),
-      written,
-      expanded: true,
-    };
-  }
-
-  const final = items[finalIndex];
-  if (final?.kind !== "assistant") throw new Error("unreachable");
-  const lastProcess = final.blocks.findLastIndex(
-    (block) => !isAnswerBlock(block),
+  const items = rest.map((item) =>
+    item.kind === "assistant"
+      ? { ...item, blocks: item.blocks.filter((block) => !isEmptyBlock(block)) }
+      : item,
   );
-  const answerBlocks =
-    lastProcess === -1 ? final.blocks : final.blocks.slice(lastProcess + 1);
-  const processBlocks =
-    lastProcess === -1 ? [] : final.blocks.slice(0, lastProcess + 1);
-
-  const process = [...items.slice(0, finalIndex)];
-  if (processBlocks.length > 0) {
-    const { usage: _usage, ...half } = withBlocks(final, processBlocks);
-    process.push({ ...half, processHalf: true });
-  }
-  const answer =
-    answerBlocks.length > 0 ? withBlocks(final, answerBlocks) : undefined;
-
+  const answer = items.findLast(
+    (item) => item.kind === "assistant" && item.blocks.some(isAnswerBlock),
+  );
   return {
-    boundary,
-    process,
-    ...(answer ? { answer } : {}),
-    trailing: items.slice(finalIndex + 1),
-    processMessages: process.length,
-    processToolCalls: countToolCalls(process),
-    written,
-    // Nothing to fold into, or the reader would lose prose by folding it.
-    expanded: answer === undefined || process.some(hasAnswerContent),
+    ...(boundary ? { boundary } : {}),
+    items,
+    ...(answer ? { answerId: answer.entryId } : {}),
+    written: boundary ? writtenFiles(items, cwd) : [],
   };
 }
 
+export type TranscriptRow =
+  | { kind: "visible"; item: TranscriptItem }
+  | { kind: "activity"; items: AssistantItem[] };
+
+/** A message can alternate between prose and work several times. Split at
+ * those boundaries only; the last prose owns the entry anchor and metadata.
+ * Do not turn a provider failure or a stop into a hidden tool failure. */
+export function transcriptRows(
+  items: readonly TranscriptItem[],
+  live = false,
+): TranscriptRow[] {
+  const rows: TranscriptRow[] = [];
+  for (const item of items) {
+    if (item.kind !== "assistant") {
+      rows.push({ kind: "visible", item });
+      continue;
+    }
+    const parts: { activity: boolean; blocks: AssistantBlock[] }[] = [];
+    for (const block of item.blocks) {
+      const emptyThinking =
+        live &&
+        item.entryId === "partial" &&
+        block.kind === "thinking" &&
+        isEmptyBlock(block);
+      if (!emptyThinking && isEmptyBlock(block)) continue;
+      const runningAgent =
+        live &&
+        block.kind === "tool" &&
+        block.call.subagent !== undefined &&
+        !block.call.result &&
+        item.stopReason !== "aborted" &&
+        item.stopReason !== "error";
+      const activity = !isAnswerBlock(block) && !runningAgent && !emptyThinking;
+      const last = parts.at(-1);
+      if (last?.activity === activity) last.blocks.push(block);
+      else parts.push({ activity, blocks: [block] });
+    }
+    const failed =
+      item.errorMessage !== undefined ||
+      item.stopReason === "aborted" ||
+      item.stopReason === "error";
+    if (failed && parts.at(-1)?.activity !== false)
+      parts.push({ activity: false, blocks: [] });
+    const main =
+      parts.findLast((part) => part.blocks.some(isAnswerBlock)) ??
+      parts.findLast((part) => !part.activity) ??
+      parts[0];
+    for (const [index, part] of parts.entries()) {
+      const slice: AssistantItem = { ...item, blocks: part.blocks };
+      if (part !== main) {
+        slice.fragment = `part-${String(index)}`;
+        delete slice.usage;
+      }
+      if (failed && part !== parts.at(-1)) {
+        delete slice.errorMessage;
+        slice.stopReason = "interrupted";
+      }
+      if (!part.activity) {
+        rows.push({ kind: "visible", item: slice });
+        continue;
+      }
+      const previous = rows.at(-1);
+      if (previous?.kind === "activity") previous.items.push(slice);
+      else rows.push({ kind: "activity", items: [slice] });
+    }
+  }
+  return rows;
+}
+
 /**
- * Group a settled transcript into turns: boundary, process, answer, rest.
+ * Group a settled transcript for answer actions and written files.
  * `cwd` resolves the paths tools reported relative to the folder they ran in.
  */
 export function groupTurns(items: readonly TranscriptItem[], cwd = ""): Turn[] {

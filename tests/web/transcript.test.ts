@@ -85,10 +85,10 @@ it("stars and unstars only the reply through HTMX and saved reloads", async () =
     starred: boolean,
   ) => {
     expect(
-      document.querySelector("#entry-a1-process .thinking-card"),
+      document.querySelector("#fragment-a1-part-0 .thinking-card"),
     ).not.toBeNull();
     expect(
-      document.querySelector("#entry-a1-process .answer-star-toggle"),
+      document.querySelector("#fragment-a1-part-0 .answer-star-toggle"),
     ).toBeNull();
     const button = required(
       document.querySelector<HTMLButtonElement>(
@@ -632,7 +632,7 @@ describe("transcript rendering", () => {
     });
 
     const page = await (await app.request("/sessions/s1")).text();
-    expect(page).toContain("Process details · 1 message · 1 tool call");
+    expect(page).toContain("1 read");
     expect(page).toContain("checking the file");
     expect(page).toContain("/repo/one/a.ts");
     expect(page).toContain("all done");

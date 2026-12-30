@@ -209,10 +209,12 @@ function SubagentBody({
 }
 
 export function Subagent({
+  id,
   view,
   call,
   actions,
 }: {
+  id: string;
   view: SubagentView;
   call: ToolCallView;
   actions?: ItemActions;
@@ -248,7 +250,7 @@ export function Subagent({
   const deferred = toolResultUrl(call, actions);
   return (
     <SubagentDisclosure
-      id={`tool-${encodeURIComponent(call.id)}`}
+      id={id}
       class="subagent-card"
       label={
         <span class="subagent-header">

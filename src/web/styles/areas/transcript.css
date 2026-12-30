@@ -1934,28 +1934,57 @@ button.tool-output-link {
   font-size: var(--text-sm);
 }
 .process-details {
-  margin-bottom: 14px;
+  margin-bottom: var(--space-5);
+}
+.process-details.is-continuation:not([open]),
+.process-details.is-continuation > summary {
+  display: none;
 }
 .process-summary {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  width: auto;
-  min-height: 24px;
+  min-height: 32px;
   padding: var(--space-1) 0;
   color: var(--text-muted);
   cursor: pointer;
   font-size: var(--text-sm);
   text-align: left;
 }
+.process-summary:hover,
+.process-summary:focus-visible {
+  color: var(--text);
+}
+.process-chevron {
+  margin-right: var(--space-3);
+}
 .process-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.process-failures,
+.process-duration {
+  white-space: pre;
+  flex-shrink: 0;
+}
+.process-failures {
+  color: var(--danger);
+}
+.process-duration {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
 .process-body {
-  margin-top: var(--space-4);
+  margin: var(--space-2) 0 0 var(--space-3);
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border);
+}
+.process-body .message-row {
+  margin-bottom: var(--space-4);
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .process-summary {
+    min-height: 44px;
+  }
 }
 .chat-minimap {
   width: 36px;

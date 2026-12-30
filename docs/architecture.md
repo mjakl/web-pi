@@ -74,11 +74,15 @@ transcript fragment renders through `Items`, which `src/web/views/Items.tsx`
 re-exports from `src/web/views/transcript/`: one module per item kind
 (`user.tsx`, `assistant.tsx`, `tools.tsx`, `subagent.tsx`, `notes.tsx`),
 `deferred-tool.tsx` for tool bodies fetched on demand, `shared.tsx` for what
-they all use, and `turns.tsx` for grouping, pages and the running turn. A
-running turn renders flat; everything else is grouped into turns.
-`src/core/session-entries.ts` derives what raw entries imply: starred answers,
-statistics and active time, the path to a branch tip, and a sidebar row's
-summary. Adapters hand the core entries; no core rule reads a file.
+they all use, and `turns.tsx` for grouping, pages and the running turn. Live and
+settled fragments group consecutive tool and thinking blocks between visible
+messages. `src/web/client/activity.ts` shares a summary and open state across
+adjacent page or stream fragments. When a turn settles, HTMX transfers open,
+loaded cards into history so readers keep their place. `src/core/activity.ts`
+supplies the counts and labels for both renderers. `src/core/session-entries.ts`
+derives what raw entries imply: starred answers, statistics and active time, the
+path to a branch tip, and a sidebar row's summary. Adapters hand the core
+entries; no core rule reads a file.
 
 ### Pages and deferred bodies
 
@@ -86,7 +90,7 @@ A page holds the last 50 session entries of a branch. It counts entries, not
 cards, because one card can stand for several entries (a tool call and its
 result), and it may begin mid-turn. A sentinel with
 `hx-trigger="intersect once"` swaps itself for the page before it, and the
-client keeps the distance to the bottom so the text does not move.
+client anchors a visible entry or falls back to the distance to the bottom.
 `through=<entryId>` widens a page until that entry is on it.
 
 Long sessions are mostly reasoning, so once a page holds 20,000 characters of

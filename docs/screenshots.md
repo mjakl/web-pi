@@ -140,11 +140,11 @@ Capture these states:
   panel hidden. Open Skills and select **release-planning** and **testing**.
   Keep the picker open, its Manual badge and **Skills (2)** label visible. Enter
   “Plan the next release and test the label helper.” without sending it.
-- **session-tools.png**, 1440 × 1000, dark: Review the release helper. Open
-  Process details, then Subagent · reviewer. Keep Prompt, Run details, Raw
-  input, and Raw output collapsed beneath the rendered review. Its parent
-  session and siblings appear in the sidebar; its inspection-only notice
-  replaces the composer.
+- **session-tools.png**, 1440 × 1000, dark: Review the release helper. Open the
+  activity row, then Subagent · reviewer. Keep Prompt, Run details, Raw input,
+  and Raw output collapsed beneath the rendered review. Its parent session and
+  siblings appear in the sidebar; its inspection-only notice replaces the
+  composer.
 - **conversation-light.png**, 1440 × 1000, light: Plan the next release. Switch
   appearance to light and show the release table and shell commands.
 - **mobile.png**, 390 × 844, dark: Release checklist with sidebar and file panel

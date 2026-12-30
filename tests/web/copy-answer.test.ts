@@ -136,8 +136,8 @@ describe("authoritative /copy through real routes and the shipped client", () =>
     const sources = [
       ...browser.document.querySelectorAll("[data-copy-source]"),
     ];
-    // Settled turns have separate process/answer halves, each with its own source button.
-    for (const expected of [RAW_BLOCKS.slice(0, 2).join("\n"), RAW_BLOCKS[2]]) {
+    // Every visible prose segment has its own source button.
+    for (const expected of RAW_BLOCKS) {
       const source = sources.find(
         (element) => element.textContent === expected,
       );

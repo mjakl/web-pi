@@ -169,12 +169,8 @@ export type AssistantItem = {
   stopReason: string;
   errorMessage?: string;
   timestamp: string;
-  /**
-   * The reasoning/tool half of a final message that was split around its
-   * answer. pi-web renders this half without the turn's usage line, timestamp
-   * or scroll anchor: all three belong to the answer under the disclosure.
-   */
-  processHalf?: true;
+  /** Non-primary slice of a mixed message. Only the primary owns its anchor. */
+  fragment?: string;
   usage?: {
     input: number;
     output: number;

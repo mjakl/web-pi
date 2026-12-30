@@ -655,7 +655,7 @@ describe("transcript items", () => {
         <TurnFragment items={items} actions={actions} status={null} />,
       ]) {
         const document = rendered(node);
-        const processRow = document.querySelector("#entry-a2-process");
+        const processRow = document.querySelector("#fragment-a2-part-0");
         expect(processRow).not.toBeNull();
         expect(processRow?.querySelector(".answer-star-toggle")).toBeNull();
         expect(
@@ -728,9 +728,9 @@ describe("transcript items", () => {
     );
     for (const rendered of [before, after]) {
       expect(rendered).toContain('<section id="turn-u1"');
-      expect(rendered).toContain('id="process-u1"');
+      expect(rendered).toContain('id="process-thinking-reasoning-2"');
       expect(rendered).toContain('id="thinking-reasoning-2"');
-      expect(rendered).toContain('id="entry-reasoning-process"');
+
       expect(rendered).toContain(
         'id="thinking-body-reasoning-2" class="thinking-body" hx-morph-skip=""',
       );
@@ -1094,3 +1094,88 @@ describe("transcript items", () => {
     expect(full).not.toContain("view full output");
   });
 });
+
+it.each([true, false])(
+  "keeps every message visible between folded activity runs, live=%s",
+  (live) => {
+    const read = { ...fixtureCalls.editCall, name: "read" };
+    const failed = {
+      ...fixtureCalls.longTextCall,
+      result: { ...required(fixtureCalls.longTextCall.result), isError: true },
+    };
+    const items: AssistantItem[] = [
+      {
+        ...answerItem,
+        entryId: "start",
+        blocks: [
+          { kind: "text", text: "Checking" },
+          { kind: "tool", call: read },
+        ],
+      },
+      {
+        ...answerItem,
+        blocks: [
+          { kind: "thinking", index: 0, text: "reasoning", deferred: false },
+          { kind: "tool", call: failed },
+          { kind: "text", text: "Retrying" },
+          { kind: "tool", call: { ...fixtureCalls.editCall, id: "other" } },
+          { kind: "text", text: "Done" },
+        ],
+      },
+    ];
+    const page = rendered(
+      <Items items={items} actions={{ ...actions, live }} />,
+    );
+    expect(
+      [...page.querySelectorAll(".process-summary, [data-cite-answer]")].map(
+        (node) => node.textContent?.trim(),
+      ),
+    ).toEqual([
+      "Checking",
+      "1 read · 1 command · 1 failed · 1s",
+      "Retrying",
+      "1 edit · 1s",
+      "Done",
+    ]);
+    expect(
+      page.querySelectorAll(
+        ".process-details[open],.process-body [data-cite-answer]",
+      ),
+    ).toHaveLength(0);
+    expect(page.querySelectorAll(".process-body .tool-card")).toHaveLength(3);
+    expect(page.querySelectorAll(".process-body .thinking-card")).toHaveLength(
+      1,
+    );
+    expect(page.querySelectorAll(".assistant-usage")).toHaveLength(2);
+    const ids = [...page.querySelectorAll("[id]")].map((node) => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  },
+);
+
+it.each(["error", "aborted"])(
+  "keeps %s visible after tool-only activity",
+  (stopReason) => {
+    const page = rendered(
+      <Items
+        items={[
+          {
+            ...answerItem,
+            stopReason,
+            blocks: [{ kind: "tool", call: fixtureCalls.editCall }],
+          },
+        ]}
+        actions={actions}
+      />,
+    );
+    const statusRow = required(
+      page.querySelector(".assistant-error, .assistant-stopped"),
+    );
+    expect(statusRow.closest("details")).toBeNull();
+    expect(
+      page.querySelectorAll(".assistant-error, .assistant-stopped"),
+    ).toHaveLength(1);
+    expect(
+      page.querySelectorAll(".process-details:not([open]) .tool-card"),
+    ).toHaveLength(1);
+  },
+);

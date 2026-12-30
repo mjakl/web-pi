@@ -202,8 +202,8 @@ describe("pi-processes in the transcript", () => {
   it("keeps the whole call and the whole result under a readable header", async () => {
     const { page, body } = setUp([start, output, wait]);
     const doc = await page();
-    expect(text(doc, "#tool-start .tool-preview")).toBe('start "checks"');
-    expect(text(doc, "#tool-wait .tool-preview")).toBe(
+    expect(text(doc, "#tool-a1--start .tool-preview")).toBe('start "checks"');
+    expect(text(doc, "#tool-a1--wait .tool-preview")).toBe(
       'wait "checks" until output → matched (2s)',
     );
 
@@ -231,7 +231,7 @@ describe("pi-processes in the transcript", () => {
     "marks a structured failure independently of /ps (enabled: %s)",
     async (enabled) => {
       const { page, body } = setUp([failedKill], { enabled });
-      const card = required((await page()).querySelector("#tool-kill"));
+      const card = required((await page()).querySelector("#tool-a1--kill"));
       const pending = required(card.querySelector(".tool-deferred-output"));
       const result = await body(failedKill);
       const output = required(result.querySelector(".tool-output"));
@@ -291,7 +291,7 @@ describe("pi-exa in the transcript", () => {
   it("summarises a structured result above the evidence the model read", async () => {
     const { page, body } = setUp([search]);
     const header = required(
-      (await page()).querySelector("#tool-search .tool-header"),
+      (await page()).querySelector("#tool-a1--search .tool-header"),
     );
     expect(text(header, ".tool-name")).toBe("exa search");
     expect(text(header, ".tool-preview")).toBe(
@@ -348,7 +348,7 @@ describe("pi-exa in the transcript", () => {
       },
     };
     const { page, body } = setUp([fetch]);
-    expect(text(await page(), "#tool-fetch .tool-name")).toBe("exa fetch");
+    expect(text(await page(), "#tool-a1--fetch .tool-name")).toBe("exa fetch");
     const doc = await body(fetch);
     expect(text(doc, ".exa-error")).toBe("timeout");
     expect(text(doc, ".exa-source .tool-badge")).toBe("failed");
@@ -358,7 +358,7 @@ describe("pi-exa in the transcript", () => {
   it("leaves a result without structured details the plain card", async () => {
     const { page, body } = setUp([legacySearch]);
     const header = required(
-      (await page()).querySelector("#tool-legacy .tool-header"),
+      (await page()).querySelector("#tool-a1--legacy .tool-header"),
     );
     expect(text(header, ".tool-name")).toBe("pi_exa_search");
     expect(header.querySelector(".tool-badge")).toBeNull();
@@ -463,7 +463,7 @@ describe("the processes dialog", () => {
       expect(text(doc, `summary .tool-badge.is-${tone}`)).toBe(label);
       if (action === "wait") expect(text(doc, "summary .tool-meta")).toBe("3s");
       // A successful wait is not a failed tool call even if the command failed.
-      const card = required((await page()).querySelector("#tool-end"));
+      const card = required((await page()).querySelector("#tool-a1--end"));
       expect(card.classList.contains("is-error")).toBe(false);
     },
   );
@@ -570,7 +570,7 @@ describe("without the extensions loaded", () => {
     });
     await turn();
     const doc = await page();
-    expect(text(doc, "#tool-search .tool-name")).toBe("exa search");
+    expect(text(doc, "#tool-a1--search .tool-name")).toBe("exa search");
     expect(text(doc, "#entry-update-proc_1 .note-type")).toBe("checks");
     expect(filePath(await body(start), ".tool-extension button")).toBe(
       `${CWD}/reports/summary.md`,
@@ -667,9 +667,9 @@ it.each([false, true])(
     const available = vi.spyOn(world.models, "listAvailable");
     const open = vi.spyOn(world.runtime, "open");
     const check = (doc: Document) => {
-      expect(text(doc, "#tool-search .tool-name")).toBe("exa search");
-      expect(text(doc, "#tool-start .tool-preview")).toBe('start "checks"');
-      expect(text(doc, "#tool-child .subagent-name")).toContain("reader");
+      expect(text(doc, "#tool-a1--search .tool-name")).toBe("exa search");
+      expect(text(doc, "#tool-a1--start .tool-preview")).toBe('start "checks"');
+      expect(text(doc, "#tool-a1--child .subagent-name")).toContain("reader");
       expect(text(doc, "#entry-update-proc_1 .note-type")).toBe("checks");
       expect(doc.querySelector("#processes-open")).toBeNull();
     };

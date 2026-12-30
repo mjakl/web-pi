@@ -2,6 +2,7 @@ import type { TranscriptItem } from "@core/transcript";
 import {
   activityLabel,
   groupTurns,
+  transcriptRows,
   toolFilePath,
   isEditToolName,
   isWriteToolName,
@@ -179,22 +180,27 @@ describe("toolFilePath", () => {
 });
 
 describe("groupTurns", () => {
-  it("splits a turn into process details and the final answer", () => {
-    const [turn] = groupTurns([
-      user("u1"),
-      assistant("a1", [thinking, tool("c1")]),
-      assistant("a2", [tool("c2"), text("here it is")]),
-    ]);
-    expect(turn?.boundary?.entryId).toBe("u1");
-    expect(turn?.processMessages).toBe(2);
-    expect(turn?.processToolCalls).toBe(2);
-    expect(turn?.answer?.blocks).toEqual([text("here it is")]);
-    // The answer message keeps its tool call in the process half.
-    expect(turn?.process.at(-1)).toMatchObject({
-      entryId: "a2",
-      blocks: [tool("c2")],
-    });
-    expect(turn?.expanded).toBe(false);
+  it("keeps prose in order between adjacent runs, including mid-turn", () => {
+    const items = [
+      assistant("a1", [thinking, tool("c1"), text("progress"), tool("c2")]),
+      assistant("a2", [thinking, tool("c3"), text("answer")]),
+    ];
+    for (const prefix of [[], [user("u1")]]) {
+      const [turn] = groupTurns([...prefix, ...items]);
+      expect(turn?.answerId).toBe("a2");
+      expect(transcriptRows(turn?.items ?? [])).toMatchObject([
+        { kind: "activity", items: [{ blocks: [thinking, tool("c1")] }] },
+        {
+          kind: "visible",
+          item: { entryId: "a1", blocks: [text("progress")] },
+        },
+        {
+          kind: "activity",
+          items: [{ blocks: [tool("c2")] }, { blocks: [thinking, tool("c3")] }],
+        },
+        { kind: "visible", item: { entryId: "a2", blocks: [text("answer")] } },
+      ]);
+    }
   });
 
   it("leaves the turn's usage on the answer alone", () => {
@@ -205,35 +211,14 @@ describe("groupTurns", () => {
       cacheWrite: 0,
       total: 15,
     };
-    const [turn] = groupTurns([
-      user("u1"),
+    const [work, answer] = transcriptRows([
       assistant("a1", [thinking, text("here it is")], usage),
     ]);
-    const half = turn?.process.at(-1);
-    expect(half).toMatchObject({ entryId: "a1", processHalf: true });
-    expect(half?.kind === "assistant" && half.usage).toBeUndefined();
-    expect(turn?.answer?.usage).toEqual(usage);
-    expect(turn?.answer?.processHalf).toBeUndefined();
-  });
-
-  it("draws a page that opens mid-turn message by message", () => {
-    // No question on the page: pi-web has no group to fold these into, so
-    // they stay visible and the last answer keeps its star.
-    const [turn] = groupTurns([
-      assistant("a1", [thinking, tool("c1")]),
-      assistant("a2", [text("here it is")]),
-      assistant("a3", [tool("c3")]),
-    ]);
-    expect(turn?.boundary).toBeUndefined();
-    expect(turn?.process).toEqual([]);
-    expect(turn?.answer).toBeUndefined();
-    expect(turn?.trailing.map((item) => item.entryId)).toEqual([
-      "a1",
-      "a2",
-      "a3",
-    ]);
-    expect(turn?.loneAnswerId).toBe("a2");
-    expect(turn?.processMessages).toBe(0);
+    expect(work?.kind === "activity" && work.items[0]?.usage).toBeUndefined();
+    expect(answer).toMatchObject({
+      kind: "visible",
+      item: { entryId: "a1", usage },
+    });
   });
 
   it.each<TranscriptItem>([
@@ -263,28 +248,23 @@ describe("groupTurns", () => {
 
     expect(turns).toHaveLength(2);
     expect(turns[0]).toMatchObject({
-      trailing: prefix,
-      process: [],
-      expanded: true,
-      loneAnswerId: "a2",
+      items: prefix,
+      answerId: "a2",
     });
     expect(turns[0]?.boundary).toBeUndefined();
-    expect(turns[1]).toMatchObject({ boundary, answer });
+    expect(turns[1]).toMatchObject({
+      boundary,
+      items: [answer],
+      answerId: "a3",
+    });
   });
 
-  it("opens the disclosure when prose is hidden inside it", () => {
-    const [turn] = groupTurns([
-      user("u1"),
-      assistant("a1", [text("a thought along the way"), tool("c1")]),
-      assistant("a2", [text("final")]),
-    ]);
-    expect(turn?.expanded).toBe(true);
-  });
-
-  it("opens the disclosure when the turn has no answer at all", () => {
+  it("folds tools even when no answer follows", () => {
     const [turn] = groupTurns([user("u1"), assistant("a1", [tool("c1")])]);
-    expect(turn?.answer).toBeUndefined();
-    expect(turn?.expanded).toBe(true);
+    expect(turn?.answerId).toBeUndefined();
+    expect(transcriptRows(turn?.items ?? [])).toMatchObject([
+      { kind: "activity" },
+    ]);
   });
 
   it("starts a new turn at every user message and compaction", () => {
@@ -320,8 +300,7 @@ describe("groupTurns", () => {
         text("kept"),
       ]),
     ]);
-    expect(turn?.answer?.blocks).toEqual([text("kept")]);
-    expect(turn?.process).toEqual([]);
+    expect(turn?.items).toMatchObject([{ blocks: [text("kept")] }]);
   });
 });
 

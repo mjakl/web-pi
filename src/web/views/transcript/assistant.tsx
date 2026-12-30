@@ -9,6 +9,7 @@ import {
   Images,
   type ItemActions,
   itemKey,
+  toolKey,
   Markdown,
   StarButton,
   Time,
@@ -93,7 +94,7 @@ function Blocks({
     (item.stopReason === "stop" ||
       item.stopReason === "toolUse" ||
       (pending && item.stopReason === "pending"));
-  const key = `${itemKey(item)}${item.processHalf ? "-process" : ""}`;
+  const key = `${itemKey(item)}${item.fragment ? `-${item.fragment}` : ""}`;
   return (
     <div class="assistant-blocks">
       {item.blocks.map((block, position) => {
@@ -126,7 +127,13 @@ function Blocks({
               />
             );
           default:
-            return <ToolCard call={block.call} actions={actions} />;
+            return (
+              <ToolCard
+                id={toolKey(item, block.call.id)}
+                call={block.call}
+                actions={actions}
+              />
+            );
         }
       })}
     </div>
@@ -172,6 +179,7 @@ export function AssistantMessage({
   if (
     item.blocks.length === 0 &&
     item.errorMessage === undefined &&
+    item.stopReason !== "error" &&
     item.stopReason !== "aborted"
   ) {
     return <></>;
@@ -185,6 +193,7 @@ export function AssistantMessage({
   const usage = usageLine(item);
   const streaming = item.entryId === "partial" ? actions?.streaming : undefined;
   const star =
+    item.fragment === undefined &&
     editable === true &&
     actions !== undefined &&
     starrable !== false &&
@@ -197,7 +206,12 @@ export function AssistantMessage({
     >
       <div
         class="message-row assistant-message"
-        id={`entry-${itemKey(item)}${item.processHalf ? "-process" : ""}`}
+        id={
+          item.fragment
+            ? `fragment-${itemKey(item)}-${item.fragment}`
+            : `entry-${itemKey(item)}`
+        }
+        data-fragment-of={item.fragment ? `entry-${itemKey(item)}` : undefined}
         data-role="assistant"
       >
         <div class="assistant-message-header">
@@ -237,7 +251,7 @@ export function AssistantMessage({
             />
           )}
           {streaming ||
-          item.processHalf === true ||
+          item.fragment !== undefined ||
           actions?.timestamps?.has(item.entryId) !== true ? null : (
             <Time value={item.timestamp} />
           )}

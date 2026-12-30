@@ -1,9 +1,15 @@
+import {
+  carryActivity,
+  joinActivity,
+  setUpActivity,
+  restoreActivity,
+} from "./activity.ts";
 import { setUpArtifacts } from "./artifacts.ts";
 import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpImagePreview } from "./images.ts";
 import { setUpMarkdownLinks } from "./markdown-links.ts";
 import { setUpRegion } from "./lifecycle.ts";
-import { rememberReadingPosition } from "./reading-position.ts";
+import { rememberReadingPosition, stableEntries } from "./reading-position.ts";
 import { setUpRail } from "./rail.ts";
 import { setUpSavedSession } from "./saved-session.ts";
 import { setUpCite } from "./cite.ts";
@@ -177,6 +183,7 @@ function syncHistoryActions(
 
 function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   const jump = document.getElementById("jump-to-latest");
+  setUpActivity(view, signal);
   let historyBusy = syncHistoryActions(view);
   let follow = true;
   let previousTop = 0;
@@ -212,6 +219,20 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     }
   };
   view.addEventListener("scroll", sync, { passive: true, signal });
+  // Expanding a long log at the tail should not pull its header out from
+  // under the reader. Scrolling back to the bottom resumes following.
+  view.addEventListener(
+    "click",
+    (event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".process-details summary") &&
+        !event.target.closest("details")?.hasAttribute("open")
+      )
+        follow = false;
+    },
+    { signal },
+  );
   jump?.addEventListener(
     "click",
     () => {
@@ -229,18 +250,19 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
 
   // A saved tool result can resize an existing card above the viewport. Keep
   // the first visible entry at the same offset, rather than anchoring the tail.
-  let savedAnchor: { entry: Element; top: number } | undefined;
+  const readingAnchor = () => {
+    const top = view.getBoundingClientRect().top;
+    for (const entry of view.querySelectorAll(stableEntries)) {
+      const box = entry.getBoundingClientRect();
+      if (box.bottom > top) return { entry, top: box.top };
+    }
+    return undefined;
+  };
+  let savedAnchor: ReturnType<typeof readingAnchor>;
   view.addEventListener(
     "web-pi:saved-before",
     () => {
-      if (follow) return;
-      const top = view.getBoundingClientRect().top;
-      const entry = [...view.querySelectorAll('[id^="entry-"]')].find(
-        (item) => item.getBoundingClientRect().bottom > top,
-      );
-      savedAnchor = entry
-        ? { entry, top: entry.getBoundingClientRect().top }
-        : undefined;
+      if (!follow) savedAnchor = readingAnchor();
     },
     { signal },
   );
@@ -260,9 +282,12 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     { signal },
   );
 
-  // A prepended page must not move the text under the reader's eyes: keep the
-  // distance to the bottom, which the new content does not change.
-  let anchor: number | null = null;
+  // Joining across a prepended page can also change the height *below* the
+  // reader (for example file chips). Use distance to bottom only as fallback.
+  let anchor: {
+    reading: ReturnType<typeof readingAnchor>;
+    bottom: number;
+  } | null = null;
   document.addEventListener(
     "htmx:before:swap",
     (event) => {
@@ -279,32 +304,35 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
           targetOf(task.target) === view.querySelector("#messages") &&
           task.swapSpec?.style === "beforeend",
       );
-      if (
-        history &&
-        tasks.some(
-          (task) => targetOf(task.target) === view.querySelector("#turn"),
-        )
-      ) {
+      const live = tasks.find((task) => {
+        const owner = targetOf(task.target);
+        return (
+          owner &&
+          view.contains(owner) &&
+          (owner.id === "turn-live" || owner.id === "turn")
+        );
+      });
+      // When one frame settles the old turn and starts the next, match its
+      // partial only to history, never to the next turn's first activity.
+      if (live && !history) carryActivity(targetOf(live.target), live);
+      if (history && live && targetOf(live.target)?.id === "turn") {
+        carryActivity(view.querySelector("#turn"), history);
         // Read the current position, even if its scroll event is still queued.
         sync();
         const top = view.getBoundingClientRect().top;
         let entry: Element | undefined;
         if (!follow) {
-          for (const item of view.querySelectorAll(
-            '[id^="entry-"]:not([id^="entry-partial-"])',
-          )) {
+          for (const item of view.querySelectorAll(stableEntries)) {
             const rect = item.getBoundingClientRect();
             if (rect.height === 0) continue;
             entry = item;
             if (rect.bottom > top) break;
           }
         }
-        // An unnamed partial has no settled ID; keep the nearest preceding
-        // stable entry instead. A split message starts at its process half.
+        // A live prose slice keeps the same anchor after grouping. Never
+        // open adjacent reasoning just because the reader was reading prose.
         const replacement = entry
-          ? (history.fragment.querySelector(
-              `#${CSS.escape(`${entry.id}-process`)}`,
-            ) ?? history.fragment.querySelector(`#${CSS.escape(entry.id)}`))
+          ? history.fragment.getElementById(entry.id)
           : null;
         handoff = {
           ctx: requestContext(event),
@@ -333,7 +361,10 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
           );
         })
       ) {
-        anchor = view.scrollHeight - view.scrollTop;
+        anchor = {
+          reading: readingAnchor(),
+          bottom: view.scrollHeight - view.scrollTop,
+        };
       }
     },
     { signal },
@@ -360,6 +391,16 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     (event) => {
       if (signal.aborted || !view.isConnected) return;
       const target = event.target;
+      if (target instanceof Element && view.contains(target)) {
+        restoreActivity(view, event);
+        if (target.closest("#turn")) joinActivity(view.querySelector("#turn"));
+        if (
+          anchor !== null ||
+          target.id === "messages" ||
+          target.matches(".turn, [data-history-window], .history-gap")
+        )
+          joinActivity(view.querySelector("#messages"));
+      }
       historyBusy = syncHistoryActions(view, target, historyBusy);
       // Only the log and the running turn move the reader to the tail. A tool
       // card fetching its own body must leave the scroll position alone.
@@ -368,7 +409,11 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
         view.contains(target) &&
         ["messages", "turn", "turn-live"].includes(target.id);
       if (anchor !== null) {
-        view.scrollTop = Math.max(0, view.scrollHeight - anchor);
+        const { reading, bottom } = anchor;
+        if (reading?.entry.isConnected)
+          view.scrollTop +=
+            reading.entry.getBoundingClientRect().top - reading.top;
+        else view.scrollTop = Math.max(0, view.scrollHeight - bottom);
         anchor = null;
       } else if (!handoff && follow && appended) {
         view.scrollTop = view.scrollHeight;
@@ -384,8 +429,9 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
   const content = view.firstElementChild;
   if (content) {
     const resize = new ResizeObserver(() => {
-      if (!signal.aborted && view.isConnected && !handoff && follow)
-        view.scrollTop = view.scrollHeight;
+      if (signal.aborted || !view.isConnected || handoff) return;
+      if (follow) view.scrollTop = view.scrollHeight;
+      else sync();
     });
     resize.observe(content);
     signal.addEventListener(

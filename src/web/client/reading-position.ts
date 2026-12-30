@@ -4,9 +4,11 @@ import { requestContext, swapTasks } from "./htmx.ts";
 // Only presentation state, in this tab. The server still supplies every card,
 // including the bodies of disclosures that the reader left open.
 type Position = {
-  anchor?: { id: string; top: number; process: boolean };
+  anchor?: { id: string; top: number; entry: string };
   open: string[];
 };
+export const stableEntries =
+  '[id^="entry-"]:not([id^="entry-partial-"]), [data-fragment-of]:not([data-fragment-of^="entry-partial-"])';
 const positions = new Map<string, Position>();
 const restoring = new WeakSet<Element>();
 
@@ -17,22 +19,14 @@ function capture(view: HTMLElement, following: boolean): Position {
   ).slice(-100);
   if (!following) {
     const top = view.getBoundingClientRect().top;
-    // A turn can start mid-process on one page but include its boundary
-    // on another. Only message IDs survive that regrouping.
-    for (const item of view.querySelectorAll(
-      '[id^="entry-"]:not([id^="entry-partial-"])',
-    )) {
+    for (const item of view.querySelectorAll(stableEntries)) {
       const box = item.getBoundingClientRect();
       if (box.height && box.bottom > top)
         return {
           anchor: {
             id: item.id,
             top: box.top - top,
-            // A combined assistant card can become separate process and
-            // answer halves. Prefer the process if that was being inspected.
-            process:
-              !!item.closest(".process-details") ||
-              !!item.querySelector("details[open]"),
+            entry: item.getAttribute("data-fragment-of") ?? item.id,
           },
           open,
         };
@@ -52,12 +46,8 @@ async function restore(
     const item = document.getElementById(id);
     return item && view.contains(item) ? item : null;
   };
-  const entry = anchor?.id.replace(/-process$/, "");
-  const locate = () => {
-    if (!anchor || !entry) return null;
-    const process = find(`${entry}-process`);
-    return anchor.process ? (process ?? find(entry)) : (find(entry) ?? process);
-  };
+  const entry = anchor?.entry;
+  const locate = () => anchor && (find(anchor.id) ?? find(anchor.entry));
   if (entry && !locate()) {
     try {
       await seekHistory(view, entry.slice("entry-".length), signal);

@@ -1,3 +1,4 @@
+import { toolFailed } from "@core/activity";
 import { linkifyPlainText } from "@core/linkify";
 import {
   type DiffCell,
@@ -145,11 +146,6 @@ function trimmedDiff(
   return { node: <SplitDiff files={trimmed.files} />, cut: trimmed.cut };
 }
 
-function toolFailed(call: ToolCallView): boolean {
-  // pi-processes can report a failed action without throwing a tool error.
-  return call.result?.isError === true || call.process?.success === false;
-}
-
 /**
  * The body fetched by a completed card, whether stored or in the live turn.
  * Ordinary output is budgeted with a button for the rest; subagents retain
@@ -243,14 +239,18 @@ export function ToolBody({
 }
 
 export function ToolCard({
+  id,
   call,
   actions,
 }: {
+  id: string;
   call: ToolCallView;
   actions?: ItemActions;
 }) {
   if (call.subagent) {
-    return <Subagent view={call.subagent} call={call} actions={actions} />;
+    return (
+      <Subagent id={id} view={call.subagent} call={call} actions={actions} />
+    );
   }
   const exa = call.exa ? exaHeader(call.exa) : undefined;
   const preview = call.process ? processPreview(call.process) : exa?.preview;
@@ -259,7 +259,7 @@ export function ToolCard({
   const deferred = toolResultUrl(call, actions);
   return (
     <details
-      id={`tool-${encodeURIComponent(call.id)}`}
+      id={id}
       class={`transcript-details tool-card${failed ? " is-error" : ""}`}
       data-tool={call.name}
     >

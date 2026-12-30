@@ -1,15 +1,17 @@
 import type { LiveStatus } from "@core/ports";
-import type { TranscriptItem } from "@core/transcript";
+import { activityCounts, activitySummary } from "@core/activity";
+import type { AssistantItem, TranscriptItem } from "@core/transcript";
 import {
   activityLabel,
   groupTurns,
+  transcriptRows,
   timestampedEntries,
   type Turn,
 } from "@core/turns";
 import { ProcessChevronIcon } from "@web/views/icons";
 import { AssistantMessage, WrittenFiles } from "./assistant.tsx";
 import { Bash, Compacting, Compaction, Note } from "./notes.tsx";
-import { type ItemActions, itemKey, Markdown } from "./shared.tsx";
+import { type ItemActions, itemKey, toolKey, Markdown } from "./shared.tsx";
 import { UserMessage } from "./user.tsx";
 
 // One item of any kind, and the turns a settled transcript groups them
@@ -63,74 +65,96 @@ export function Item({
   }
 }
 
-function TurnView({ turn, actions }: { turn: Turn; actions?: ItemActions }) {
-  const first =
-    turn.boundary ?? turn.process[0] ?? turn.answer ?? turn.trailing[0];
-  const key = first === undefined ? undefined : itemKey(first);
-  const count = (value: number, noun: string) =>
-    `${String(value)} ${noun}${value === 1 ? "" : "s"}`;
-  const label = [
-    "Process details",
-    count(turn.processMessages, "message"),
-    turn.processToolCalls > 0 ? count(turn.processToolCalls, "tool call") : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+function Activity({
+  items,
+  actions,
+}: {
+  items: AssistantItem[];
+  actions?: ItemActions;
+}) {
+  const first = items[0];
+  if (!first) return null;
+  const block = first.blocks[0];
+  if (block?.kind !== "tool" && block?.kind !== "thinking") return null;
+  const key =
+    block.kind === "tool"
+      ? toolKey(first, block.call.id)
+      : `thinking-${itemKey(first)}-${String(block.index)}`;
+  const counts = activityCounts(items);
+  const summary = activitySummary([counts]);
   return (
-    <section id={key === undefined ? undefined : `turn-${key}`} class="turn">
+    <details
+      id={`process-${key}`}
+      class="transcript-details process-details"
+      data-activity={JSON.stringify(counts)}
+    >
+      <summary class="process-summary">
+        <span class="process-chevron">
+          <ProcessChevronIcon />
+        </span>
+        <span class="process-label">{summary.label}</span>
+        <span class="process-failures">{summary.failures}</span>
+        <span class="process-duration">{summary.duration}</span>
+      </summary>
+      <div class="process-body">
+        {items.map((item) => (
+          <Item item={item} actions={actions} starrable={false} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+/** Live fragments and pages use the same grouping, even without the prompt. */
+function Rows({
+  items,
+  actions,
+  turn,
+}: {
+  items: TranscriptItem[];
+  actions?: ItemActions;
+  turn?: Turn;
+}) {
+  return (
+    <>
+      {transcriptRows(items, actions?.live).map((row) => {
+        if (row.kind === "activity")
+          return <Activity items={row.items} actions={actions} />;
+        const { item } = row;
+        const answer =
+          item.kind === "assistant" &&
+          !item.fragment &&
+          item.entryId === turn?.answerId;
+        return (
+          <Item
+            item={item}
+            actions={actions}
+            starrable={answer ? true : undefined}
+            written={answer ? turn?.written : undefined}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+function TurnView({ turn, actions }: { turn: Turn; actions?: ItemActions }) {
+  const first = turn.boundary ?? turn.items[0];
+  return (
+    <section
+      id={first ? `turn-${itemKey(first)}` : undefined}
+      class="turn"
+      data-continued={turn.boundary ? undefined : ""}
+    >
       {turn.boundary ? <Item item={turn.boundary} actions={actions} /> : null}
-      {turn.process.length > 0 ? (
-        <details
-          id={key === undefined ? undefined : `process-${key}`}
-          class="transcript-details process-details"
-          open={turn.expanded}
-        >
-          <summary title="Expand process details" class="process-summary">
-            <span class="process-chevron">
-              <ProcessChevronIcon />
-            </span>
-            <span class="process-label">{label}</span>
-          </summary>
-          <div class="process-body">
-            {turn.process.map((item) => (
-              <Item
-                item={item}
-                actions={actions}
-                starrable={
-                  item.entryId === turn.answer?.entryId ? false : undefined
-                }
-              />
-            ))}
-          </div>
-        </details>
-      ) : null}
-      {turn.answer ? (
-        <Item
-          item={turn.answer}
-          actions={actions}
-          starrable
-          written={turn.written}
-        />
-      ) : (
+      <Rows items={turn.items} turn={turn} actions={actions} />
+      {turn.answerId === undefined ? (
         <WrittenFiles files={turn.written} actions={actions} />
-      )}
-      {turn.trailing.map((item) => (
-        <Item
-          item={item}
-          actions={actions}
-          starrable={item.entryId === turn.loneAnswerId ? true : undefined}
-        />
-      ))}
+      ) : null}
     </section>
   );
 }
 
-/**
- * The one transcript rendering: a page load, a prepended earlier page, a
- * settled turn appended to the log, and the running turn all come through
- * here. The running turn renders flat, because grouping a moving target
- * hides what just happened.
- */
 export function Items({
   items,
   actions,
@@ -138,18 +162,10 @@ export function Items({
   items: TranscriptItem[];
   actions?: ItemActions;
 }) {
+  if (actions?.live) return <Rows items={items} actions={actions} />;
   const withTimes: ItemActions | undefined = actions
     ? { ...actions, timestamps: timestampedEntries(items) }
     : undefined;
-  if (actions?.live) {
-    return (
-      <>
-        {items.map((item) => (
-          <Item item={item} actions={actions} />
-        ))}
-      </>
-    );
-  }
   return (
     <>
       {groupTurns(items, actions?.cwd ?? "").map((turn) => (
@@ -216,7 +232,7 @@ export function finishedItems(
 }
 
 /**
- * The running turn: its messages flat, plus the line that says what the
+ * The running turn: its activity and messages, plus the line that says what the
  * session is doing while nothing has streamed yet. While it runs, the
  * finished messages precede `#turn-live`, so a stream can send them once and
  * morph only that element. `from` leaves out the finished messages a stream
@@ -255,9 +271,6 @@ export function TurnFragment({
     );
   const label =
     status && !compacting && !cardCoversActivity ? activityLabel(status) : null;
-  // Only a turn that is actually working renders flat: grouping a moving
-  // target hides what just happened. A turn that stopped groups like any
-  // other.
   const finished = finishedItems(items, status);
   const progress = Object.fromEntries(
     (status?.tools ?? [])
@@ -296,7 +309,7 @@ export function TurnFragment({
   return (
     <>
       {from < finished.length ? (
-        <div>
+        <div class="turn-finished">
           <Items items={finished.slice(from)} actions={turnActions} />
         </div>
       ) : null}

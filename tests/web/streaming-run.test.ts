@@ -360,6 +360,67 @@ it("fetches deferred reasoning in the running turn on open and keeps it", async 
   expect(thinkingRequests(requests)).toHaveLength(1);
 });
 
+it("keeps one status in place across blank thinking, folded tools and progress", async () => {
+  const f = await streamingFixture();
+  f.agentRun([100]);
+  const blank = { type: "thinking", thinking: "" } as const;
+  const partial = { ...required(f.snapshot.partial), content: [blank] };
+  f.update({ partial });
+  const { document, firstFrame } = await open(f);
+  await firstFrame;
+  const line = required(document.querySelector('#turn-live > [role="status"]'));
+  const check = (label: string) => {
+    expect(document.querySelectorAll("#turn .chat-activity")).toHaveLength(1);
+    expect(document.querySelector("#turn-live > .chat-activity")).toBe(line);
+    expect(line.textContent).toBe(label);
+    expect(
+      document.querySelector("#turn-live > .assistant-message"),
+    ).toBeNull();
+  };
+  check("Working");
+  const tool = { id: "next", name: "read" };
+  f.update(
+    {
+      partial: {
+        ...partial,
+        content: [
+          blank,
+          { type: "toolCall", ...tool, arguments: { path: "test.ts" } },
+        ],
+      },
+      status: { ...f.snapshot.status, tools: [tool] },
+    },
+    "activity",
+  );
+  await expect
+    .poll(() => document.querySelector("#turn-live .tool-card"))
+    .not.toBeNull();
+  check("Working");
+  expect(
+    document.querySelector("#turn-live .process-details.is-continuation"),
+  ).not.toBeNull();
+  f.update(
+    {
+      status: {
+        ...f.snapshot.status,
+        tools: [{ ...tool, progress: "scanning" }],
+      },
+    },
+    "activity",
+  );
+  await expect.poll(() => line.textContent).toBe("Running read... scanning");
+  check("Running read... scanning");
+  f.agentRun([100, 100]);
+  f.update({ partial: undefined }, "activity");
+  await expect.poll(() => roundsInTurn(document)).toEqual(roundIds(2));
+  check("Working");
+  f.finish("All done");
+  await expect
+    .poll(() => document.querySelector("#messages")?.textContent)
+    .toContain("All done");
+  expect(document.querySelector(".chat-activity")).toBeNull();
+});
+
 it("carries an opened partial thinking row into completed work, not past the next prose", async () => {
   const f = await streamingFixture();
   f.agentRun([]);

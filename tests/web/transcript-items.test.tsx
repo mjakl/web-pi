@@ -936,31 +936,39 @@ describe("transcript items", () => {
   );
 
   it.each(["", " \n\t"])(
-    "shows blank thinking %j only as non-clickable activity while streaming",
+    "keeps blank thinking %j out of assistant rows and yields to the answer",
     (text) => {
-      const item: AssistantItem = {
-        ...answerItem,
-        entryId: "partial",
-        blocks: [{ kind: "thinking", text, index: 0, deferred: false }],
-      };
-      const streaming = html(
-        <TurnFragment items={[item]} actions={actions} status={status} />,
-      );
-      expect(streaming).toContain("Thinking");
-      expect(streaming).not.toContain("<details");
-      expect(streaming).not.toContain("<summary");
-      expect(streaming).not.toContain("card-chevron");
-      for (const running of [true, false]) {
-        const finished = html(
+      const blank = {
+        kind: "thinking",
+        text,
+        index: 0,
+        deferred: false,
+      } as const;
+      const render = (blocks: AssistantItem["blocks"], running = true) =>
+        rendered(
           <TurnFragment
-            items={[{ ...item, entryId: "finished" }]}
+            items={[{ ...answerItem, entryId: "partial", blocks }]}
             actions={actions}
-            status={{ ...status, running }}
+            status={{ ...status, running, tools: [] }}
           />,
         );
-        expect(finished).not.toContain("Thinking");
-        expect(finished).not.toContain("<details");
-      }
+      const waiting = render([blank]);
+      expect(waiting.querySelector(".assistant-message, details")).toBeNull();
+      expect(
+        waiting.querySelector('#turn-live > [role="status"]')?.textContent,
+      ).toBe("Working");
+      const answering = render([blank, ...answerItem.blocks]);
+      expect(
+        answering.querySelector(".assistant-model-name")?.textContent,
+      ).toBe(answerItem.model);
+      expect(
+        answering.querySelector(".chat-activity, .thinking-card"),
+      ).toBeNull();
+      expect(
+        render([blank], false).querySelector(
+          ".chat-activity, .assistant-message",
+        ),
+      ).toBeNull();
     },
   );
 

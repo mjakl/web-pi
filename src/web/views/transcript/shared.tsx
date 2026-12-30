@@ -40,7 +40,7 @@ export type ItemActions = {
   /** The last line each running tool reported, by tool-call id. */
   progress?: Record<string, string>;
   subagentLive?: Record<string, SubagentLiveRun[]>;
-  /** A message is streaming: keep thinking activity and hide completed controls. */
+  /** A message is streaming: hide completed controls. */
   streaming?: boolean;
 };
 

@@ -1,5 +1,5 @@
 import { resolveUnder } from "./path-access.ts";
-import type { RunningTool } from "./ports.ts";
+import type { LiveStatus } from "./ports.ts";
 import type {
   AssistantBlock,
   AssistantItem,
@@ -168,12 +168,7 @@ export function transcriptRows(
     }
     const parts: { activity: boolean; blocks: AssistantBlock[] }[] = [];
     for (const block of item.blocks) {
-      const emptyThinking =
-        live &&
-        item.entryId === "partial" &&
-        block.kind === "thinking" &&
-        isEmptyBlock(block);
-      if (!emptyThinking && isEmptyBlock(block)) continue;
+      if (isEmptyBlock(block)) continue;
       const runningAgent =
         live &&
         block.kind === "tool" &&
@@ -181,7 +176,7 @@ export function transcriptRows(
         !block.call.result &&
         item.stopReason !== "aborted" &&
         item.stopReason !== "error";
-      const activity = !isAnswerBlock(block) && !runningAgent && !emptyThinking;
+      const activity = !isAnswerBlock(block) && !runningAgent;
       const last = parts.at(-1);
       if (last?.activity === activity) last.blocks.push(block);
       else parts.push({ activity, blocks: [block] });
@@ -369,15 +364,26 @@ export function pageItems<T extends { entryId: string }>(
   };
 }
 
-/**
- * The pulsing line while a turn runs and nothing has streamed yet. Null keeps
- * the status bar's own spinner as the only sign of work.
- */
-export function activityLabel(status: {
-  bashRunning: boolean;
-  tools: readonly RunningTool[];
-}): string | null {
+/** Keep a single label through silent tool calls and the gaps between them.
+ * A visible reply, running subagent card or terminal error speaks for itself. */
+export function activityLabel(
+  status: Pick<LiveStatus, "running" | "bashRunning" | "tools">,
+  last?: TranscriptItem,
+): string | null {
   if (status.bashRunning) return "Running command...";
+  if (
+    status.running &&
+    !status.tools.some(
+      (tool) => tool.name === "subagent" || Boolean(tool.progress),
+    )
+  ) {
+    if (
+      last?.kind === "assistant" &&
+      transcriptRows([last], true).at(-1)?.kind === "visible"
+    )
+      return null;
+    return "Working";
+  }
   const names = status.tools.map((tool) => tool.name);
   if (names.length === 0) return null;
   if (names.length === 1) {

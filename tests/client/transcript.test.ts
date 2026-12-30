@@ -40,6 +40,11 @@ it("restores a visible fragment even when Back regroups a mid-turn page", async 
   );
   view.scrollTop = 500;
   view.dispatchEvent(new Event("scroll"));
+  byId("messages").insertAdjacentHTML(
+    "afterbegin",
+    '<details class="process-details" id="process-hidden"><div id="entry-hidden"></div></details>',
+  );
+  setRect(byId("entry-hidden"), { top: -50, bottom: 70, height: 120 });
   setRect(byId("fragment-a20-part-0"), { top: -30, bottom: 400, height: 430 });
   const fragment = document.createDocumentFragment();
   const next = view.cloneNode(true) as HTMLElement;
@@ -48,7 +53,7 @@ it("restores a visible fragment even when Back regroups a mid-turn page", async 
   setGeometry(next, { scrollHeight: 2400, clientHeight: 500 });
   setRect(query("#log"), { top: 0 });
   const section = next.querySelector("section");
-  const process = next.querySelector(".process-details");
+  const process = next.querySelector("#process-a20");
   const card = next.querySelector("#fragment-a20-part-0");
   if (!section || !process || !card) throw new Error("Missing turn");
   section.id = "turn-a4";
@@ -66,6 +71,7 @@ it("restores a visible fragment even when Back regroups a mid-turn page", async 
   htmxEvent(next, "htmx:after:process");
   expect(next.scrollTop).toBe(1800);
   expect(next.querySelectorAll("details[open]")).toHaveLength(2);
+  expect(byId("process-hidden").hasAttribute("open")).toBe(false);
   setGeometry(next, { scrollHeight: 3000 });
   htmxEvent(byId("turn"), "htmx:after:settle");
   expect(next.scrollTop).toBe(1800);
@@ -162,6 +168,57 @@ describe("following the tail", () => {
     htmxEvent(byId("messages"), "htmx:after:settle");
     expect(view.scrollTop).toBe(1100);
   });
+
+  it.each([false, true])(
+    "anchors the first visible row across a page-spanning activity group (open: %s)",
+    async (open) => {
+      const activity = (id: string) =>
+        `<details class="process-details" data-activity="{}" ${open ? "open" : ""}><summary>Activity</summary><div id="entry-${id}"></div></details>`;
+      const view = await load(
+        `<div class="load-earlier"></div>${activity("current")}<div id="entry-prose">Answer</div>`,
+      );
+      view.scrollTop = 0;
+      view.dispatchEvent(new Event("scroll"));
+      const current = byId("entry-current");
+      // Chromium can measure a row inside closed details until joining the
+      // group hides the entire continuation, including its summary.
+      setRect(current, { top: 70, bottom: 120, height: 50 });
+      setRect(byId("entry-prose"), { top: 130, bottom: 190, height: 60 });
+      const loader = query(".load-earlier");
+      htmxEvent(document.body, "htmx:before:swap", {
+        tasks: [{ target: loader }],
+      });
+      loader.outerHTML = activity("older");
+      setRect(current, open ? { top: 870, bottom: 920, height: 50 } : {});
+      setRect(byId("entry-prose"), { top: 1030, bottom: 1090, height: 60 });
+      setGeometry(view, { scrollHeight: 3000 });
+      htmxEvent(query(".process-details"), "htmx:after:settle");
+      expect(current.closest(".is-continuation")).not.toBeNull();
+      expect(view.scrollTop).toBe(open ? 800 : 900);
+    },
+  );
+
+  it.each(["removed", "collapsed", "zero height"])(
+    "uses the page height change when the reading anchor is %s during a prepend",
+    async (change) => {
+      const view = await load(
+        '<div class="load-earlier"></div><details open><div id="entry-row"></div></details>',
+      );
+      view.scrollTop = 20;
+      view.dispatchEvent(new Event("scroll"));
+      const row = byId("entry-row");
+      setRect(row, { top: 60, bottom: 120, height: 60 });
+      htmxEvent(document.body, "htmx:before:swap", {
+        tasks: [{ target: query(".load-earlier") }],
+      });
+      if (change === "removed") row.remove();
+      else if (change === "collapsed") query("details").removeAttribute("open");
+      else setRect(row, {});
+      setGeometry(view, { scrollHeight: 3000 });
+      htmxEvent(byId("messages"), "htmx:after:settle");
+      expect(view.scrollTop).toBe(1020);
+    },
+  );
 
   it("jumps to the end smoothly, or at once for reduced motion", async () => {
     const view = await load();
@@ -291,9 +348,10 @@ describe("live-to-settled handoff", () => {
       vi.spyOn(byId(liveId), "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, -20, 600, 300),
       );
-      vi.spyOn(byId("entry-before"), "getBoundingClientRect").mockReturnValue(
-        new DOMRect(0, -180, 600, 100),
-      );
+      // Even if the folded reasoning reports a box in the viewport, it
+      // must not be opened. For a partial reply use the preceding prompt.
+      setRect(byId("entry-before"), { top: -20, bottom: 80, height: 100 });
+      setRect(byId("entry-u"), { top: -180, bottom: -80, height: 100 });
       const template = document.createElement("template");
       template.innerHTML = render(Items({ items, actions }));
       const ctx = {};
@@ -310,12 +368,12 @@ describe("live-to-settled handoff", () => {
       });
       byId("messages").append(template.content);
       byId("turn").replaceChildren();
-      const anchor = partial ? "entry-before" : "entry-final";
+      const anchor = partial ? "entry-u" : "entry-final";
       vi.spyOn(byId(anchor), "getBoundingClientRect").mockReturnValue(
         new DOMRect(0, partial ? -150 : 10, 600, 100),
       );
       htmxEvent(document.body, "htmx:after:swap", { ctx });
-      expect(query(".process-details").hasAttribute("open")).toBe(partial);
+      expect(query(".process-details").hasAttribute("open")).toBe(false);
       expect(view.scrollTop).toBe(1030);
     },
   );
@@ -353,13 +411,14 @@ describe("live-to-settled handoff", () => {
 describe("saved transcript updates", () => {
   it("anchors a detached reader and labels the existing jump button until they return to the tail", async () => {
     const view = await load(
-      '<div id="entry-old">Old content</div><div id="entry-reading">Reading this</div>',
+      '<div id="entry-old">Old content</div><details><div id="entry-hidden"></div></details><div id="entry-reading">Reading this</div>',
     );
     view.scrollTop = 1000;
     view.dispatchEvent(new Event("scroll"));
     vi.spyOn(byId("entry-old"), "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, -400, 600, 100),
     );
+    setRect(byId("entry-hidden"), { top: 10, bottom: 70, height: 60 });
     let readingTop = 30;
     vi.spyOn(byId("entry-reading"), "getBoundingClientRect").mockImplementation(
       () => new DOMRect(0, readingTop, 600, 100),

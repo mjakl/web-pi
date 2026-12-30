@@ -754,6 +754,9 @@ summary.compaction-header:focus-visible {
   min-width: 0;
   min-height: 0;
   overflow: hidden auto;
+  /* A rubber-band rebound can undo the reading position restored after
+     prepending history, exposing the next page trigger on the same swipe. */
+  overscroll-behavior-y: none;
   padding-top: 1rem;
   scrollbar-width: none;
 }

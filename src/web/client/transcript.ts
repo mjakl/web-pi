@@ -9,7 +9,11 @@ import { requestContext, swapTasks } from "./htmx.ts";
 import { setUpImagePreview } from "./images.ts";
 import { setUpMarkdownLinks } from "./markdown-links.ts";
 import { setUpRegion } from "./lifecycle.ts";
-import { rememberReadingPosition, stableEntries } from "./reading-position.ts";
+import {
+  readingAnchor,
+  rememberReadingPosition,
+  restoreReadingAnchor,
+} from "./reading-position.ts";
 import { setUpRail } from "./rail.ts";
 import { setUpSavedSession } from "./saved-session.ts";
 import { setUpCite } from "./cite.ts";
@@ -250,19 +254,11 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
 
   // A saved tool result can resize an existing card above the viewport. Keep
   // the first visible entry at the same offset, rather than anchoring the tail.
-  const readingAnchor = () => {
-    const top = view.getBoundingClientRect().top;
-    for (const entry of view.querySelectorAll(stableEntries)) {
-      const box = entry.getBoundingClientRect();
-      if (box.bottom > top) return { entry, top: box.top };
-    }
-    return undefined;
-  };
   let savedAnchor: ReturnType<typeof readingAnchor>;
   view.addEventListener(
     "web-pi:saved-before",
     () => {
-      if (!follow) savedAnchor = readingAnchor();
+      if (!follow) savedAnchor = readingAnchor(view);
     },
     { signal },
   );
@@ -270,9 +266,8 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     "web-pi:saved-after",
     (event) => {
       if (!follow) {
-        if (savedAnchor?.entry.isConnected)
-          view.scrollTop +=
-            savedAnchor.entry.getBoundingClientRect().top - savedAnchor.top;
+        if (savedAnchor)
+          restoreReadingAnchor(view, savedAnchor.entry, savedAnchor.top);
         if ((event as CustomEvent<{ content: boolean }>).detail.content)
           newMessages = true;
       } else view.scrollTop = view.scrollHeight;
@@ -319,37 +314,20 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
         carryActivity(view.querySelector("#turn"), history);
         // Read the current position, even if its scroll event is still queued.
         sync();
-        const top = view.getBoundingClientRect().top;
-        let entry: Element | undefined;
-        if (!follow) {
-          for (const item of view.querySelectorAll(stableEntries)) {
-            const rect = item.getBoundingClientRect();
-            if (rect.height === 0) continue;
-            entry = item;
-            if (rect.bottom > top) break;
-          }
-        }
-        // A live prose slice keeps the same anchor after grouping. Never
-        // open adjacent reasoning just because the reader was reading prose.
-        const replacement = entry
-          ? history.fragment.getElementById(entry.id)
-          : null;
+        const reading = follow ? undefined : readingAnchor(view, "previous");
         handoff = {
           ctx: requestContext(event),
-          ...(entry
-            ? {
-                anchor: {
-                  id: replacement?.id ?? entry.id,
-                  top: entry.getBoundingClientRect().top,
-                },
-              }
+          ...(reading
+            ? { anchor: { id: reading.entry.id, top: reading.top } }
             : {}),
         };
         // Open only the process containing the reader, before it enters layout.
         // Otherwise its hidden entries cannot anchor the replacement viewport.
-        replacement
-          ?.closest("details.process-details")
-          ?.setAttribute("open", "");
+        if (reading)
+          history.fragment
+            .getElementById(reading.entry.id)
+            ?.closest("details.process-details")
+            ?.setAttribute("open", "");
       }
       if (
         tasks.some(({ target }) => {
@@ -362,7 +340,7 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
         })
       ) {
         anchor = {
-          reading: readingAnchor(),
+          reading: readingAnchor(view),
           bottom: view.scrollHeight - view.scrollTop,
         };
       }
@@ -375,9 +353,11 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
     handoff = undefined;
     if (signal.aborted || !view.isConnected) return;
     if (reading) {
-      const entry = document.getElementById(reading.id);
-      if (entry && view.contains(entry))
-        view.scrollTop += entry.getBoundingClientRect().top - reading.top;
+      restoreReadingAnchor(
+        view,
+        document.getElementById(reading.id),
+        reading.top,
+      );
     } else if (follow) view.scrollTop = view.scrollHeight;
     // Do not interpret our own correction as an upward reader scroll.
     previousTop = view.scrollTop;
@@ -410,10 +390,8 @@ function mountTranscript(view: HTMLElement, signal: AbortSignal): void {
         ["messages", "turn", "turn-live"].includes(target.id);
       if (anchor !== null) {
         const { reading, bottom } = anchor;
-        if (reading?.entry.isConnected)
-          view.scrollTop +=
-            reading.entry.getBoundingClientRect().top - reading.top;
-        else view.scrollTop = Math.max(0, view.scrollHeight - bottom);
+        if (!reading || !restoreReadingAnchor(view, reading.entry, reading.top))
+          view.scrollTop = Math.max(0, view.scrollHeight - bottom);
         anchor = null;
       } else if (!handoff && follow && appended) {
         view.scrollTop = view.scrollHeight;

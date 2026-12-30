@@ -825,7 +825,9 @@ summary.compaction-header:focus-visible {
   padding: 0.5rem 0;
   font-size: var(--text-md);
   color: var(--text-muted);
-  overflow-wrap: break-word;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .chat-activity-label {

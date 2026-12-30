@@ -439,22 +439,51 @@ describe("pageItems", () => {
 });
 
 describe("activityLabel", () => {
-  it("names the running tools, and the shell by itself", () => {
-    expect(activityLabel({ bashRunning: true, tools: [] })).toBe(
-      "Running command...",
-    );
-    expect(activityLabel({ bashRunning: false, tools: [] })).toBeNull();
+  it("stays quiet during visible output and resumes when work folds again", () => {
+    const running = { running: true, bashRunning: false, tools: [] };
+    const answer = assistant("partial", [text("An update")]);
+    expect(activityLabel(running, user("q"))).toBe("Working");
+    expect(activityLabel(running, answer)).toBeNull();
+    expect(
+      activityLabel(
+        running,
+        assistant("partial", [{ kind: "image", index: 0 }]),
+      ),
+    ).toBeNull();
+    const folded = assistant("partial", [
+      text("An update"),
+      tool("a"),
+      tool("b"),
+    ]);
+    expect(
+      activityLabel(
+        { ...running, tools: [tool("a").call, tool("b").call] },
+        folded,
+      ),
+    ).toBe("Working");
+    expect(activityLabel(running, folded)).toBe("Working");
+  });
+
+  it("names tools reporting progress, and the shell by itself", () => {
+    expect(
+      activityLabel({ running: false, bashRunning: true, tools: [] }),
+    ).toBe("Running command...");
+    expect(
+      activityLabel({ running: false, bashRunning: false, tools: [] }),
+    ).toBeNull();
     expect(
       activityLabel({
+        running: true,
         bashRunning: false,
         tools: [{ id: "t1", name: "bash", progress: "line 3" }],
       }),
     ).toBe("Running bash... line 3");
     expect(
       activityLabel({
+        running: true,
         bashRunning: false,
         tools: [
-          { id: "a", name: "a" },
+          { id: "a", name: "a", progress: "scanning" },
           { id: "b", name: "b" },
           { id: "c", name: "c" },
         ],
@@ -462,9 +491,10 @@ describe("activityLabel", () => {
     ).toBe("Running a, b, c...");
     expect(
       activityLabel({
+        running: true,
         bashRunning: false,
         tools: [
-          { id: "a", name: "a" },
+          { id: "a", name: "a", progress: "scanning" },
           { id: "b", name: "b" },
           { id: "c", name: "c" },
           { id: "d", name: "d" },

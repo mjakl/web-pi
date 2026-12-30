@@ -70,9 +70,10 @@ Consecutive thinking and tool calls share a collapsed activity row. Select that
 row to see the individual cards, then a card to inspect its contents. Failed
 tools count toward **failed** on the row, including when a later retry succeeds.
 Assistant commentary, images, provider errors and stops stay in the
-conversation. While a turn runs, current tool progress and running subagents
-remain visible. An activity row you open stays open as more calls arrive and the
-turn finishes.
+conversation. Between replies, **Working** stays in place through silent tool
+calls. Tool progress uses the same line, with long updates shortened to fit.
+Running subagents keep their own cards. An activity row you open stays open as
+more calls arrive and the turn finishes.
 
 Tool cards load their settled bodies on first opening. Except for subagent
 calls, cards show the first **16,384 characters** of arguments and output and

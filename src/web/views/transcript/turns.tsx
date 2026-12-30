@@ -233,7 +233,7 @@ export function finishedItems(
 
 /**
  * The running turn: its activity and messages, plus the line that says what the
- * session is doing while nothing has streamed yet. While it runs, the
+ * session is doing between visible updates. While it runs, the
  * finished messages precede `#turn-live`, so a stream can send them once and
  * morph only that element. `from` leaves out the finished messages a stream
  * already sent.
@@ -270,7 +270,9 @@ export function TurnFragment({
         ),
     );
   const label =
-    status && !compacting && !cardCoversActivity ? activityLabel(status) : null;
+    status && !compacting && !cardCoversActivity
+      ? activityLabel(status, items.at(-1))
+      : null;
   const finished = finishedItems(items, status);
   const progress = Object.fromEntries(
     (status?.tools ?? [])
@@ -292,8 +294,10 @@ export function TurnFragment({
   const activity = compacting ? (
     <Compacting />
   ) : label === null ? null : (
-    <div class="chat-activity" role="status">
-      <span class="chat-activity-label">{label}</span>
+    <div id="turn-activity" class="chat-activity" role="status">
+      <span class="chat-activity-label" title={label}>
+        {label}
+      </span>
     </div>
   );
   if (!finished)
